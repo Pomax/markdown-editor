@@ -1,8 +1,8 @@
 /**
- * Image dialog and image element styles.
+ * Image, video and audio dialog and element styles.
  */
 
-.image-dialog {
+:is(.image-dialog, .video-dialog, .audio-dialog) {
     border: var(--border);
     border-radius: var(--radius-xl);
     padding: 0;
@@ -19,13 +19,13 @@
     }
 }
 
-.image-form {
+:is(.image-form, .video-form, .audio-form) {
     display: flex;
     flex-direction: column;
     max-height: var(--dialog-max-height);
 }
 
-.image-dialog-header {
+:is(.image-dialog-header, .video-dialog-header, .audio-dialog-header) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -39,7 +39,7 @@
     }
 }
 
-.image-dialog-close {
+:is(.image-dialog-close, .video-dialog-close, .audio-dialog-close) {
     background: none;
     border: none;
     font-size: var(--font-size-xl);
@@ -55,13 +55,13 @@
     }
 }
 
-.image-dialog-body {
+:is(.image-dialog-body, .video-dialog-body, .audio-dialog-body) {
     padding: var(--spacing-lg);
     overflow-y: auto;
     flex: 1;
 }
 
-.image-field {
+:is(.image-field, .video-field, .audio-field) {
     margin-bottom: var(--spacing-md);
 
     label {
@@ -90,12 +90,12 @@
     }
 }
 
-.image-field-hint {
+:is(.image-field-hint, .video-field-hint, .audio-field-hint) {
     font-weight: 400;
     font-style: italic;
 }
 
-.image-src-group {
+:is(.image-src-group, .video-src-group, .audio-src-group) {
     display: flex;
     gap: var(--spacing-sm);
 
@@ -104,7 +104,7 @@
     }
 }
 
-.image-browse-btn {
+:is(.image-browse-btn, .video-browse-btn, .audio-browse-btn) {
     padding: var(--spacing-xs) var(--spacing-md);
     border: var(--border);
     border-radius: var(--radius-md);
@@ -126,7 +126,7 @@
     }
 }
 
-.image-preview-container {
+:is(.image-preview-container, .video-preview-container, .audio-preview-container) {
     display: none;
     margin-top: var(--spacing-md);
     border: var(--border);
@@ -140,14 +140,14 @@
     }
 }
 
-.image-preview {
+:is(.image-preview, .video-preview, .audio-preview) {
     max-width: 100%;
     max-height: 200px;
     object-fit: contain;
     border-radius: var(--radius-xs);
 }
 
-.image-dialog-footer {
+:is(.image-dialog-footer, .video-dialog-footer, .audio-dialog-footer) {
     display: flex;
     justify-content: flex-end;
     gap: var(--spacing-sm);
@@ -155,7 +155,7 @@
     border-top: var(--border);
 }
 
-.image-btn {
+:is(.image-btn, .video-btn, .audio-btn) {
     padding: var(--spacing-xs) var(--spacing-md);
     border-radius: var(--radius-md);
     font-size: var(--font-size-md);
@@ -170,7 +170,7 @@
     }
 }
 
-.image-btn--insert {
+:is(.image-btn--insert, .video-btn--insert, .audio-btn--insert) {
     background: var(--color-primary);
     color: var(--color-on-primary);
     border-color: var(--color-primary);
@@ -184,6 +184,28 @@
 .editor img {
     max-width: 100%;
     height: auto;
+}
+
+.editor video,
+.editor audio {
+    max-width: 100%;
+}
+
+:root[data-audio-play-button] .editor audio {
+    pointer-events: none;
+}
+
+:root[data-audio-play-button] .editor audio::-webkit-media-controls-play-button {
+    pointer-events: auto;
+}
+
+.editor video[data-load-failed],
+.editor audio[data-load-failed] {
+    filter: grayscale(1) sepia(1) hue-rotate(270deg) saturate(5);
+}
+
+.editor img[data-load-failed] {
+    content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='100' viewBox='0 0 200 100'%3E%3Crect x='0.5' y='0.5' width='199' height='99' fill='%23f3f3f3' stroke='%23999'/%3E%3Ctext x='100' y='55' text-anchor='middle' font-family='sans-serif' font-size='16' fill='%23666'%3Eimage not found%3C/text%3E%3C/svg%3E");
 }
 
 figcaption {

@@ -113,30 +113,9 @@ export class ImageHelper extends ImageHelperData {
     }
 
     const before = this.editor.syntaxTree.toMarkdown();
-    const currentNode = this.editor.getCurrentBlockNode();
     const markup = SyntaxNode.imageMarkup({ alt, src, href, style, className });
     const paragraph = new SyntaxNode(`paragraph`, markup);
-    let renderHints;
-
-    if (currentNode) {
-      const siblings = this.editor.getSiblings(currentNode);
-      const idx = siblings.indexOf(currentNode);
-      // If the current node is an empty paragraph, replace it
-      if (currentNode.type === `paragraph` && currentNode.content === ``) {
-        siblings.splice(idx, 1, paragraph);
-        paragraph.parent = currentNode.parent;
-        currentNode.parent = undefined;
-        renderHints = { added: [paragraph.id], removed: [currentNode.id] };
-      } else {
-        // Insert after current node
-        siblings.splice(idx + 1, 0, paragraph);
-        paragraph.parent = currentNode.parent;
-        renderHints = { added: [paragraph.id] };
-      }
-    } else {
-      this.editor.syntaxTree.appendChild(paragraph);
-      renderHints = { added: [paragraph.id] };
-    }
+    const renderHints = this.editor.insertBlocks([paragraph]);
 
     this.editor.syntaxTree.treeCursor = { nodeId: paragraph.id, offset: markup.length };
     this.editor.recordAndRender(before, renderHints);
@@ -157,17 +136,7 @@ export class ImageHelper extends ImageHelperData {
    * @returns {SyntaxNode[]}
    */
   imageNodesOf(block) {
-    /** @type {SyntaxNode[]} */
-    const found = [];
-    /** @param {SyntaxNode[]} nodes */
-    const walk = (nodes) => {
-      for (const node of nodes) {
-        if (this.isImageNode(node)) found.push(node);
-        walk(node.children);
-      }
-    };
-    walk(block.children);
-    return found;
+    return block.descendants().filter((node) => this.isImageNode(node));
   }
 
   /**
@@ -275,6 +244,19 @@ export class ImageHelper extends ImageHelperData {
     const result = await this.getImageModal().open(span.data);
     if (!result) return;
 
+    const src = await this.sourceAfterModal(result);
+    this.replaceImage(block, span, { ...result, src });
+  }
+
+  /**
+   * The source an image, video or audio modal's result gives: its file
+   * renamed first when the modal's file name differs from the source's,
+   * and its path made relative to the document when `ensureLocalPaths` is
+   * set.
+   * @param {{ src: string, rename?: string }} result
+   * @returns {Promise<string>}
+   */
+  async sourceAfterModal(result) {
     let src = result.src;
 
     // Handle file rename if the filename changed
@@ -296,7 +278,7 @@ export class ImageHelper extends ImageHelperData {
       src = await this.toRelativeImagePath(src);
     }
 
-    this.replaceImage(block, span, { ...result, src });
+    return src;
   }
 
   /**

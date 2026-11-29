@@ -10,6 +10,7 @@
  * @typedef {import('./range-operations.js').RangeOperations} RangeOperations
  * @typedef {import('./content-types/table/table-manager.js').TableManager} TableManager
  * @typedef {import('./content-types/image/image-helper.js').ImageHelper} ImageHelper
+ * @typedef {import('./content-types/media/media-helper.js').MediaHelper} MediaHelper
  * @typedef {import('./content-types/link/link-helper.js').LinkHelper} LinkHelper
  * @typedef {import('./renderers/source/index.js').SourceRendererV2} SourceRendererV2
  * @typedef {import('./renderers/writing/index.js').WritingRenderer} WritingRenderer
@@ -68,14 +69,14 @@ export class EditorData {
   eventHandler;
   /** @type {ImageHelper} */
   imageHelper;
+  /** @type {MediaHelper} */
+  mediaHelper;
   /** @type {LinkHelper} */
   linkHelper;
   /** @type {ViewMode} */
   viewMode = `writing`;
   /** @type {boolean} */
   hasUnsavedChanges = false;
-  /** @type {string | undefined} */
-  currentFilePath;
   /** @type {boolean} */
   ensureLocalPaths = true;
   /** @type {boolean} */

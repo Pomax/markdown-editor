@@ -28,7 +28,7 @@ const EXPORT_CSS: [&str; 4] = [
     include_str!("../web/styles/main.css"),
     include_str!("../web/styles/editor.css"),
     include_str!("../web/styles/writing-view.css"),
-    include_str!("../web/styles/image.css"),
+    include_str!("../web/styles/media.css"),
 ];
 
 /// Emits a `menu:action` event with `{ action, args }` to the page, or
@@ -580,19 +580,40 @@ pub async fn dialog_confirm(options: Value, window: WebviewWindow) -> Value {
 /// `image:browse`: opens a file dialog to choose an image.
 #[tauri::command]
 pub async fn image_browse(window: WebviewWindow) -> Value {
+    choose_file(
+        &window,
+        "Select Image",
+        "Images",
+        &["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico"],
+    )
+}
+
+/// `media:browse`: opens a file dialog to choose a video or an audio file,
+/// by `kind`.
+#[tauri::command]
+pub async fn media_browse(kind: String, window: WebviewWindow) -> Value {
+    let (title, name) = if kind == "video" {
+        ("Select Video", "Video")
+    } else {
+        ("Select Audio", "Audio")
+    };
+    let extensions = crate::media_protocol::file_extensions(&kind);
+    choose_file(&window, title, name, &extensions)
+}
+
+/// Shows the open-file dialog with a filter for the given extensions, and
+/// returns the file chosen.
+fn choose_file(window: &WebviewWindow, title: &str, name: &str, extensions: &[&str]) -> Value {
     let options = json!({
         "type": "open",
-        "title": "Select Image",
+        "title": title,
         "filters": [
-            {
-                "name": "Images",
-                "extensions": ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico"]
-            },
+            { "name": name, "extensions": extensions },
             { "name": "All Files", "extensions": ["*"] }
         ],
         "properties": ["openFile"]
     });
-    match show_open_dialog(&window, options) {
+    match show_open_dialog(window, options) {
         Some(file_path) => json!({ "success": true, "filePath": file_path }),
         None => json!({ "success": false }),
     }

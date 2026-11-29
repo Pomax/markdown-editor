@@ -114,14 +114,14 @@ export class PreferencesModal extends PreferencesModalData {
                 <div class="preferences-layout">
                     <nav class="preferences-nav">
                         <ul class="preferences-nav-list">
-                            <li><a href="#" class="preferences-nav-link active" data-section="pref-default-view">Default View</a></li>
-                            <li><a href="#" class="preferences-nav-link" data-section="pref-page-width">Page Width</a></li>
-                            <li><a href="#" class="preferences-nav-link" data-section="pref-margins">Margins</a></li>
-                            <li><a href="#" class="preferences-nav-link" data-section="pref-colors">Colors</a></li>
-                            <li><a href="#" class="preferences-nav-link" data-section="pref-toc">Table of Contents</a></li>
-                            <li><a href="#" class="preferences-nav-link" data-section="pref-toolbar">Content Button Bar</a></li>
-                            <li><a href="#" class="preferences-nav-link" data-section="pref-images">Image Handling</a></li>
-                            <li><a href="#" class="preferences-nav-link" data-section="pref-content">Content</a></li>
+                            <li><a href="" class="preferences-nav-link active" data-section="pref-default-view">Default View</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-page-width">Page Width</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-margins">Margins</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-colors">Colors</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-toc">Table of Contents</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-toolbar">Content Button Bar</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-images">Image Handling</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-content">Content</a></li>
                         </ul>
                     </nav>
                     <div class="preferences-body">

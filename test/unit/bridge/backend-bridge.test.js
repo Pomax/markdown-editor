@@ -37,6 +37,7 @@ const MEDIA_ORIGIN = `http://media.localhost`;
 const EXPECTED_MEMBERS = [
   `toDisplayUrl`,
   `fromDisplayUrl`,
+  `toFolderUrl`,
   `version`,
   `newDocument`,
   `loadFile`,
@@ -58,6 +59,7 @@ const EXPECTED_MEMBERS = [
   `getSetting`,
   `setSetting`,
   `browseForImage`,
+  `browseForMedia`,
   `getPathForFile`,
   `renameImage`,
   `toRelativeImagePath`,

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; script-src 'self' https: http:; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: https: http: media: http://media.localhost; media-src 'self' media: http://media.localhost; frame-src https: http:">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; script-src 'self' https: http:; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: https: http:; media-src 'self' http://127.0.0.1:*; frame-src https: http:">
     <title>Markdown Editor</title>
     <style>
         @import url("styles/main.css") layer(app);
@@ -12,7 +12,7 @@
         @import url("styles/source-view-v2.css") layer(app);
         @import url("styles/toolbar.css") layer(app);
         @import url("styles/preferences.css") layer(app);
-        @import url("styles/image.css") layer(app);
+        @import url("styles/media.css") layer(app);
         @import url("styles/link.css") layer(app);
         @import url("styles/table.css") layer(app);
         @import url("styles/toc.css") layer(app);

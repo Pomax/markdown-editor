@@ -60,6 +60,15 @@ export class TreeFormatter extends TreeFormatterData {
   }
 
   /**
+   * Inserts or updates a video or audio element at the cursor.
+   * @param {'video' | 'audio'} kind
+   * @param {Partial<ImageData>} data
+   */
+  async insertOrUpdateMedia(kind, data) {
+    await this.editor.mediaHelper.insertOrUpdateMedia(kind, data);
+  }
+
+  /**
    * Inserts or updates a table at the cursor.
    * @param {TableData} tableData
    */

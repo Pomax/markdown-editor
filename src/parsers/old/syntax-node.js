@@ -267,6 +267,14 @@ export class SyntaxNode {
   }
 
   /**
+   * Every node under this one, in document order.
+   * @returns {SyntaxNode[]}
+   */
+  descendants() {
+    return this.children.flatMap((child) => [child, ...child.descendants()]);
+  }
+
+  /**
    * Removes a child node.
    * @param {SyntaxNode} child - The child node to remove
    * @returns {boolean} Whether the child was found and removed
@@ -543,12 +551,22 @@ export class SyntaxNode {
       const attrs = [[`src`, src]];
       if (alt) attrs.push([`alt`, alt]);
       attrs.push(...extra);
-      const parts = attrs.map(([name, value]) =>
-        value === `` && name !== `src` ? name : `${name}="${value}"`,
-      );
-      markup = `<img ${parts.join(` `)} />`;
+      markup = `<img ${SyntaxNode.attributeText(attrs)} />`;
     }
     return data.href ? `[${markup}](${data.href})` : markup;
+  }
+
+  /**
+   * The attributes of an HTML tag as written in the tag, separated by
+   * spaces: `name="value"`, or the bare name for an empty value other than
+   * a `src`.
+   * @param {[string, string][]} attrs
+   * @returns {string}
+   */
+  static attributeText(attrs) {
+    return attrs
+      .map(([name, value]) => (value === `` && name !== `src` ? name : `${name}="${value}"`))
+      .join(` `);
   }
 
   /**

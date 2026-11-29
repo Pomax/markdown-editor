@@ -30,8 +30,8 @@ function escapeHtml(text) {
 }
 
 /**
- * Returns the `file://` prefix the writing renderer prepends to relative
- * image sources for the given markdown file.
+ * Returns the `file://` URL of the given markdown file's folder, ending in
+ * `/`.
  * @param {string} filePath
  * @returns {string}
  */
@@ -53,8 +53,9 @@ function fromDisplayUrl(url) {
 /**
  * Turns the sources the renderer displayed back into what the markdown
  * wrote: each image `src`, and each `<video>` and `<audio>` `src` and
- * `poster`, goes through `fromDisplayUrl`, and an image source resolved
- * against the markdown file's folder goes back to its relative path.
+ * `poster`, goes through `fromDisplayUrl`, and an image source that is a
+ * `file://` URL inside the markdown file's folder becomes a path relative
+ * to that folder.
  * @param {HTMLElement} container
  * @param {string} filePath
  */

@@ -8,6 +8,7 @@
 /// <reference path="../../../../types.d.ts" />
 
 import { SyntaxNode } from '../../../../parsers/old/syntax-node.js';
+import { mediaMarkup } from '../content-types/media/media-helper.js';
 
 /**
  * Maps inline format names to their markdown delimiter pairs.
@@ -830,6 +831,20 @@ export class Source2Formatter extends Source2FormatterData {
       cursorPos,
       cursorPos + alt.length,
     );
+  }
+
+  /**
+   * Inserts a video or audio tag at the cursor position.
+   * @param {'video' | 'audio'} kind
+   * @param {Partial<ImageData>} data
+   */
+  insertOrUpdateMedia(kind, data) {
+    const textarea = this.getTextarea();
+    if (!textarea) return;
+    const markup = mediaMarkup(`<${kind}></${kind}>`, data);
+    const { selectionStart, selectionEnd } = textarea;
+    const end = selectionStart + markup.length;
+    applyTextareaEdit(textarea, selectionStart, selectionEnd, markup, end, end);
   }
 
   /**

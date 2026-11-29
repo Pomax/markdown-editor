@@ -5,7 +5,10 @@
  * markdown file, asking nothing when there is no such HTML file yet. The
  * HTML declares utf-8, uses the document's first heading as its title,
  * and links the stylesheet. An image written with a relative path keeps
- * that path in the export, whatever URL the page loaded it through. When
+ * that path in the export, whatever URL the page loaded it through. A
+ * `<video>` or `<audio>` written without `controls` is saved without them
+ * and exported with them. The export carries none of the marks on images,
+ * video and audio that could not load. When
  * the HTML file exists, a box asks whether to replace it: Cancel writes
  * nothing, Replace writes both files.
  */
@@ -150,6 +153,42 @@ test(`export keeps the relative src of images`, async () => {
   const html = await fs.readFile(imagesHtmlFile, `utf-8`);
   const sources = [...html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((match) => match[1]);
   expect(sources).toEqual([`image.png`, `image.png`]);
+});
+
+test(`saving leaves the controls of video and audio out of the markdown, and the export writes them`, async ({}, testInfo) => {
+  const markdown = testInfo.outputPath(`media.md`);
+  const html = testInfo.outputPath(`media.html`);
+  const written = await fs.readFile(path.join(fixturesDir, `media.md`), `utf-8`);
+  await fs.writeFile(markdown, written);
+  await openFile(markdown);
+  await expect(page.locator(`.editor:visible`).locator(`video, audio`)).toHaveCount(5);
+
+  const before = (await fs.stat(markdown)).mtimeMs;
+  await app.sendMenuAction(`file:save`);
+  await expect
+    .poll(async () => (await fs.stat(markdown)).mtimeMs, { timeout: 5000 })
+    .not.toBe(before);
+  expect(await fs.readFile(markdown, `utf-8`)).not.toContain(`controls`);
+
+  await app.sendMenuAction(`file:exportHtml`);
+  await expect.poll(() => exists(html), { timeout: 5000 }).toBe(true);
+  const tags = [...(await fs.readFile(html, `utf-8`)).matchAll(/<(?:video|audio)\b[^>]*>/g)].map(
+    (match) => match[0],
+  );
+  expect(tags).toHaveLength(5);
+  for (const tag of tags) expect(tag).toMatch(/\scontrols(?=[\s=>])/);
+});
+
+test(`export leaves out the marks on images, video and audio that could not load`, async ({}, testInfo) => {
+  const markdown = testInfo.outputPath(`missing-files.md`);
+  const html = testInfo.outputPath(`missing-files.html`);
+  await fs.copyFile(path.join(fixturesDir, `missing-files.md`), markdown);
+  await openFile(markdown);
+  await expect(page.locator(`.editor:visible`).locator(`[data-load-failed]`)).toHaveCount(5);
+
+  await app.sendMenuAction(`file:exportHtml`);
+  await expect.poll(() => exists(html), { timeout: 5000 }).toBe(true);
+  expect(await fs.readFile(html, `utf-8`)).not.toContain(`data-load-failed`);
 });
 
 test(`export asks before replacing an existing HTML file, and Cancel writes nothing`, async ({}, testInfo) => {

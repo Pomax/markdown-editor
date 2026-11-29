@@ -170,6 +170,7 @@ interface EditorAPI {
 interface PageToBackendBridge {
     toDisplayUrl(url: string): string;
     fromDisplayUrl(url: string): string;
+    toFolderUrl(filePath: string): string | null;
     onMenuAction(callback: (action: string, ...args: any[]) => void): () => void;
     showTabContextMenu(filePath: string | null, x: number, y: number): Promise<void>;
     setUnsavedChanges(hasChanges: boolean): void;
@@ -187,6 +188,7 @@ interface PageToBackendBridge {
     getSetting(key: string): Promise<{ success: boolean; value: any }>;
     setSetting(key: string, value: any): Promise<{ success: boolean }>;
     browseForImage(): Promise<{ success: boolean; filePath?: string }>;
+    browseForMedia(kind: 'video' | 'audio'): Promise<{ success: boolean; filePath?: string }>;
     renameImage(oldPath: string, newName: string): Promise<{ success: boolean; newPath?: string; message?: string }>;
     toRelativeImagePath(imagePath: string, documentPath: string): Promise<string>;
     setWindowMinimum(width: number, height: number, viewportWidth: number, viewportHeight: number): Promise<void>;
@@ -561,6 +563,8 @@ interface Formatter {
         style?: string,
         className?: string,
     ): void;
+    /** Inserts or updates a video or audio element at the cursor. */
+    insertOrUpdateMedia(kind: 'video' | 'audio', data: Partial<ImageData>): void | Promise<void>;
     /** Inserts or updates a table at the cursor. */
     insertOrUpdateTable(tableData: TableData): void;
     /** Inserts a link at the cursor or replaces the selection with one. */
