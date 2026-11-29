@@ -91,6 +91,16 @@ pub fn content_type(path: &str) -> Option<&'static str> {
         .map(|(_, mime)| *mime)
 }
 
+/// The extensions the protocol serves for one kind of file, `video` or
+/// `audio`, in the order of the type table.
+pub fn file_extensions(kind: &str) -> Vec<&'static str> {
+    TYPES
+        .iter()
+        .filter(|(_, mime)| mime.split('/').next() == Some(kind))
+        .map(|(extension, _)| *extension)
+        .collect()
+}
+
 /// The response to a request for a URL path, with the request's `Range`
 /// header when it had one.
 pub fn reply(url_path: &str, range: Option<&str>, files: &impl Files) -> Reply {
@@ -351,5 +361,20 @@ mod tests {
                 "{reply:?}"
             );
         }
+    }
+
+    #[test]
+    fn file_extensions_are_the_served_extensions_of_a_kind() {
+        assert_eq!(
+            file_extensions("video"),
+            ["mp4", "m4v", "webm", "ogv", "mov"]
+        );
+        assert_eq!(
+            file_extensions("audio"),
+            [
+                "mp3", "wav", "ogg", "oga", "opus", "m4a", "aac", "flac", "weba"
+            ]
+        );
+        assert!(file_extensions("text").is_empty());
     }
 }

@@ -28,6 +28,7 @@ import { EditOperations } from './edit-operations/index.js';
 import { RangeOperations } from './range-operations.js';
 import { TableManager } from './content-types/table/table-manager.js';
 import { ImageHelper } from './content-types/image/image-helper.js';
+import { MediaHelper } from './content-types/media/media-helper.js';
 import { LinkHelper } from './content-types/link/link-helper.js';
 import { SourceRendererV2 } from './renderers/source/index.js';
 import { WritingRenderer } from './renderers/writing/index.js';
@@ -40,6 +41,40 @@ const VIEW_MODES = [`writing`, `source2`];
  * Main editor class that manages the markdown editing experience.
  */
 export class Editor extends EditorData {
+  /** @type {string | undefined} */
+  #filePath;
+
+  /**
+   * The path of the document the editor holds, or undefined when it has
+   * none.
+   * @returns {string | undefined}
+   */
+  get currentFilePath() {
+    return this.#filePath;
+  }
+
+  /**
+   * Sets the path of the document the editor holds, and points the page's
+   * `<base>` at the document's folder through the media protocol, so the
+   * page resolves every relative URL against that folder. With no path, or
+   * one that names no local file, the page has no `<base>`.
+   * @param {string | undefined} filePath
+   */
+  set currentFilePath(filePath) {
+    this.#filePath = filePath;
+    const href = filePath ? window.pageToBackendBridge?.toFolderUrl(filePath) : null;
+    let base = document.head.querySelector(`base`);
+    if (!href) {
+      base?.remove();
+      return;
+    }
+    if (!base) {
+      base = document.createElement(`base`);
+      document.head.prepend(base);
+    }
+    base.href = href;
+  }
+
   /**
    * @param {HTMLElement} container - The editor container element
    */
@@ -62,6 +97,7 @@ export class Editor extends EditorData {
     this.clipboardHandler = new ClipboardHandler(this);
     this.eventHandler = new EventHandler(this);
     this.imageHelper = new ImageHelper(this);
+    this.mediaHelper = new MediaHelper(this);
     this.linkHelper = new LinkHelper(this);
   }
 
@@ -167,6 +203,16 @@ export class Editor extends EditorData {
     );
     document.addEventListener(`pointerup`, handlePointerUp, true);
     document.addEventListener(`pointercancel`, handlePointerUp, true);
+    document.addEventListener(
+      `error`,
+      this.eventHandler.handleLoadError.bind(this.eventHandler),
+      true,
+    );
+    document.addEventListener(
+      `loadedmetadata`,
+      this.eventHandler.handleMediaLoaded.bind(this.eventHandler),
+      true,
+    );
   }
 
   /**
@@ -290,6 +336,32 @@ export class Editor extends EditorData {
       block.parent = node.parent;
     }
     node.parent = undefined;
+  }
+
+  /**
+   * Inserts blocks after the cursor's block, in its place when it is an
+   * empty paragraph, or at the end of the document when there is no
+   * cursor's block. Returns the render hints for the change.
+   * @param {SyntaxNode[]} blocks
+   * @returns {{ added: string[], removed?: string[] }}
+   */
+  insertBlocks(blocks) {
+    const added = blocks.map((block) => block.id);
+    const current = this.getCurrentBlockNode();
+    if (!current) {
+      for (const block of blocks) this.syntaxTree?.appendChild(block);
+      return { added };
+    }
+    if (current.type === `paragraph` && current.content === ``) {
+      this.replaceBlock(current, blocks);
+      return { added, removed: [current.id] };
+    }
+    const siblings = this.getSiblings(current);
+    siblings.splice(siblings.indexOf(current) + 1, 0, ...blocks);
+    for (const block of blocks) {
+      block.parent = current.parent;
+    }
+    return { added };
   }
 
   /**

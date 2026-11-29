@@ -28,6 +28,7 @@ fn main() {
             "file_load_path",
             "image_browse",
             "image_rename",
+            "media_browse",
             "path_to_relative",
             "window_minimum",
             "file_confirm_close",

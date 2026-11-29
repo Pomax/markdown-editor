@@ -9,7 +9,8 @@
  * This is a classic script, not a module: initialization scripts cannot
  * be modules. It also provides
  * toDisplayUrl and fromDisplayUrl, which turn local file references into
- * media protocol URLs and back. It also mirrors `document.title` into the
+ * media protocol URLs and back, and toFolderUrl, which turns a local file's
+ * path into the media protocol URL of its folder. It also mirrors `document.title` into the
  * window title, shows the app's context menu on a right-click, and turns
  * files dropped on the window into a DOM drop event.
  */
@@ -135,6 +136,20 @@
   const fromDisplayUrl = (url) => displayOriginals.get(url) ?? url;
 
   /**
+   * The media protocol URL of the folder holding a local file, ending in
+   * `/`, with each path segment percent-encoded, so relative URLs resolve
+   * against it; null for a value that names no local file.
+   * @param {string} filePath
+   * @returns {string | null}
+   */
+  const toFolderUrl = (filePath) => {
+    const path = typeof filePath === `string` ? localPath(filePath) : null;
+    if (path === null) return null;
+    const folder = path.replace(/\\/g, `/`).replace(/\/[^/]*$/, ``);
+    return `${mediaOrigin}/${folder.split(`/`).map(encodeURIComponent).join(`/`)}/`;
+  };
+
+  /**
    * The path of each file made for a drop, which getPathForFile returns.
    * @type {WeakMap<object, string>}
    */
@@ -188,6 +203,7 @@
     version: `1.0.0`,
     toDisplayUrl,
     fromDisplayUrl,
+    toFolderUrl,
     newDocument: () => invoke(`file_new`),
     loadFile: () => invoke(`file_load`),
     loadFilePath: (/** @type {string} */ filePath) => invoke(`file_load_path`, { filePath }),
@@ -211,6 +227,7 @@
     setSetting: (/** @type {string} */ key, /** @type {unknown} */ value) =>
       invoke(`settings_set`, { key, value }),
     browseForImage: () => invoke(`image_browse`),
+    browseForMedia: (/** @type {'video' | 'audio'} */ kind) => invoke(`media_browse`, { kind }),
     getPathForFile: (/** @type {File} */ file) => droppedPaths.get(file) ?? ``,
     renameImage: (/** @type {string} */ oldPath, /** @type {string} */ newName) =>
       invoke(`image_rename`, { oldPath, newName }),

@@ -12,7 +12,7 @@ pub const MAX_RECENT_FILES: usize = 10;
 /// The stylesheets that style the exported document, in load order.
 #[allow(dead_code)]
 pub const EXPORT_STYLESHEETS: [&str; 4] =
-    ["main.css", "editor.css", "writing-view.css", "image.css"];
+    ["main.css", "editor.css", "writing-view.css", "media.css"];
 
 /// The backend file state: the open document path, whether it has
 /// unsaved changes, and the recent files list.

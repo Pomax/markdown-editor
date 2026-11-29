@@ -77,6 +77,7 @@ fn main() {
             ipc_handler::file_get_recent_files,
             ipc_handler::file_load_path,
             ipc_handler::image_browse,
+            ipc_handler::media_browse,
             ipc_handler::image_rename,
             ipc_handler::path_to_relative,
             ipc_handler::window_minimum,

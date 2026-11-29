@@ -1,7 +1,12 @@
 /**
  * @fileoverview Integration test for loading a markdown file with images.
  * Launches the editor with a CLI file path argument, waits for the document
- * to load, and verifies that the referenced images actually load. For the
+ * to load, and verifies that the referenced images actually load, and that
+ * the relative sources of `<video>`, `<audio>` and `<source>` elements load
+ * from the document's folder, and that every `<video>` and `<audio>`
+ * renders with `controls` and a `max-width` of 100%. A video or audio
+ * element that cannot load its file is tinted, and an image that cannot
+ * load shows the "image not found" placeholder. For the
  * document the DOCUMENT environment variable names, it verifies that each
  * HTML element holding HTML of its own renders as the HTML it was written
  * as, with the same elements and attributes other than data attributes
@@ -57,6 +62,114 @@ test(`images in a loaded markdown file resolve and load successfully`, async () 
     const src = await images.nth(i).getAttribute(`src`);
     expect(naturalWidth, `image "${src}" should have loaded`).toBeGreaterThan(0);
   }
+
+  await closeApp(app);
+});
+
+test(`relative video, audio and source sources in a loaded markdown file load from the document's folder`, async () => {
+  test.setTimeout(60_000);
+
+  const { app, page } = await launchApp([path.join(projectRoot, `test`, `fixtures`, `media.md`)]);
+  await page.waitForSelector(`#editor [data-node-id]`);
+  await expect(page.locator(`#editor video, #editor audio`)).toHaveCount(5);
+
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll(`#editor video, #editor audio`)]
+            .filter(
+              (media) =>
+                /** @type {HTMLMediaElement} */ (media).readyState < HTMLMediaElement.HAVE_METADATA,
+            )
+            .map((media) => media.outerHTML),
+        ),
+      { timeout: 10_000 },
+    )
+    .toEqual([]);
+
+  await closeApp(app);
+});
+
+test(`video and audio elements render with controls, at most as wide as the page`, async () => {
+  test.setTimeout(60_000);
+
+  const { app, page } = await launchApp([path.join(projectRoot, `test`, `fixtures`, `media.md`)]);
+  await page.waitForSelector(`#editor [data-node-id]`);
+  const media = page.locator(`#editor video, #editor audio`);
+  await expect(media).toHaveCount(5);
+
+  const shown = await media.evaluateAll((elements) =>
+    elements.map((element) => ({
+      tag: element.tagName,
+      controls: element.hasAttribute(`controls`),
+      maxWidth: getComputedStyle(element).maxWidth,
+    })),
+  );
+  expect(shown).toEqual([
+    { tag: `VIDEO`, controls: true, maxWidth: `100%` },
+    { tag: `AUDIO`, controls: true, maxWidth: `100%` },
+    { tag: `VIDEO`, controls: true, maxWidth: `100%` },
+    { tag: `AUDIO`, controls: true, maxWidth: `100%` },
+    { tag: `AUDIO`, controls: true, maxWidth: `100%` },
+  ]);
+
+  await closeApp(app);
+});
+
+const missingFiles = path.join(projectRoot, `test`, `fixtures`, `missing-files.md`);
+
+const LOAD_FAILED_FILTER = `grayscale(1) sepia(1) hue-rotate(270deg) saturate(5)`;
+
+test(`video and audio that cannot load their file are tinted, and those that can are not`, async () => {
+  test.setTimeout(60_000);
+
+  const { app, page } = await launchApp([missingFiles]);
+  await page.waitForSelector(`#editor [data-node-id]`);
+  const media = page.locator(`#editor video, #editor audio`);
+  await expect(media).toHaveCount(3);
+
+  await expect
+    .poll(
+      () =>
+        media.evaluateAll((elements) =>
+          elements.map((element) => getComputedStyle(element).filter),
+        ),
+      { timeout: 10_000 },
+    )
+    .toEqual([LOAD_FAILED_FILTER, LOAD_FAILED_FILTER, `none`]);
+
+  await closeApp(app);
+});
+
+test(`an image that cannot load shows the image-not-found placeholder, and one that can shows itself`, async () => {
+  test.setTimeout(60_000);
+
+  const { app, page } = await launchApp([missingFiles]);
+  await page.waitForSelector(`#editor [data-node-id]`);
+  const images = page.locator(`#editor img`);
+  await expect(images).toHaveCount(2);
+
+  await expect
+    .poll(
+      () =>
+        images.nth(0).evaluate((img) => {
+          const box = img.getBoundingClientRect();
+          return [box.width, box.height];
+        }),
+      { timeout: 10_000 },
+    )
+    .toEqual([200, 100]);
+  await expect
+    .poll(() =>
+      images
+        .nth(1)
+        .evaluate((/** @type {HTMLImageElement} */ img) => [
+          img.naturalWidth > 0,
+          getComputedStyle(img).content,
+        ]),
+    )
+    .toEqual([true, `normal`]);
 
   await closeApp(app);
 });

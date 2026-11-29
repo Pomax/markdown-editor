@@ -285,7 +285,7 @@ export class TableOfContents extends TableOfContentsData {
 
       const link = document.createElement(`a`);
       link.className = `toc-link`;
-      link.href = `#`;
+      link.href = ``;
       link.textContent = heading.text;
       link.dataset.nodeId = heading.id;
       // Prevent mousedown from stealing focus away from the editor.

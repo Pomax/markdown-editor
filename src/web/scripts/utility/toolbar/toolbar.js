@@ -4,6 +4,7 @@
  */
 
 import { LinkModal } from '../../editor/content-types/link/link-modal.js';
+import { mediaData } from '../../editor/content-types/media/media-helper.js';
 import { TableModal } from '../../editor/content-types/table/table-modal.js';
 import { ToolbarButton } from './toolbar-button.js';
 import { ToolbarData } from '../../editor/types.js';
@@ -147,6 +148,20 @@ export class Toolbar extends ToolbarData {
         icon: `🖼`,
         action: `image:insert`,
         shortcut: `Mod+Shift+I`,
+        applicableTo: [`paragraph`, `list-item`],
+      },
+      {
+        id: `video`,
+        label: `Video`,
+        icon: `▶`,
+        action: `video:insert`,
+        applicableTo: [`paragraph`, `list-item`],
+      },
+      {
+        id: `audio`,
+        label: `Audio`,
+        icon: `♪`,
+        action: `audio:insert`,
         applicableTo: [`paragraph`, `list-item`],
       },
       {
@@ -474,6 +489,10 @@ export class Toolbar extends ToolbarData {
       case `image`:
         await this.handleImageAction(formatter);
         break;
+      case `video`:
+      case `audio`:
+        await this.handleMediaAction(formatter, actionType);
+        break;
       case `table`:
         await this.handleTableAction(formatter);
         break;
@@ -518,71 +537,32 @@ export class Toolbar extends ToolbarData {
     const result = await imageModal.open(existing);
     if (!result) return;
 
-    let src = result.src;
-
-    // Handle file rename if the filename changed
-    if (result.rename && window.pageToBackendBridge) {
-      const originalFilename = this.extractFilename(src);
-      if (result.rename !== originalFilename) {
-        const renameResult = await window.pageToBackendBridge.renameImage(
-          this.resolveImagePath(src),
-          result.rename,
-        );
-        if (renameResult.success && renameResult.newPath) {
-          // Update the src to reflect the new filename
-          src = this.replaceFilename(src, result.rename);
-        }
-      }
-    }
-
-    // Use a relative path when the setting is enabled
-    if (this.editor.ensureLocalPaths) {
-      src = await this.editor.toRelativeImagePath(src);
-    }
+    const src = await this.editor.imageHelper.sourceAfterModal(result);
 
     if (formatter.restoreCursorPosition) formatter.restoreCursorPosition();
     formatter.insertOrUpdateImage(result.alt, src, result.href, result.style, result.className);
   }
 
   /**
-   * Extracts the filename from a path or URL.
-   * @param {string} src
-   * @returns {string}
+   * Handles the video and audio button actions: opens the kind's modal on
+   * the element of that kind at the cursor, or empty to insert a new one.
+   * @param {Formatter} formatter
+   * @param {string} kind
    */
-  extractFilename(src) {
-    if (!src) return ``;
-    const clean = src.split(`?`)[0].split(`#`)[0];
-    const parts = clean.split(/[/\\]/);
-    return parts[parts.length - 1] || ``;
-  }
+  async handleMediaAction(formatter, kind) {
+    const mediaKind = /** @type {'video' | 'audio'} */ (kind);
+    const helper = this.editor.mediaHelper;
 
-  /**
-   * Replaces the filename portion of a path or URL.
-   * @param {string} src - Original path
-   * @param {string} newName - New filename
-   * @returns {string}
-   */
-  replaceFilename(src, newName) {
-    const lastSlash = Math.max(src.lastIndexOf(`/`), src.lastIndexOf(`\\`));
-    if (lastSlash === -1) return newName;
-    return src.substring(0, lastSlash + 1) + newName;
-  }
+    if (formatter.saveCursorPosition) formatter.saveCursorPosition();
 
-  /**
-   * Resolves an image src to an absolute file path for rename operations.
-   * Strips file:/// prefix and decodes URI encoding.
-   * @param {string} src
-   * @returns {string}
-   */
-  resolveImagePath(src) {
-    let resolved = src;
-    if (resolved.startsWith(`file:///`)) {
-      resolved = resolved.slice(8); // Remove 'file:///'
-    }
-    resolved = decodeURIComponent(resolved);
-    // Convert forward slashes back to backslashes on Windows
-    resolved = resolved.replace(/\//g, `\\`);
-    return resolved;
+    const target = helper.targetAtCursor(mediaKind);
+    const result = await helper.getModal(mediaKind).open(target && mediaData(target.markup));
+    if (!result) return;
+
+    const src = await this.editor.imageHelper.sourceAfterModal(result);
+
+    if (formatter.restoreCursorPosition) formatter.restoreCursorPosition();
+    await formatter.insertOrUpdateMedia(mediaKind, { ...result, src });
   }
 
   /**

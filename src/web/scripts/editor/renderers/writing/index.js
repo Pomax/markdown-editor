@@ -109,31 +109,6 @@ export class WritingRenderer extends WritingRendererData {
   }
 
   /**
-   * Resolves a potentially-relative image `src` to an absolute file:// URL
-   * based on the directory of the currently loaded markdown file.
-   * @param {string} src - The raw src attribute from the markdown
-   * @returns {string} An absolute file:// URL, or the original src if
-   *     it is already absolute or no file is loaded.
-   */
-  resolveImageSrc(src) {
-    // Already a full URL (http, https, data, file, etc.) — leave it alone.
-    if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return src;
-
-    const filePath = this.editor.currentFilePath;
-    if (!filePath) return src;
-
-    // Derive the directory that contains the markdown file, then
-    // resolve the relative src against it.
-    const fileDir = filePath.replace(/[\\/][^\\/]+$/, ``);
-    // Normalise to forward-slashes for the file:// URL.
-    const resolved = `${fileDir}/${src}`.replace(/\\/g, `/`);
-
-    // On Windows paths start with a drive letter (C:/…), so we need
-    // three slashes: file:///C:/…
-    return resolved.startsWith(`/`) ? `file://${resolved}` : `file:///${resolved}`;
-  }
-
-  /**
    * The URL an element loads a source through: the bridge's display URL,
    * which serves a local file through the media protocol, or the source
    * itself where there is no bridge.
@@ -142,6 +117,20 @@ export class WritingRenderer extends WritingRendererData {
    */
   displaySrc(src) {
     return window.pageToBackendBridge?.toDisplayUrl(src) ?? src;
+  }
+
+  /**
+   * Gives a `<video>` or `<audio>` element `controls`, whether or not its
+   * tag was written with them. Only the rendered element has them: the
+   * markdown keeps the tag as written, and the HTML export, which writes
+   * the rendered elements, has them. A click on it opens its edit modal
+   * (see `EventHandler.listenForMediaClicks`).
+   * @param {Element} el
+   */
+  setUpMedia(el) {
+    if (!(el instanceof HTMLMediaElement)) return;
+    el.setAttribute(`controls`, ``);
+    this.editor.eventHandler.listenForMediaClicks(el);
   }
 
   /**
@@ -1079,7 +1068,8 @@ export class WritingRenderer extends WritingRendererData {
 
   /**
    * The nodes an HTML fragment parses to, with the sources of its images
-   * and media given as the renderer gives them to the elements it makes.
+   * and media given as the renderer gives them to the elements it makes,
+   * and each `<video>` and `<audio>` given `controls`.
    * @param {string} html
    * @returns {DocumentFragment}
    */
@@ -1087,9 +1077,10 @@ export class WritingRenderer extends WritingRendererData {
     const template = document.createElement(`template`);
     template.innerHTML = html;
     for (const img of template.content.querySelectorAll(`img[src]`)) {
-      img.setAttribute(`src`, this.displaySrc(this.resolveImageSrc(img.getAttribute(`src`) ?? ``)));
+      img.setAttribute(`src`, this.displaySrc(img.getAttribute(`src`) ?? ``));
     }
     for (const media of template.content.querySelectorAll(`video, audio`)) {
+      this.setUpMedia(media);
       for (const name of [`src`, `poster`]) {
         const value = media.getAttribute(name);
         if (value !== null) media.setAttribute(name, this.displaySrc(value));
@@ -1237,12 +1228,14 @@ export class WritingRenderer extends WritingRendererData {
   /**
    * Parses HTML attributes from an opening tag string and applies them
    * to a DOM element (excluding the tag name itself). The `src` and
-   * `poster` of a `<video>` or `<audio>` go through `displaySrc`.
+   * `poster` of a `<video>` or `<audio>` go through `displaySrc`, and a
+   * `<video>` or `<audio>` gets `controls`.
    *
    * @param {HTMLElement} el - The element to apply attributes to
    * @param {string} openingTag - e.g. `<div class="note">`
    */
   applyHtmlAttributes(el, openingTag) {
+    this.setUpMedia(el);
     // Strip `<tagName` from the front and `>` from the end
     const withoutBrackets = openingTag
       .replace(/^<[a-zA-Z][a-zA-Z0-9-]*/, ``)
@@ -1338,7 +1331,7 @@ export class WritingRenderer extends WritingRendererData {
           const img = document.createElement(`img`);
           img.dataset.nodeId = child.id;
           img.alt = child.attributes.alt ?? ``;
-          img.src = this.displaySrc(this.resolveImageSrc(child.attributes.src ?? ``));
+          img.src = this.displaySrc(child.attributes.src ?? ``);
           container.appendChild(img);
           container.appendChild(document.createTextNode(``));
           break;
@@ -1404,16 +1397,17 @@ export class WritingRenderer extends WritingRendererData {
 
   /**
    * Gives an inline HTML element the attributes its tag was written with.
-   * The `src` of an `<img>` goes through `resolveImageSrc` and `displaySrc`,
-   * as the source of a markdown image does.
+   * The `src` of an `<img>` goes through `displaySrc`, as the source of a
+   * markdown image does, and a `<video>` or `<audio>` gets `controls`.
    * @param {HTMLElement} el
    * @param {Record<string, string> | undefined} attrs
    */
   setInlineAttributes(el, attrs) {
+    this.setUpMedia(el);
     if (!attrs) return;
     for (const [name, value] of Object.entries(attrs)) {
       const source = el instanceof HTMLImageElement && name === `src`;
-      el.setAttribute(name, source ? this.displaySrc(this.resolveImageSrc(value)) : value);
+      el.setAttribute(name, source ? this.displaySrc(value) : value);
     }
   }
 
@@ -1477,7 +1471,7 @@ export class WritingRenderer extends WritingRendererData {
         case `image`: {
           const img = document.createElement(`img`);
           img.alt = seg.alt ?? ``;
-          img.src = this.displaySrc(this.resolveImageSrc(seg.src ?? ``));
+          img.src = this.displaySrc(seg.src ?? ``);
           container.appendChild(img);
           container.appendChild(document.createTextNode(``));
           break;

@@ -82,6 +82,73 @@ export class EventHandler extends EventHandlerData {
   }
 
   /**
+   * Marks an image, video or audio element in an editor that could not
+   * load its file with `data-load-failed`, which the stylesheet shows: an
+   * image as an "image not found" placeholder, a video or audio element
+   * tinted. A `<source>` that could not load marks the element holding it.
+   * Listened for on the document while capturing, since load errors do
+   * not bubble.
+   * @param {Event} event
+   */
+  handleLoadError(event) {
+    const target = event.target;
+    if (!(target instanceof Element) || !target.closest(`.editor`)) return;
+    const element = target instanceof HTMLSourceElement ? target.parentElement : target;
+    if (element instanceof HTMLImageElement || element instanceof HTMLMediaElement) {
+      element.dataset.loadFailed = ``;
+    }
+  }
+
+  /**
+   * Takes the `data-load-failed` mark off a video or audio element that loaded
+   * a file after all, as one whose first `<source>` failed and a later one
+   * loaded.
+   * @param {Event} event
+   */
+  handleMediaLoaded(event) {
+    if (event.target instanceof HTMLMediaElement) delete event.target.dataset.loadFailed;
+  }
+
+  /**
+   * The audio element in the editor whose box holds a mouse event's point.
+   * An audio element takes pointer events on its play button only (see the
+   * stylesheet), so a click anywhere else on it lands on what is under it.
+   * @param {MouseEvent} event
+   * @returns {HTMLAudioElement | undefined}
+   */
+  audioAt(event) {
+    return [...this.editor.container.querySelectorAll(`audio`)].find((audio) => {
+      const box = audio.getBoundingClientRect();
+      return (
+        event.clientX >= box.left &&
+        event.clientX <= box.right &&
+        event.clientY >= box.top &&
+        event.clientY <= box.bottom
+      );
+    });
+  }
+
+  /**
+   * Opens the edit modal of a video or audio element that is clicked,
+   * unless the click played or paused it. Whether it was paused is noted
+   * when the pointer goes down, and compared once the click is handled.
+   * @param {HTMLMediaElement} media
+   */
+  listenForMediaClicks(media) {
+    let pausedAtPointerDown = media.paused;
+    media.addEventListener(`pointerdown`, () => {
+      pausedAtPointerDown = media.paused;
+    });
+    media.addEventListener(`click`, () => {
+      setTimeout(() => {
+        if (this.editor.viewMode !== `writing` || media.paused !== pausedAtPointerDown) return;
+        const target = this.editor.mediaHelper.targetOfElement(media);
+        if (target) this.editor.mediaHelper.openModalFor(target);
+      });
+    });
+  }
+
+  /**
    * Captures the anchor element and language tag (if any) under the
    * pointer at mousedown time.
    * @param {MouseEvent} event
@@ -107,7 +174,8 @@ export class EventHandler extends EventHandlerData {
   /**
    * Handles click events: syncs the tree cursor from wherever the user
    * clicked, and opens the image, link or language modal when one of
-   * those was clicked.  The active block is re-rendered on pointer up,
+   * those was clicked, or the audio modal when the click landed on an
+   * audio element's box.  The active block is re-rendered on pointer up,
    * by updateActiveBlock.
    * @param {MouseEvent} event
    */
@@ -126,6 +194,13 @@ export class EventHandler extends EventHandlerData {
     // don't hold text selections, so syncCursorFromDOM would resolve
     // to a neighbouring node instead.
     const target = /** @type {HTMLElement} */ (event.target);
+    const audio = this.editor.viewMode === `writing` ? this.audioAt(event) : undefined;
+    const audioTarget = audio ? this.editor.mediaHelper.targetOfElement(audio) : undefined;
+    if (audioTarget) {
+      event.preventDefault();
+      this.editor.mediaHelper.openModalFor(audioTarget);
+      return;
+    }
     if (this.editor.viewMode === `writing` && target.tagName === `IMG`) {
       const nodeId = target.dataset.nodeId;
       const node = nodeId ? (this.editor.syntaxTree?.findNodeById(nodeId) ?? undefined) : undefined;
