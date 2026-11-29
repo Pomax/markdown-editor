@@ -1,5 +1,9 @@
 # Release Log
 
+## v3.3.0
+
+- Added support for `<audio>` and `<video>`
+
 ## v3.2.2
 
 Fix the MacOS build so it can actually run from Applications.
