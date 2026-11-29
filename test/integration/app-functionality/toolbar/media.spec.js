@@ -1,10 +1,11 @@
 /**
  * @fileoverview Integration tests for video and audio: the toolbar holds
- * the image, video and audio buttons in that order; the image, video and
- * audio modals give their preview the class and style typed into them;
- * the video and audio buttons open their modals and insert a tag;
- * clicking a video or audio
- * element opens its edit modal, which rewrites its source, or that of its
+ * the image, video and audio buttons in that order; Ctrl+Shift+V and
+ * Ctrl+Shift+A open the video and audio modals, and the buttons' tooltips
+ * show those keys; the image, video and audio modals give their preview
+ * the class and style typed into them; the video and audio buttons open
+ * their modals and insert a tag; clicking a video or audio element opens
+ * its edit modal, which rewrites its source, or that of its
  * `<source>`, keeps its other attributes, and works inline too; clicking
  * a video that can play, outside its controls, opens that modal and
  * leaves it paused; and clicking an audio element's play button plays it
@@ -13,7 +14,13 @@
 
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, projectRoot, setWritingView } from '../../test-utils.js';
+import {
+  clickInEditor,
+  closeApp,
+  launchApp,
+  projectRoot,
+  setWritingView,
+} from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
@@ -53,6 +60,24 @@ test(`the toolbar holds the image, video and audio buttons in that order`, async
   const image = ids.indexOf(`image`);
   expect(ids.slice(image, image + 3)).toEqual([`image`, `video`, `audio`]);
 });
+
+for (const [kind, name, key] of [
+  [`video`, `Video`, `V`],
+  [`audio`, `Audio`, `A`],
+]) {
+  test(`Ctrl+Shift+${key} opens the ${kind} modal, and the ${kind} button's tooltip shows it`, async () => {
+    await load(`some text`);
+    await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+    await page.keyboard.press(`Control+Shift+${key}`);
+
+    await expect(page.locator(`.${kind}-dialog[open]`)).toBeVisible();
+    await page.locator(`.${kind}-btn--cancel`).click();
+    await expect(page.locator(`[data-button-id="${kind}"]`)).toHaveAttribute(
+      `data-tooltip`,
+      `${name} (Ctrl+Shift+${key})`,
+    );
+  });
+}
 
 for (const kind of [`image`, `video`, `audio`]) {
   test(`the ${kind} modal's preview has the class and style typed into the modal`, async () => {

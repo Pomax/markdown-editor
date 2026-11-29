@@ -155,6 +155,7 @@ export class Toolbar extends ToolbarData {
         label: `Video`,
         icon: `▶`,
         action: `video:insert`,
+        shortcut: `Mod+Shift+V`,
         applicableTo: [`paragraph`, `list-item`],
       },
       {
@@ -162,6 +163,7 @@ export class Toolbar extends ToolbarData {
         label: `Audio`,
         icon: `♪`,
         action: `audio:insert`,
+        shortcut: `Mod+Shift+A`,
         applicableTo: [`paragraph`, `list-item`],
       },
       {

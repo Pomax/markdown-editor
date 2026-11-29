@@ -44,6 +44,8 @@ export class KeyboardHandler extends KeyboardHandlerData {
 
       // Insert shortcuts
       { key: `i`, ctrl: true, shift: true, action: `insert:image` },
+      { key: `v`, ctrl: true, shift: true, action: `insert:video` },
+      { key: `a`, ctrl: true, shift: true, action: `insert:audio` },
       { key: `t`, ctrl: true, shift: true, action: `insert:table` },
 
       // List shortcuts
