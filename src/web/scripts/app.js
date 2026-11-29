@@ -32,6 +32,14 @@ class App extends AppData {
    * Initializes the application.
    */
   async initialize() {
+    // WebView2, the webview on Windows, lets the stylesheet give an audio
+    // element's play button pointer events of its own; the WebKit
+    // webviews give its controls the element's.
+    document.documentElement.toggleAttribute(
+      `data-audio-play-button`,
+      navigator.platform.startsWith(`Win`),
+    );
+
     // Get container elements
     const editorContainer = document.getElementById(`editor`);
     const toolbarContainer = document.getElementById(`toolbar-container`);

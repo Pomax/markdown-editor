@@ -5,8 +5,10 @@
  * the video and audio buttons open their modals and insert a tag;
  * clicking a video or audio
  * element opens its edit modal, which rewrites its source, or that of its
- * `<source>`, keeps its other attributes, and works inline too; and
- * clicking an audio element's play button plays it and opens no modal.
+ * `<source>`, keeps its other attributes, and works inline too; clicking
+ * a video that can play, outside its controls, opens that modal and
+ * leaves it paused; and clicking an audio element's play button plays it
+ * and opens no modal.
  */
 
 import path from 'node:path';
@@ -112,6 +114,25 @@ test(`editing a video written with a source element rewrites that source`, async
   await page.locator(`.video-btn--insert`).click();
 
   await expect.poll(markdown).toContain(`<video><source src="b.mp4"></video>`);
+});
+
+test(`clicking a video that can play, outside its controls, opens its edit modal and does not play it`, async () => {
+  const sound = path.join(projectRoot, `test`, `fixtures`, `sound.wav`);
+  await load(`some text\n\n<video src="${sound}"></video>`);
+  const video = page.locator(`#editor video`);
+  await expect
+    .poll(() => video.evaluate((/** @type {HTMLVideoElement} */ element) => element.readyState))
+    .toBeGreaterThanOrEqual(1);
+
+  await video.click({ position: { x: 150, y: 20 } });
+
+  await expect(page.locator(`.video-dialog[open] .video-dialog-header h2`)).toHaveText(
+    `Edit Video`,
+  );
+  expect(await video.evaluate((/** @type {HTMLVideoElement} */ element) => element.paused)).toBe(
+    true,
+  );
+  await page.locator(`.video-btn--cancel`).click();
 });
 
 test(`clicking an audio element opens its edit modal, and updating it rewrites its source`, async () => {

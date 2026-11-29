@@ -51,13 +51,17 @@ function updateElement(existing, fresh) {
 }
 
 /**
- * Gives an element exactly the attributes of another.
+ * Gives an element exactly the attributes of another, except that it
+ * keeps its `data-load-failed` mark while its `src` stays the same, as it
+ * does not load that source again.
  * @param {Element} target
  * @param {Element} source
  */
 function copyAttributes(target, source) {
+  const sameSource = target.getAttribute(`src`) === source.getAttribute(`src`);
   for (const { name } of [...target.attributes]) {
-    if (!source.hasAttribute(name)) target.removeAttribute(name);
+    if (source.hasAttribute(name) || (name === `data-load-failed` && sameSource)) continue;
+    target.removeAttribute(name);
   }
   for (const { name, value } of [...source.attributes]) {
     if (target.getAttribute(name) !== value) target.setAttribute(name, value);
@@ -124,13 +128,18 @@ export class WritingRenderer extends WritingRendererData {
    * tag was written with them. Only the rendered element has them: the
    * markdown keeps the tag as written, and the HTML export, which writes
    * the rendered elements, has them. A click on it opens its edit modal
-   * (see `EventHandler.listenForMediaClicks`).
+   * (see `EventHandler.listenForMediaClicks`). A `<video>` gets a `play`
+   * event each time it starts loading, so WebKit's controls show their
+   * control bar instead of a start button over the video.
    * @param {Element} el
    */
   setUpMedia(el) {
     if (!(el instanceof HTMLMediaElement)) return;
     el.setAttribute(`controls`, ``);
     this.editor.eventHandler.listenForMediaClicks(el);
+    if (el instanceof HTMLVideoElement) {
+      el.addEventListener(`loadstart`, () => el.dispatchEvent(new Event(`play`)));
+    }
   }
 
   /**

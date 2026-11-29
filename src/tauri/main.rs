@@ -22,13 +22,17 @@ mod webview_settings;
 /// media protocol's origin written in for `__MEDIA_ORIGIN__`.
 const BACKEND_BRIDGE: &str = include_str!("backend-bridge.js");
 
-/// The media protocol's origin on this platform: WebView2 serves a custom
-/// protocol from an http address, the other webviews under its own scheme.
-const MEDIA_ORIGIN: &str = if cfg!(windows) {
-    "http://media.localhost"
-} else {
-    "media://localhost"
-};
+/// The origin the page loads local files through: the media protocol's
+/// loopback server (see `media_protocol::serve_loopback`), started the
+/// first time it is asked for.
+fn media_origin() -> std::io::Result<String> {
+    static ORIGIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(origin) = ORIGIN.get() {
+        return Ok(origin.clone());
+    }
+    let origin = media_protocol::serve_loopback()?;
+    Ok(ORIGIN.get_or_init(|| origin).clone())
+}
 
 /// Keeps the page's own `alert` and `confirm`, run before the plugins'
 /// scripts: the dialog plugin's script replaces them with functions that
@@ -40,7 +44,28 @@ const KEEP_PAGE_DIALOGS: &str = "for (const name of ['alert', 'confirm']) {
   Object.defineProperty(window, name, { get: () => own, set: () => {}, configurable: false });
 }";
 
+/// Sends the app's standard output and error to /dev/null, so neither the
+/// app nor the webview's processes, which inherit them, write to the
+/// terminal it was started from. In release builds only, as on Windows.
+#[cfg(all(unix, not(debug_assertions)))]
+fn discard_standard_output() {
+    use std::os::fd::AsRawFd;
+    unsafe extern "C" {
+        fn dup2(old: i32, new: i32) -> i32;
+    }
+    let Ok(null) = std::fs::OpenOptions::new().write(true).open("/dev/null") else {
+        return;
+    };
+    // Safe: both descriptors are open, and dup2 only replaces 1 and 2.
+    unsafe {
+        dup2(null.as_raw_fd(), 1);
+        dup2(null.as_raw_fd(), 2);
+    }
+}
+
 fn main() {
+    #[cfg(all(unix, not(debug_assertions)))]
+    discard_standard_output();
     #[cfg(target_os = "macos")]
     if testing_locale() {
         webview_settings::use_testing_locale();
@@ -49,9 +74,6 @@ fn main() {
     mac_input::stay_in_background();
     tauri::Builder::default()
         .append_invoke_initialization_script(KEEP_PAGE_DIALOGS)
-        .register_asynchronous_uri_scheme_protocol("media", |_context, request, responder| {
-            std::thread::spawn(move || responder.respond(media_protocol::handle(&request)));
-        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -239,7 +261,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let mut builder =
         WebviewWindowBuilder::new(app, "main", WebviewUrl::App("web/index.html".into()))
             .title("Markdown Editor")
-            .initialization_script(&BACKEND_BRIDGE.replace("__MEDIA_ORIGIN__", MEDIA_ORIGIN))
+            .initialization_script(&BACKEND_BRIDGE.replace("__MEDIA_ORIGIN__", &media_origin()?))
             .visible(false);
 
     let app_handle = app.clone();

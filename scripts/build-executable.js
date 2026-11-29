@@ -19,7 +19,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -34,11 +34,10 @@ const release = join(root, `target`, `release`);
 /**
  * What a platform's build runs and where its result goes: Tauri's build
  * arguments, the environment variables the build gets, the folder the
- * result is left in, the result's file name there (`*.<ext>` for a bundle,
- * whose name Tauri derives), the platform's folder under dist/, the
- * result's name in that folder, and the command that compresses the copy
- * there in place, given its path as the last argument, or null when it
- * is not compressed.
+ * result is left in, the result's file name there, the platform's folder
+ * under dist/, the result's name in that folder, and the command that
+ * compresses the copy there in place, given its path as the last
+ * argument, or null when it is not compressed.
  * @typedef {object} ReleaseTarget
  * @property {string[]} args
  * @property {Record<string, string>} env
@@ -73,11 +72,44 @@ export function platformFlag(argv, platform) {
 }
 
 /**
+ * What a build makes: the app's product name, its version, and Node's
+ * name for the architecture of the machine it is built on.
+ * @typedef {object} BuildInfo
+ * @property {string} productName
+ * @property {string} version
+ * @property {string} arch
+ */
+
+/**
+ * The architecture Tauri puts in a bundle's name, by the bundle's
+ * extension and Node's name for the architecture.
+ * @type {Record<string, Record<string, string>>}
+ */
+const BUNDLE_ARCHES = {
+  deb: { x64: `amd64`, ia32: `i386`, arm64: `arm64`, riscv64: `riscv64` },
+  dmg: { x64: `x64`, arm64: `aarch64` },
+};
+
+/**
+ * The file name Tauri gives the bundle a build makes:
+ * `<product name>_<version>_<architecture>.<extension>`.
+ * @param {string} extension
+ * @param {BuildInfo} build
+ * @returns {string}
+ */
+function bundleName(extension, build) {
+  const arch = BUNDLE_ARCHES[extension][build.arch];
+  if (!arch) throw new Error(`No ${extension} for architecture ${build.arch}`);
+  return `${build.productName}_${build.version}_${arch}.${extension}`;
+}
+
+/**
  * What the build for a flag runs and where its result goes.
  * @param {string} flag
+ * @param {BuildInfo} build
  * @returns {ReleaseTarget}
  */
-export function releaseTarget(flag) {
+export function releaseTarget(flag, build) {
   switch (flag) {
     case `--win`:
       return {
@@ -94,7 +126,7 @@ export function releaseTarget(flag) {
         args: [`build`, `--bundles`, `dmg`],
         env: {},
         sourceDir: join(release, `bundle`, `dmg`),
-        sourceName: `*.dmg`,
+        sourceName: bundleName(`dmg`, build),
         distDir: join(dist, `macos`),
         artifact: `Markdown-Editor.dmg`,
         compress: null,
@@ -104,7 +136,7 @@ export function releaseTarget(flag) {
         args: [`build`, `--bundles`, `deb`],
         env: {},
         sourceDir: join(release, `bundle`, `deb`),
-        sourceName: `*.deb`,
+        sourceName: bundleName(`deb`, build),
         distDir: join(dist, `ubuntu`),
         artifact: `Markdown-Editor.deb`,
         compress: null,
@@ -112,21 +144,6 @@ export function releaseTarget(flag) {
     default:
       throw new Error(`No release target for ${flag}`);
   }
-}
-
-/**
- * The built file among the names in its folder: the one with the
- * target's file name, or for a bundle the one with its extension.
- * @param {ReleaseTarget} target
- * @param {string[]} names
- * @returns {string | undefined}
- */
-export function sourceFile(target, names) {
-  const extension = target.sourceName.startsWith(`*`) ? target.sourceName.slice(1) : null;
-  const name = names.find((entry) =>
-    extension ? entry.endsWith(extension) : entry === target.sourceName,
-  );
-  return name === undefined ? undefined : join(target.sourceDir, name);
 }
 
 /**
@@ -141,7 +158,9 @@ async function buildExecutable() {
     console.error(`No release target for platform ${process.platform}`);
     process.exit(1);
   }
-  const target = releaseTarget(flag);
+  const { version } = JSON.parse(readFileSync(join(root, `package.json`), `utf-8`));
+  const { productName } = JSON.parse(readFileSync(join(root, `tauri.conf.json`), `utf-8`));
+  const target = releaseTarget(flag, { productName, version, arch: process.arch });
   const icons = spawnSync(process.execPath, [join(root, `scripts`, `build-icons.js`)], {
     stdio: `inherit`,
   });
@@ -155,8 +174,8 @@ async function buildExecutable() {
   } finally {
     removeBuildLeftovers();
   }
-  const source = sourceFile(target, readdirSync(target.sourceDir));
-  if (!source) {
+  const source = join(target.sourceDir, target.sourceName);
+  if (!existsSync(source)) {
     console.error(`No ${target.sourceName} in ${target.sourceDir}`);
     process.exit(1);
   }

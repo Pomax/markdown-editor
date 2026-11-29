@@ -111,8 +111,9 @@ export class EventHandler extends EventHandlerData {
 
   /**
    * The audio element in the editor whose box holds a mouse event's point.
-   * An audio element takes pointer events on its play button only (see the
-   * stylesheet), so a click anywhere else on it lands on what is under it.
+   * In WebView2 an audio element takes pointer events on its play button
+   * only (see the stylesheet), so a click anywhere else on it lands on what
+   * is under it.
    * @param {MouseEvent} event
    * @returns {HTMLAudioElement | undefined}
    */
@@ -130,8 +131,13 @@ export class EventHandler extends EventHandlerData {
 
   /**
    * Opens the edit modal of a video or audio element that is clicked,
-   * unless the click played or paused it. Whether it was paused is noted
-   * when the pointer goes down, and compared once the click is handled.
+   * unless the click played or paused one that could load its file.
+   * Whether it was paused is noted when the pointer goes down, and
+   * compared once the click is handled. A `mousedown` on the element goes
+   * no further than the element and is handled here as the editor handles
+   * it, so WebKit's controls, which play or pause on a click outside their
+   * buttons only after seeing its `mousedown`, leave such a click to the
+   * modal.
    * @param {HTMLMediaElement} media
    */
   listenForMediaClicks(media) {
@@ -139,9 +145,18 @@ export class EventHandler extends EventHandlerData {
     media.addEventListener(`pointerdown`, () => {
       pausedAtPointerDown = media.paused;
     });
+    media.addEventListener(
+      `mousedown`,
+      (event) => {
+        event.stopPropagation();
+        this.handleMouseDown(event);
+      },
+      true,
+    );
     media.addEventListener(`click`, () => {
       setTimeout(() => {
-        if (this.editor.viewMode !== `writing` || media.paused !== pausedAtPointerDown) return;
+        if (this.editor.viewMode !== `writing`) return;
+        if (media.paused !== pausedAtPointerDown && !(`loadFailed` in media.dataset)) return;
         const target = this.editor.mediaHelper.targetOfElement(media);
         if (target) this.editor.mediaHelper.openModalFor(target);
       });
@@ -175,8 +190,8 @@ export class EventHandler extends EventHandlerData {
    * Handles click events: syncs the tree cursor from wherever the user
    * clicked, and opens the image, link or language modal when one of
    * those was clicked, or the audio modal when the click landed on an
-   * audio element's box.  The active block is re-rendered on pointer up,
-   * by updateActiveBlock.
+   * audio element's box but not on the element.  The active block is
+   * re-rendered on pointer up, by updateActiveBlock.
    * @param {MouseEvent} event
    */
   async handleClick(event) {
@@ -194,7 +209,10 @@ export class EventHandler extends EventHandlerData {
     // don't hold text selections, so syncCursorFromDOM would resolve
     // to a neighbouring node instead.
     const target = /** @type {HTMLElement} */ (event.target);
-    const audio = this.editor.viewMode === `writing` ? this.audioAt(event) : undefined;
+    const audio =
+      this.editor.viewMode === `writing` && !(target instanceof HTMLAudioElement)
+        ? this.audioAt(event)
+        : undefined;
     const audioTarget = audio ? this.editor.mediaHelper.targetOfElement(audio) : undefined;
     if (audioTarget) {
       event.preventDefault();

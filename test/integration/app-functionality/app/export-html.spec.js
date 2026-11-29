@@ -184,7 +184,7 @@ test(`export leaves out the marks on images, video and audio that could not load
   const html = testInfo.outputPath(`missing-files.html`);
   await fs.copyFile(path.join(fixturesDir, `missing-files.md`), markdown);
   await openFile(markdown);
-  await expect(page.locator(`.editor:visible [data-load-failed]`)).toHaveCount(5);
+  await expect(page.locator(`.editor:visible`).locator(`[data-load-failed]`)).toHaveCount(5);
 
   await app.sendMenuAction(`file:exportHtml`);
   await expect.poll(() => exists(html), { timeout: 5000 }).toBe(true);

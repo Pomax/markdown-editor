@@ -1,5 +1,6 @@
 //! The `media` protocol, through which the page loads local image, audio
-//! and video files. A request's path is `/` followed by the file's path,
+//! and video files, served over HTTP on the loopback interface (see
+//! `serve_loopback`). A request's path is `/` followed by the file's path,
 //! percent-encoded. Only files with an image, audio or video extension
 //! are served; every response says what it holds and carries
 //! `X-Content-Type-Options: nosniff` and `Content-Security-Policy:
@@ -147,20 +148,106 @@ pub fn reply(url_path: &str, range: Option<&str>, files: &impl Files) -> Reply {
     }
 }
 
-/// Answers a request to the `media` protocol from the files on disk.
-pub fn handle(request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
-    let range = request
-        .headers()
-        .get("range")
-        .and_then(|value| value.to_str().ok());
-    let reply = reply(request.uri().path(), range, &Disk);
-    let mut response = tauri::http::Response::builder().status(reply.status);
-    for (name, value) in reply.headers {
-        response = response.header(name, value);
+/// The most bytes a request's head may have on the loopback server.
+const MAX_REQUEST_HEAD: usize = 16 * 1024;
+
+/// Serves the protocol over HTTP on the loopback interface, on a port the
+/// system picks. A request's path is `/`, a random token, then the
+/// protocol's own path, so only a page that is given the token can name a
+/// file. Returns the origin the page loads files through: the server's
+/// address followed by the token.
+pub fn serve_loopback() -> std::io::Result<String> {
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    let port = listener.local_addr()?.port();
+    let token = random_token();
+    let prefix = format!("/{token}");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let prefix = prefix.clone();
+            std::thread::spawn(move || answer_loopback(stream, &prefix));
+        }
+    });
+    Ok(format!("http://127.0.0.1:{port}/{token}"))
+}
+
+/// A token of 32 hexadecimal digits, from the random keys of a new
+/// `RandomState`.
+fn random_token() -> String {
+    use std::hash::BuildHasher;
+    let state = std::collections::hash_map::RandomState::new();
+    format!("{:016x}{:016x}", state.hash_one(0u8), state.hash_one(1u8))
+}
+
+/// Reads the head of one request from a loopback connection and writes
+/// the response to it, from the files on disk.
+fn answer_loopback(mut stream: std::net::TcpStream, prefix: &str) {
+    use std::io::{Read, Write};
+    let mut head = Vec::new();
+    let mut buffer = [0u8; 4096];
+    while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+        if head.len() > MAX_REQUEST_HEAD {
+            return;
+        }
+        match stream.read(&mut buffer) {
+            Ok(0) | Err(_) => return,
+            Ok(read) => head.extend_from_slice(&buffer[..read]),
+        }
     }
-    response
-        .body(reply.body)
-        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+    let response = loopback_response(&String::from_utf8_lossy(&head), prefix, &Disk);
+    let _ = stream.write_all(&response);
+}
+
+/// The HTTP response to a request head on the loopback server: the reply
+/// for the path after the token prefix to a GET or HEAD, with no body for
+/// a HEAD, a 404 for a path without the prefix, and a 405 for any other
+/// method. The connection closes after it.
+fn loopback_response(head: &str, prefix: &str, files: &impl Files) -> Vec<u8> {
+    let mut lines = head.split("\r\n");
+    let mut request = lines.next().unwrap_or_default().split(' ');
+    let method = request.next().unwrap_or_default();
+    let target = request.next().unwrap_or_default();
+    let path = target.split(['?', '#']).next().unwrap_or_default();
+    let range = lines.find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("range")
+            .then_some(value.trim())
+    });
+    let reply = match path.strip_prefix(prefix) {
+        _ if method != "GET" && method != "HEAD" => no_file(405, Vec::new()),
+        Some(rest) if rest.starts_with('/') => reply(rest, range, files),
+        _ => no_file(404, Vec::new()),
+    };
+    let mut text = format!("HTTP/1.1 {} {}\r\n", reply.status, reason(reply.status));
+    for (name, value) in &reply.headers {
+        text.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if !reply
+        .headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+    {
+        text.push_str(&format!("Content-Length: {}\r\n", reply.body.len()));
+    }
+    text.push_str("Connection: close\r\n\r\n");
+    let mut bytes = text.into_bytes();
+    if method != "HEAD" {
+        bytes.extend_from_slice(&reply.body);
+    }
+    bytes
+}
+
+/// The reason phrase of a status the loopback server answers with.
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        206 => "Partial Content",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        416 => "Range Not Satisfiable",
+        _ => "",
+    }
 }
 
 /// A response that holds no file, with its status and any extra headers.
@@ -361,6 +448,46 @@ mod tests {
                 "{reply:?}"
             );
         }
+    }
+
+    #[test]
+    fn loopback_serves_a_file_only_under_the_token() {
+        let files = files();
+        let response = |head: &str| {
+            String::from_utf8_lossy(&loopback_response(head, "/token", &files)).into_owned()
+        };
+
+        let served =
+            response("GET /token/%2Fnotes%2Fclip.mp4 HTTP/1.1\r\nRange: bytes=2-5\r\n\r\n");
+        assert!(
+            served.starts_with("HTTP/1.1 206 Partial Content\r\n"),
+            "{served}"
+        );
+        assert!(
+            served.contains("\r\nContent-Range: bytes 2-5/10\r\n"),
+            "{served}"
+        );
+        assert!(served.ends_with("\r\n\r\n\u{7}\u{7}\u{7}\u{7}"), "{served}");
+
+        let head = response("HEAD /token/%2Fnotes%2Fclip.mp4 HTTP/1.1\r\n\r\n");
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        assert!(head.contains("\r\nContent-Length: 10\r\n"), "{head}");
+        assert!(head.ends_with("\r\n\r\n"), "{head}");
+
+        for refused in [
+            "GET /%2Fnotes%2Fclip.mp4 HTTP/1.1\r\n\r\n",
+            "GET /tokens/%2Fnotes%2Fclip.mp4 HTTP/1.1\r\n\r\n",
+            "GET /token HTTP/1.1\r\n\r\n",
+        ] {
+            assert!(
+                response(refused).starts_with("HTTP/1.1 404 Not Found\r\n"),
+                "{refused}"
+            );
+        }
+        assert!(
+            response("POST /token/%2Fnotes%2Fclip.mp4 HTTP/1.1\r\n\r\n")
+                .starts_with("HTTP/1.1 405 Method Not Allowed\r\n")
+        );
     }
 
     #[test]

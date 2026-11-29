@@ -6,22 +6,26 @@
  * target/ at the project root), the folder under dist/ and the name
  * that result is copied to, and the command that compresses that copy
  * (UPX on Windows, none on macOS and Linux); the flag each platform
- * defaults to; and picking the built file out of its folder.
+ * defaults to; and the name Tauri gives the bundle a build makes, from
+ * the product name, the version and the architecture.
  */
 
 import assert from 'node:assert';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { platformFlag, releaseTarget, sourceFile } from '../../../scripts/build-executable.js';
+import { platformFlag, releaseTarget } from '../../../scripts/build-executable.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`);
 const release = join(root, `target`, `release`);
 const dist = join(root, `dist`);
 
+/** A build of version 3.2.2 on an x64 machine. */
+const BUILD = { productName: `Markdown Editor`, version: `3.2.2`, arch: `x64` };
+
 describe(`build-executable`, () => {
   it(`builds the Windows exe without a bundle, names it Markdown-Editor.exe and compresses it with UPX`, () => {
-    assert.deepStrictEqual(releaseTarget(`--win`), {
+    assert.deepStrictEqual(releaseTarget(`--win`, BUILD), {
       args: [`build`, `--no-bundle`],
       env: { CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: `-C target-feature=+crt-static` },
       sourceDir: release,
@@ -33,11 +37,11 @@ describe(`build-executable`, () => {
   });
 
   it(`builds the macOS dmg and names it Markdown-Editor.dmg`, () => {
-    assert.deepStrictEqual(releaseTarget(`--mac`), {
+    assert.deepStrictEqual(releaseTarget(`--mac`, BUILD), {
       args: [`build`, `--bundles`, `dmg`],
       env: {},
       sourceDir: join(release, `bundle`, `dmg`),
-      sourceName: `*.dmg`,
+      sourceName: `Markdown Editor_3.2.2_x64.dmg`,
       distDir: join(dist, `macos`),
       artifact: `Markdown-Editor.dmg`,
       compress: null,
@@ -45,11 +49,11 @@ describe(`build-executable`, () => {
   });
 
   it(`builds the Linux deb and names it Markdown-Editor.deb`, () => {
-    assert.deepStrictEqual(releaseTarget(`--linux`), {
+    assert.deepStrictEqual(releaseTarget(`--linux`, BUILD), {
       args: [`build`, `--bundles`, `deb`],
       env: {},
       sourceDir: join(release, `bundle`, `deb`),
-      sourceName: `*.deb`,
+      sourceName: `Markdown Editor_3.2.2_amd64.deb`,
       distDir: join(dist, `ubuntu`),
       artifact: `Markdown-Editor.deb`,
       compress: null,
@@ -67,17 +71,17 @@ describe(`build-executable`, () => {
     assert.strictEqual(platformFlag([`node`, `build-executable.js`], `aix`), undefined);
   });
 
-  it(`picks the built file out of its folder`, () => {
-    const win = releaseTarget(`--win`);
+  it(`names the bundle for the architecture it is built on, as Tauri does`, () => {
+    const arm = { ...BUILD, arch: `arm64` };
+    assert.strictEqual(releaseTarget(`--mac`, arm).sourceName, `Markdown Editor_3.2.2_aarch64.dmg`);
+    assert.strictEqual(releaseTarget(`--linux`, arm).sourceName, `Markdown Editor_3.2.2_arm64.deb`);
     assert.strictEqual(
-      sourceFile(win, [`build`, `markdown-editor.exe`, `markdown-editor.pdb`]),
-      join(win.sourceDir, `markdown-editor.exe`),
+      releaseTarget(`--linux`, { ...BUILD, arch: `ia32` }).sourceName,
+      `Markdown Editor_3.2.2_i386.deb`,
     );
-    const mac = releaseTarget(`--mac`);
-    assert.strictEqual(
-      sourceFile(mac, [`bundle_dmg.sh`, `Markdown Editor_2.2.1_aarch64.dmg`]),
-      join(mac.sourceDir, `Markdown Editor_2.2.1_aarch64.dmg`),
+    assert.throws(
+      () => releaseTarget(`--mac`, { ...BUILD, arch: `ia32` }),
+      /No dmg for architecture ia32/,
     );
-    assert.strictEqual(sourceFile(mac, [`bundle_dmg.sh`]), undefined);
   });
 });

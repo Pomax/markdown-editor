@@ -191,11 +191,11 @@
     max-width: 100%;
 }
 
-.editor audio {
+:root[data-audio-play-button] .editor audio {
     pointer-events: none;
 }
 
-.editor audio::-webkit-media-controls-play-button {
+:root[data-audio-play-button] .editor audio::-webkit-media-controls-play-button {
     pointer-events: auto;
 }
 
