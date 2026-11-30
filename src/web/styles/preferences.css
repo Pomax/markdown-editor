@@ -373,7 +373,8 @@
 }
 
 .toc-visible-toggle,
-.toolbar-visible-toggle {
+.toolbar-visible-toggle,
+.toolbar-docked-toggle {
     display: flex;
     align-items: center;
     gap: var(--spacing-sm);

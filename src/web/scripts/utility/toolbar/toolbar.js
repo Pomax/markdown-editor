@@ -16,7 +16,7 @@ import { ToolbarData } from '../../editor/types.js';
 export class Toolbar extends ToolbarData {
   /**
    * @param {HTMLElement} container - The toolbar container element
-   * @param {HTMLElement} documentArea - The document area the toolbar floats in
+   * @param {HTMLElement} documentArea - The document area the toolbar is in
    * @param {Editor} editor - The editor instance
    */
   constructor(container, documentArea, editor) {
@@ -327,7 +327,7 @@ export class Toolbar extends ToolbarData {
     viewModeGroup.prepend(this.createEditStyleButton());
     this.container.appendChild(viewModeGroup);
 
-    // Toolbar, floating in the document area
+    // Toolbar, in the document area
     this.toolbarElement = document.createElement(`div`);
     this.toolbarElement.className = `toolbar`;
     this.toolbarElement.setAttribute(`role`, `toolbar`);
@@ -766,8 +766,9 @@ export class Toolbar extends ToolbarData {
 
   /**
    * Sets the document area's `--button-bar-width` and `--button-bar-height`
-   * to the toolbar's size, none while the toolbar is hidden. The document's
-   * margin at the toolbar's edge adds the one that applies there.
+   * to the toolbar's size, none while the toolbar is hidden. While the
+   * toolbar floats, the document's margin at the toolbar's edge adds the one
+   * that applies there.
    */
   updateSize() {
     const { style } = this.documentArea;
@@ -778,16 +779,34 @@ export class Toolbar extends ToolbarData {
   /**
    * The size, in CSS pixels, the document area needs for the toolbar to fit
    * in it beside the scrollbar, with `--button-margin` to spare on every
-   * side; none when the toolbar is hidden.
+   * side, or for the buttons of the docked toolbar to fit in it; none when
+   * the toolbar is hidden.
    * @returns {{ width: number, height: number }}
    */
   requiredArea() {
     const bar = this.toolbarElement;
     if (!bar || bar.classList.contains(`hidden`)) return { width: 0, height: 0 };
     const position = bar.getAttribute(`data-position`) ?? `bottom`;
+    const style = getComputedStyle(bar);
+    const pixels = (/** @type {string} */ property) =>
+      Number.parseFloat(style.getPropertyValue(property)) || 0;
+    if (bar.classList.contains(`docked`)) {
+      const range = document.createRange();
+      range.selectNodeContents(bar);
+      const buttons = range.getBoundingClientRect();
+      return position === `top` || position === `bottom`
+        ? {
+            width: buttons.width + pixels(`padding-left`) + pixels(`padding-right`),
+            height: bar.offsetHeight,
+          }
+        : {
+            width: bar.offsetWidth,
+            height: buttons.height + pixels(`padding-top`) + pixels(`padding-bottom`),
+          };
+    }
     const scrollbar =
       Number.parseFloat(this.documentArea.style.getPropertyValue(`--scrollbar-width`)) || 0;
-    const offset = Number.parseFloat(getComputedStyle(bar).getPropertyValue(position)) || 0;
+    const offset = pixels(position);
     const margin = position === `right` ? offset - scrollbar : offset;
     return {
       width: bar.offsetWidth + 2 * margin + scrollbar,
@@ -810,6 +829,16 @@ export class Toolbar extends ToolbarData {
    */
   setPosition(position) {
     this.toolbarElement?.setAttribute(`data-position`, position);
+    this.updateSize();
+  }
+
+  /**
+   * Docks the toolbar to the edge of the document area it is at, or makes
+   * it float beside that edge.
+   * @param {boolean} docked
+   */
+  setDocked(docked) {
+    this.toolbarElement?.classList.toggle(`docked`, docked);
     this.updateSize();
   }
 

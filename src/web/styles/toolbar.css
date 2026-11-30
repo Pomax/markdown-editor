@@ -94,25 +94,62 @@
         }
     }
 
+    &.docked {
+        position: relative;
+        inset: auto;
+        transform: none;
+        flex: none;
+        justify-content: center;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+
+        > * {
+            flex-shrink: 0;
+        }
+
+        &[data-position="top"] {
+            order: -1;
+            border-bottom: var(--border);
+        }
+
+        &[data-position="right"] {
+            border-left: var(--border);
+        }
+
+        &[data-position="bottom"] {
+            border-top: var(--border);
+        }
+
+        &[data-position="left"] {
+            order: -1;
+            border-right: var(--border);
+        }
+    }
+
     &.hidden {
         display: none;
     }
 }
 
 #document-area {
-    &:has(> .toolbar[data-position="top"]) .editor {
+    &:has(> .toolbar.docked:is([data-position="top"], [data-position="bottom"])) {
+        flex-direction: column;
+    }
+
+    &:has(> .toolbar[data-position="top"]:not(.docked)) .editor {
         margin-top: var(--button-bar-height, 0px);
     }
 
-    &:has(> .toolbar[data-position="right"]) .editor {
+    &:has(> .toolbar[data-position="right"]:not(.docked)) .editor {
         margin-right: var(--button-bar-width, 0px);
     }
 
-    &:has(> .toolbar[data-position="bottom"]) .editor {
+    &:has(> .toolbar[data-position="bottom"]:not(.docked)) .editor {
         margin-bottom: var(--button-bar-height, 0px);
     }
 
-    &:has(> .toolbar[data-position="left"]) .editor {
+    &:has(> .toolbar[data-position="left"]:not(.docked)) .editor {
         margin-left: var(--button-bar-width, 0px);
     }
 }
