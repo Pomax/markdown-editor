@@ -1,6 +1,6 @@
 /**
- * @fileoverview Integration test: enabling style injection with CSS that
- * contains global selectors leaves the ToC sidebar in place.
+ * @fileoverview Integration test: a document style with CSS that contains
+ * global selectors leaves the ToC sidebar in place.
  */
 
 import { expect, test } from '@playwright/test';
@@ -108,24 +108,14 @@ test.afterAll(async () => {
   await closeApp(app);
 });
 
-test.describe(`style injection must not break the ToC`, () => {
-  test.beforeEach(async () => {
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, false);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: false },
-        }),
-      );
-    });
-    await loadContent(page, FIXTURE);
+test.describe(`a document style must not break the ToC`, () => {
+  test(`the document's style does not wreck the ToC sidebar`, async () => {
+    // Baseline: ToC is visible with correct links for the document
+    // without its style block
+    await loadContent(page, FIXTURE.slice(0, FIXTURE.indexOf(`<style>`)));
     await setWritingView(page);
     await defocusEditor(page);
     await page.waitForTimeout(200);
-  });
-
-  test(`enabling style injection does not wreck the ToC sidebar`, async () => {
-    // Baseline: ToC is visible with correct links while injection is off
     const before = await page.evaluate(() => {
       const nav = document.querySelector(`.toc-nav`);
       const links = nav ? nav.querySelectorAll(`a`) : [];
@@ -140,16 +130,13 @@ test.describe(`style injection must not break the ToC`, () => {
     expect(before.sidebarWidth).toBeGreaterThan(0);
     expect(before.sidebarHeight).toBeGreaterThan(0);
 
-    // Enable style injection
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
+    // Load the document with its style block
+    await loadContent(page, FIXTURE);
+    await defocusEditor(page);
     await page.waitForTimeout(500);
+    expect(
+      await page.evaluate(() => document.querySelectorAll(`[data-injected-style="true"]`).length),
+    ).toBe(1);
 
     // ToC must still be fully intact
     const after = await page.evaluate(() => {

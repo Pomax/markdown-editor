@@ -1,0 +1,65 @@
+/**
+ * Edit Style dialog styles.
+ */
+
+.style-editor-dialog {
+    position: fixed;
+    top: calc(var(--button-size) + var(--spacing-xl));
+    right: var(--spacing-lg);
+    left: auto;
+    margin: 0;
+    z-index: 100;
+    display: none;
+    flex-direction: column;
+    border: var(--border);
+    border-radius: var(--radius-xl);
+    padding: 0;
+    width: min(400px, var(--dialog-max-width));
+    height: 50vh;
+    box-shadow: var(--shadow-dialog);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-family);
+    overflow: hidden;
+
+    &[open] {
+        display: flex;
+    }
+}
+
+.style-editor-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--spacing-md) var(--spacing-lg);
+    border-bottom: var(--border);
+
+    h2 {
+        margin: 0;
+        font-size: var(--font-size-lg);
+        font-weight: var(--font-weight-semibold);
+    }
+}
+
+.style-editor-dialog-close {
+    background: none;
+    border: none;
+    font-size: var(--font-size-xl);
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-text-secondary);
+    padding: var(--spacing-xs);
+    border-radius: var(--radius-md);
+
+    &:hover {
+        color: var(--color-text);
+        background: var(--color-bg-secondary);
+    }
+}
+
+.style-editor-frame {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border: none;
+}

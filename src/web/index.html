@@ -6,6 +6,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; script-src 'self' https: http:; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: https: http:; media-src 'self' http://127.0.0.1:*; frame-src https: http:">
     <title>Markdown Editor</title>
     <style>
+        @import url("../lib/katex/katex.min.css") layer(katex);
         @import url("styles/main.css") layer(app);
         @import url("styles/editor.css") layer(app);
         @import url("styles/writing-view.css") layer(app);
@@ -17,12 +18,12 @@
         @import url("styles/table.css") layer(app);
         @import url("styles/toc.css") layer(app);
         @import url("styles/word-count.css") layer(app);
+        @import url("styles/style-editor.css") layer(app);
         @import url("styles/tab-bar.css") layer(app);
         @import url("styles/search.css") layer(app);
         @import url("styles/code-language.css") layer(app);
     </style>
-    <link rel="stylesheet" href="scripts/vendor/katex/katex.min.css">
-    <script src="scripts/vendor/katex/katex.min.js"></script>
+    <script src="../lib/katex/katex.min.js"></script>
 </head>
 <body class="with-highlight">
     <div id="app">

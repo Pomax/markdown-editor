@@ -468,9 +468,10 @@ pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
     menu_builder::refresh_menu(app);
 }
 
-/// The narrowest page the top row fits in: its padding, the file buttons
-/// and the View switch, as `file-buttons.spec.js` measures it. Once the
-/// page has loaded, it keeps the window as wide as its UI needs.
+/// The narrowest page the window allows before the page has loaded. Once
+/// the page has loaded, it keeps the window as wide as its UI needs: the
+/// top row's file buttons, View switch and Edit Style button, and the
+/// toolbar.
 const MIN_PAGE_WIDTH: f64 = if cfg!(target_os = "macos") {
     1003.0
 } else {

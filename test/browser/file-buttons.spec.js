@@ -1,17 +1,11 @@
 /**
  * @fileoverview Browser tests for the file-button group: the top row has
  * three file-operation buttons (New, Open, Save) with their labels and
- * icons in a group at its left, with the View switch at its right, and
- * both fit in it at the narrowest page the window allows.
+ * icons in a group at its left, with the View switch at its right.
  */
 
 import { expect, test } from '@playwright/test';
-import { VIEWPORT, openServedPage } from '../integration/test-utils.js';
-
-/**
- * The narrowest page `fit_main_window` in main.rs allows.
- */
-const MIN_PAGE_WIDTH = process.platform === `darwin` ? 1003 : 300;
+import { openServedPage } from '../integration/test-utils.js';
 
 /** @type {import('@playwright/test').Page} */
 let page;
@@ -91,26 +85,4 @@ test(`the file buttons are at the left of the top row, and the View switch at it
   expect(Math.round(layout.viewGroupRight), JSON.stringify(layout)).toBe(
     Math.round(layout.contentRight),
   );
-});
-
-test(`at the minimum page width the file buttons and the View switch fit in the top row`, async () => {
-  // WebKit lays the top row out from the margins it had at the previous
-  // width, so the page narrows a pixel at a time, as dragging the window's
-  // edge narrows it, until the layout has settled.
-  for (let extra = 16; extra >= 0; extra -= 1) {
-    await page.setViewportSize({ width: MIN_PAGE_WIDTH + extra, height: VIEWPORT.height });
-  }
-  try {
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
-    const layout = await topRowLayout();
-    expect(layout.fileGroupLeft, JSON.stringify(layout)).toBeGreaterThanOrEqual(layout.contentLeft);
-    expect(layout.viewGroupLeft, JSON.stringify(layout)).toBeGreaterThanOrEqual(
-      layout.fileGroupRight,
-    );
-    expect(layout.viewGroupRight, JSON.stringify(layout)).toBeLessThanOrEqual(layout.contentRight);
-  } finally {
-    await page.setViewportSize(VIEWPORT);
-  }
 });

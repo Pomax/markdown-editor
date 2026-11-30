@@ -11,6 +11,16 @@ import { WritingRendererData } from '../../types.js';
 let styleScopeCounter = 0;
 
 /**
+ * CSS whose rules apply inside the elements a selector matches only.
+ * @param {string} css
+ * @param {string} scope - The selector of the elements the rules apply in
+ * @returns {string}
+ */
+export function scopedCss(css, scope) {
+  return `@scope (${scope}) { ${css} }`;
+}
+
+/**
  * The factor the size of KaTeX's math is multiplied by.
  */
 const MATH_SCALE = 0.85;
@@ -1030,20 +1040,6 @@ export class WritingRenderer extends WritingRendererData {
     const isVoid = attrs.closingTag === `` && node.children.length === 0;
     const isRawContent = attrs.rawContent !== undefined;
 
-    // The scope root is the editor container that holds this style element,
-    // so the rules apply to this document only.
-    if (tagName === `style` && isRawContent && this.editor.enableStyleElements) {
-      const styleEl = document.createElement(`style`);
-      styleEl.dataset.nodeId = node.id;
-      styleEl.dataset.injectedStyle = `true`;
-      styleEl.dataset.scope = `${++styleScopeCounter}`;
-      const raw = attrs.rawContent || ``;
-      styleEl.textContent = `@scope (.editor:has(style[data-scope="${styleEl.dataset.scope}"])) { ${raw} }`;
-      element.appendChild(styleEl);
-      element.hidden = true;
-      return element;
-    }
-
     if (isComment || isVoid || isRawContent) {
       element.hidden = true;
       return element;
@@ -1501,6 +1497,81 @@ export class WritingRenderer extends WritingRendererData {
   }
 
   /**
+   * Puts CSS in a style element in the page's head, scoped to the editor
+   * container, so that its rules apply to the document the container
+   * shows only.  Without CSS there is no such element.
+   * @param {string} css
+   */
+  applyDocumentStyle(css) {
+    let style = /** @type {HTMLStyleElement | null} */ (
+      document.head.querySelector(`style[data-injected-style]`)
+    );
+    if (!css) {
+      style?.remove();
+      return;
+    }
+    if (!style) {
+      style = document.createElement(`style`);
+      style.dataset.injectedStyle = `true`;
+      document.head.appendChild(style);
+    }
+    const container = this.editor.container;
+    container.dataset.styleScope ||= `${++styleScopeCounter}`;
+    style.textContent = scopedCss(
+      css,
+      `.editor[data-style-scope="${container.dataset.styleScope}"]`,
+    );
+  }
+
+  /**
+   * The block closest to the middle of the viewport, and how far its top
+   * sits below the top of the scroll container.
+   * @returns {{ anchorNodeId: string | undefined, savedOffsetFromTop: number | undefined }}
+   */
+  viewportAnchor() {
+    /** @type {string | undefined} */
+    let anchorNodeId;
+    /** @type {number | undefined} */
+    let savedOffsetFromTop;
+    const scrollContainer = this.editor.container.parentElement;
+    if (!scrollContainer) return { anchorNodeId, savedOffsetFromTop };
+
+    const containerRect = scrollContainer.getBoundingClientRect();
+    const centreY = containerRect.top + containerRect.height / 2;
+    const nodeEls = this.editor.container.querySelectorAll(`[data-node-id]`);
+    let bestDistance = Number.POSITIVE_INFINITY;
+
+    for (const el of nodeEls) {
+      const rect = el.getBoundingClientRect();
+      const mid = rect.top + rect.height / 2;
+      const dist = Math.abs(mid - centreY);
+      if (dist < bestDistance) {
+        bestDistance = dist;
+        anchorNodeId = /** @type {HTMLElement} */ (el).dataset.nodeId ?? undefined;
+        savedOffsetFromTop = rect.top - containerRect.top;
+      }
+    }
+    return { anchorNodeId, savedOffsetFromTop };
+  }
+
+  /**
+   * Scrolls so that the anchor block's top sits as far below the top of
+   * the scroll container as it did when the anchor was taken.
+   * @param {{ anchorNodeId?: string, savedOffsetFromTop?: number }} anchor
+   */
+  restoreViewportAnchor({ anchorNodeId, savedOffsetFromTop }) {
+    const scrollContainer = this.editor.container.parentElement;
+    if (anchorNodeId && scrollContainer && savedOffsetFromTop !== undefined) {
+      const el = this.editor.container.querySelector(`[data-node-id="${anchorNodeId}"]`);
+      if (el) {
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const currentOffsetFromTop = el.getBoundingClientRect().top - containerRect.top;
+        scrollContainer.scrollTop += currentOffsetFromTop - savedOffsetFromTop;
+      }
+    }
+  }
+
+  /**
    * Compute the absolute cursor offset and capture the caret's pixel
    * position for scroll-preservation when leaving writing view.
    * @returns {Promise<ViewSwitchData>}
@@ -1563,20 +1634,7 @@ export class WritingRenderer extends WritingRendererData {
 
       // Fallback: node closest to the viewport centre.
       if (!anchorNodeId) {
-        const centreY = containerRect.top + containerRect.height / 2;
-        const nodeEls = editor.container.querySelectorAll(`[data-node-id]`);
-        let bestDistance = Number.POSITIVE_INFINITY;
-
-        for (const el of nodeEls) {
-          const rect = el.getBoundingClientRect();
-          const mid = rect.top + rect.height / 2;
-          const dist = Math.abs(mid - centreY);
-          if (dist < bestDistance) {
-            bestDistance = dist;
-            anchorNodeId = /** @type {HTMLElement} */ (el).dataset.nodeId ?? undefined;
-            savedOffsetFromTop = rect.top - containerRect.top;
-          }
-        }
+        ({ anchorNodeId, savedOffsetFromTop } = this.viewportAnchor());
       }
     }
 
@@ -1611,14 +1669,7 @@ export class WritingRenderer extends WritingRendererData {
     }
 
     // Restore scroll so the anchor node sits at the same viewport offset.
-    if (anchorNodeId && scrollContainer && savedOffsetFromTop !== undefined) {
-      const el = editor.container.querySelector(`[data-node-id="${anchorNodeId}"]`);
-      if (el) {
-        const containerRect = scrollContainer.getBoundingClientRect();
-        const currentOffsetFromTop = el.getBoundingClientRect().top - containerRect.top;
-        scrollContainer.scrollTop += currentOffsetFromTop - savedOffsetFromTop;
-      }
-    }
+    this.restoreViewportAnchor({ anchorNodeId, savedOffsetFromTop });
 
     // Scroll-preserve for source2 → writing: match the writing-mode
     // caret position to where it was in the source2 textarea.

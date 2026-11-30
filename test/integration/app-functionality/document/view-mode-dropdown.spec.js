@@ -2,7 +2,8 @@
  * @fileoverview Integration tests for the view-mode toggle button in the toolbar.
  * Verifies the toggle cycles through
  * writing → source → source2 → writing, and stays in sync when the
- * view mode is changed externally via the menu/IPC.
+ * view mode is changed externally via the menu/IPC. The toggle names the
+ * view it switches to.
  */
 
 import fs from 'node:fs';
@@ -46,7 +47,7 @@ test(`clicking toggle from source2 switches back to writing mode`, async () => {
   // Click to advance from source2 to writing.
   await clickQuerySelector(page, `.toolbar-view-mode-toggle`);
 
-  await expect(toggle).toHaveText(`Writing View`);
+  await expect(toggle).toHaveText(`Source View`);
 
   const editor = page.locator(`#editor`);
   await expect(editor).toHaveAttribute(`data-view-mode`, `writing`);
@@ -68,19 +69,19 @@ test(`toggle stays in sync when view mode changes via menu`, async () => {
   // Set up: ensure we start in writing mode.
   await page.evaluate(() => window.editorAPI?.setViewMode(`writing`));
   await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
-  await expect(toggle).toHaveText(`Writing View`);
+  await expect(toggle).toHaveText(`Source View`);
 
   // Switch to source2 programmatically (simulating a menu action).
   await page.evaluate(() => window.editorAPI?.setViewMode(`source2`));
   await page.locator(`#editor[data-view-mode="source2"]`).waitFor();
 
-  await expect(toggle).toHaveText(`Source View`);
+  await expect(toggle).toHaveText(`Writing View`);
 
   // Switch back to writing programmatically.
   await page.evaluate(() => window.editorAPI?.setViewMode(`writing`));
   await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
 
-  await expect(toggle).toHaveText(`Writing View`);
+  await expect(toggle).toHaveText(`Source View`);
 });
 
 test(`Ctrl+/ toggles from writing view to source view and back`, async () => {
@@ -93,9 +94,9 @@ test(`Ctrl+/ toggles from writing view to source view and back`, async () => {
 
   await page.keyboard.press(`${MOD}+/`);
   await expect(editor).toHaveAttribute(`data-view-mode`, `source2`);
-  await expect(toggle).toHaveText(`Source View`);
+  await expect(toggle).toHaveText(`Writing View`);
 
   await page.keyboard.press(`${MOD}+/`);
   await expect(editor).toHaveAttribute(`data-view-mode`, `writing`);
-  await expect(toggle).toHaveText(`Writing View`);
+  await expect(toggle).toHaveText(`Source View`);
 });

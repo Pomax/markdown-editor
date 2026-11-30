@@ -82,8 +82,6 @@ export class EditorData {
   /** @type {boolean} */
   detailsClosed = false;
   /** @type {boolean} */
-  enableStyleElements = false;
-  /** @type {boolean} */
   isRendering = false;
   /** @type {boolean} */
   editorInteractionPending = false;
@@ -229,6 +227,10 @@ export class ToolbarData {
   buttons = [];
   /** @type {HTMLButtonElement} */
   viewModeToggle;
+  /** @type {HTMLButtonElement} */
+  editStyleButton;
+  /** @type {import('../utility/style-editor/style-editor-modal.js').StyleEditorModal} */
+  styleEditor;
   /** @type {LinkModal} */
   linkModal;
   /** @type {TableModal} */

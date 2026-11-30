@@ -190,14 +190,16 @@ export class MenuHandler extends MenuHandlerData {
    * Handles the Undo action.
    */
   async handleUndo() {
-    await this.editor.undo();
+    if (this.toolbar.styleEditor.hasFocus()) this.toolbar.styleEditor.undo();
+    else await this.editor.undo();
   }
 
   /**
    * Handles the Redo action.
    */
   async handleRedo() {
-    await this.editor.redo();
+    if (this.toolbar.styleEditor.hasFocus()) this.toolbar.styleEditor.redo();
+    else await this.editor.redo();
   }
 
   /**

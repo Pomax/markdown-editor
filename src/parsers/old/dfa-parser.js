@@ -127,9 +127,114 @@ const INLINE_ONLY_TAGS = new Set([
 ]);
 
 /**
+ * A style element written in raw HTML, with the line break before it.
+ */
+const RAW_STYLE_ELEMENT = /\n?<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
+
+/**
+ * Takes the style elements out of raw HTML, adding their CSS to `into`.
+ * @param {string} html
+ * @param {string[]} into
+ * @returns {string} The HTML without its style elements.
+ */
+function takeStyleElements(html, into) {
+  return html.replace(RAW_STYLE_ELEMENT, (_element, /** @type {string} */ css) => {
+    into.push(css.replace(/^\n+|\n+$/g, ``));
+    return ``;
+  });
+}
+
+/**
+ * Moves the CSS of every style element in a tree, at any depth, into the
+ * tree's style element, in document order: the CSS of a style element
+ * above where the tree's style element is written comes before the CSS it
+ * holds, and that of one below it after.  That includes style elements in
+ * the raw HTML of an HTML block.  A quote left with no blocks is removed.
+ * @param {SyntaxTree} tree
+ * @returns {boolean} Whether the tree held any style element.
+ */
+export function collectStyles(tree) {
+  const styleIndex = tree.styleIndex();
+  /** @type {string[]} */
+  const above = [];
+  /** @type {string[]} */
+  const below = [];
+  /** @type {SyntaxNode[]} */
+  const found = [];
+  let tookRaw = false;
+  /**
+   * @param {SyntaxNode[]} nodes
+   * @param {string[]} into
+   */
+  const gather = (nodes, into) => {
+    for (const node of nodes) {
+      if (
+        node.type === `html-block` &&
+        node.attributes.tagName === `style` &&
+        node.attributes.rawContent !== undefined
+      ) {
+        found.push(node);
+        into.push(node.attributes.rawContent ?? ``);
+        continue;
+      }
+      const ownHtml = node.type === `html-block` ? node.attributes.html : undefined;
+      if (ownHtml) {
+        const html = takeStyleElements(ownHtml, into);
+        if (html !== ownHtml) {
+          node.attributes.html = html;
+          tookRaw = true;
+        }
+      }
+      if (node.attributes.bareText && node.parent?.type === `html-block`) {
+        const content = takeStyleElements(node.content, into);
+        if (content !== node.content) {
+          node.content = content;
+          tookRaw = true;
+        }
+      }
+      gather(node.children, into);
+    }
+  };
+  tree.children.forEach((block, index) => gather([block], index < styleIndex ? above : below));
+  if (found.length === 0 && !tookRaw) return false;
+
+  for (const node of found) {
+    let parent = node.parent;
+    const siblings = parent ? parent.children : tree.children;
+    siblings.splice(siblings.indexOf(node), 1);
+    node.parent = undefined;
+    while (parent?.type === `blockquote` && parent.children.length === 0) {
+      const holder = parent.parent ? parent.parent.children : tree.children;
+      holder.splice(holder.indexOf(parent), 1);
+      const outer = parent.parent;
+      parent.parent = undefined;
+      parent = outer;
+    }
+  }
+
+  tree.style.attributes.rawContent = [...above, tree.style.attributes.rawContent, ...below]
+    .filter((css) => css)
+    .join(`\n`);
+  SyntaxNode.mergeAdjacentQuotes(tree.children);
+  return true;
+}
+
+/**
  * Parses markdown text into a syntax tree using a token-driven DFA.
  */
 class DFAParser {
+  /**
+   * Parses a whole document, as {@link DFAParser#parse} does, with the CSS
+   * of every style block moved into the tree's style element.
+   * @param {string} markdown
+   * @returns {Promise<SyntaxTree>}
+   */
+  async parseDocument(markdown) {
+    const tree = await this.parse(markdown);
+    collectStyles(tree);
+    return tree;
+  }
+
   /**
    * Parses a full markdown document.
    * @param {string} markdown

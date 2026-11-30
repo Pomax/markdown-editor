@@ -28,16 +28,18 @@ So this is that. It's a markdown editor that does what I need.
 
 ### Features
 
-- Wysiwyg as well as source view edit modes 
+- Wysiwyg as well as source view edit modes.
   - Optional wysiwyg button bar for those who want it.
 - Full GFM support, including regular HTML because that's literally part of GFM.
-  - That includes checkbox list support
+  - That includes checkbox list support.
   - And the `<details>` element.
-- ToC based on your headings
-- Open as many files as you want
+  - As well as `<audio>` and `<video>`.
+- Custom CSS editing panel because `<style>` inside markdown is 100% valid.
+- ToC based on your headings.
+- Open as many files as you want.
 - This editor will not get slower the larger your document is.
-- LaTeX math support (using LaTeX delimiters, not TeX delimiters), but onl
-  - (only blocks only for now, because inline math is bad math)
+- LaTeX math support (using LaTeX delimiters, not TeX delimiters).
+  - (only blocks only for now, because inline math is questionable math)
 
 ## Running from source
 

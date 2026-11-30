@@ -6,6 +6,7 @@
 import { LinkModal } from '../../editor/content-types/link/link-modal.js';
 import { mediaData } from '../../editor/content-types/media/media-helper.js';
 import { TableModal } from '../../editor/content-types/table/table-modal.js';
+import { StyleEditorModal } from '../style-editor/style-editor-modal.js';
 import { ToolbarButton } from './toolbar-button.js';
 import { ToolbarData } from '../../editor/types.js';
 
@@ -321,8 +322,10 @@ export class Toolbar extends ToolbarData {
     // File-button group (grid-area: left)
     this.createFileButtonGroup();
 
-    // View mode toggle (grid-area: right)
-    this.container.appendChild(this.createViewModeToggle());
+    // Edit Style button and view mode toggle (grid-area: right)
+    const viewModeGroup = this.createViewModeToggle();
+    viewModeGroup.prepend(this.createEditStyleButton());
+    this.container.appendChild(viewModeGroup);
 
     // Toolbar, floating in the document area
     this.toolbarElement = document.createElement(`div`);
@@ -374,6 +377,26 @@ export class Toolbar extends ToolbarData {
   static VIEW_MODE_CYCLE = [`writing`, `source2`];
 
   /**
+   * The mode the toggle button switches to from a mode.
+   * @param {string} mode
+   * @returns {ViewMode}
+   */
+  static nextViewMode(mode) {
+    const cycle = Toolbar.VIEW_MODE_CYCLE;
+    return cycle[(cycle.indexOf(/** @type {ViewMode} */ (mode)) + 1) % cycle.length];
+  }
+
+  /**
+   * The toggle button's text in a mode: the name of the mode it switches to.
+   * @param {string} mode
+   * @returns {string}
+   */
+  static viewModeToggleText(mode) {
+    const next = Toolbar.nextViewMode(mode);
+    return Toolbar.VIEW_MODE_LABELS[next] ?? next;
+  }
+
+  /**
    * File-button definitions: id, label, and click handler.
    * @type {{id: string, label: string, handler: () => void}[]}
    */
@@ -420,32 +443,25 @@ export class Toolbar extends ToolbarData {
   }
 
   /**
-   * Creates the view-mode toggle button with a label.
+   * Creates the view-mode toggle button in its group.
    * @returns {HTMLElement}
    */
   createViewModeToggle() {
     const wrapper = document.createElement(`div`);
     wrapper.className = `toolbar-view-mode-group`;
 
-    const label = document.createElement(`span`);
-    label.className = `toolbar-view-mode-label`;
-    label.textContent = `View:`;
-    wrapper.appendChild(label);
-
     const button = document.createElement(`button`);
     button.type = `button`;
     button.className = `toolbar-view-mode-toggle`;
     button.setAttribute(`aria-label`, `Toggle view mode`);
 
-    const currentMode = this.editor.viewMode;
-    button.textContent = Toolbar.VIEW_MODE_LABELS[currentMode] ?? currentMode;
+    button.textContent = Toolbar.viewModeToggleText(this.editor.viewMode);
 
     button.addEventListener(`click`, async () => {
-      const cycle = Toolbar.VIEW_MODE_CYCLE;
-      const currentIndex = cycle.indexOf(/** @type {ViewMode} */ (this.editor.viewMode));
-      const newMode = cycle[(currentIndex + 1) % cycle.length];
-      await this.editor.setViewMode(/** @type {ViewMode} */ (newMode));
-      button.textContent = Toolbar.VIEW_MODE_LABELS[newMode] ?? newMode;
+      const newMode = Toolbar.nextViewMode(this.editor.viewMode);
+      await this.editor.setViewMode(newMode);
+      button.textContent = Toolbar.viewModeToggleText(newMode);
+      this.updateEditStyle(newMode);
     });
 
     wrapper.appendChild(button);
@@ -455,14 +471,44 @@ export class Toolbar extends ToolbarData {
   }
 
   /**
-   * Updates the view-mode toggle to reflect the current mode.
+   * Creates the Edit Style button, which opens and closes the dialog for
+   * the document's CSS.
+   * @returns {HTMLButtonElement}
+   */
+  createEditStyleButton() {
+    this.styleEditor = new StyleEditorModal(this.editor);
+
+    const button = document.createElement(`button`);
+    button.type = `button`;
+    button.className = `toolbar-edit-style`;
+    button.textContent = `Edit Style`;
+    button.addEventListener(`click`, () => this.styleEditor.toggle());
+    this.editStyleButton = button;
+    this.updateEditStyle(this.editor.viewMode);
+
+    return button;
+  }
+
+  /**
+   * Enables the Edit Style button in writing view, and in any other view
+   * disables it and closes its dialog.
+   * @param {string} mode
+   */
+  updateEditStyle(mode) {
+    this.editStyleButton.disabled = mode !== `writing`;
+    if (mode !== `writing`) this.styleEditor.close();
+  }
+
+  /**
+   * Updates the view-mode toggle to name the mode it switches to.
    * Call this after the view mode changes externally (e.g. via the menu).
    * @param {string} mode
    */
   setViewMode(mode) {
     if (this.viewModeToggle) {
-      this.viewModeToggle.textContent = Toolbar.VIEW_MODE_LABELS[mode] ?? mode;
+      this.viewModeToggle.textContent = Toolbar.viewModeToggleText(mode);
     }
+    this.updateEditStyle(mode);
   }
 
   /**

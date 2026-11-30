@@ -4,6 +4,8 @@
  * Copies src/web and src/parsers/old into build/frontend as siblings,
  * matching the layout the page's relative imports expect, and drops type
  * declarations and node_modules so they never reach the embedded assets.
+ * The files the pages load from npm packages go into build/frontend/lib,
+ * each by name, as frontend-libraries.js lists them.
  * The build/frontend directory is cleared first. Tauri runs this before
  * each build; once the build has embedded the staged copy, the build
  * scripts delete it, and the build folder with it, through `unstage`.
@@ -13,6 +15,7 @@ import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { libraryFiles } from './frontend-libraries.js';
 
 const thisFile = fileURLToPath(import.meta.url);
 const root = join(dirname(thisFile), `..`);
@@ -33,7 +36,8 @@ function include(src) {
 }
 
 /**
- * Clears build/frontend and copies src/web and src/parsers/old into it.
+ * Clears build/frontend and copies src/web, src/parsers/old and the files
+ * the pages load from npm packages into it.
  */
 export function stage() {
   rmSync(dest, { recursive: true, force: true });
@@ -43,6 +47,11 @@ export function stage() {
     recursive: true,
     filter: include,
   });
+  for (const [path, file] of libraryFiles(root)) {
+    const target = join(dest, `lib`, path);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(file, target);
+  }
 }
 
 /**

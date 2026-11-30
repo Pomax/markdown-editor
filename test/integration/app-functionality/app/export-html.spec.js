@@ -4,7 +4,8 @@
  * Exporting writes `<name>.html` and `default.css` next to the loaded
  * markdown file, asking nothing when there is no such HTML file yet. The
  * HTML declares utf-8, uses the document's first heading as its title,
- * and links the stylesheet. An image written with a relative path keeps
+ * and links the stylesheet. The document's CSS is in a style element in
+ * the head. An image written with a relative path keeps
  * that path in the export, whatever URL the page loaded it through. A
  * `<video>` or `<audio>` written without `controls` is saved without them
  * and exported with them. The export carries none of the marks on images,
@@ -189,6 +190,22 @@ test(`export leaves out the marks on images, video and audio that could not load
   await app.sendMenuAction(`file:exportHtml`);
   await expect.poll(() => exists(html), { timeout: 5000 }).toBe(true);
   expect(await fs.readFile(html, `utf-8`)).not.toContain(`data-load-failed`);
+});
+
+test(`export carries the document's CSS`, async ({}, testInfo) => {
+  const markdown = testInfo.outputPath(`styled.md`);
+  const html = testInfo.outputPath(`styled.html`);
+  await fs.writeFile(
+    markdown,
+    `# Styled\n\n<style>\nh1 { color: rgb(1, 2, 3); }\n</style>\n\nText`,
+  );
+  await openFile(markdown);
+
+  await app.sendMenuAction(`file:exportHtml`);
+  await expect.poll(() => exists(html), { timeout: 5000 }).toBe(true);
+  expect(await fs.readFile(html, `utf-8`)).toMatch(
+    /<style>[^<]*h1 \{ color: rgb\(1, 2, 3\); \}[^<]*<\/style>/,
+  );
 });
 
 test(`export asks before replacing an existing HTML file, and Cancel writes nothing`, async ({}, testInfo) => {

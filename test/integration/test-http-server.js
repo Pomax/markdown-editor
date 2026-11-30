@@ -1,6 +1,7 @@
 /**
  * @fileoverview Shared HTTP server for integration tests.
- * Serves files from the src/ directory over localhost on an ephemeral port.
+ * Serves files from the src/ directory over localhost on an ephemeral port,
+ * and under /lib/ the files the pages load from npm packages.
  * The root URL serves src/web/index.html.
  */
 
@@ -8,6 +9,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { libraryFiles } from '../../scripts/frontend-libraries.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,11 +17,23 @@ const __dirname = path.dirname(__filename);
 const SRC_DIR = path.resolve(path.join(__dirname, `../../src`));
 const STATIC_DIR = path.join(SRC_DIR, `web`);
 
+/**
+ * The file in node_modules of each path under /lib/.
+ * @type {Map<string, string>}
+ */
+const LIBRARY_FILES = new Map(
+  libraryFiles(path.resolve(path.join(__dirname, `../..`))).map(([file, source]) => [
+    `/lib/${file}`,
+    source,
+  ]),
+);
+
 /** @type {Record<string, string>} */
 const CONTENT_TYPES = {
   '.html': `text/html`,
   '.js': `application/javascript`,
   '.css': `text/css`,
+  '.woff2': `font/woff2`,
 };
 
 /**
@@ -37,7 +51,7 @@ export async function startServer(PORT = 0) {
       urlPath = urlPath.replace(`/src`, ``);
     }
 
-    let filePath = path.resolve(path.join(SRC_DIR, urlPath));
+    let filePath = LIBRARY_FILES.get(urlPath) ?? path.resolve(path.join(SRC_DIR, urlPath));
     if (!existsSync(filePath)) {
       filePath = path.resolve(path.join(STATIC_DIR, urlPath));
       if (!existsSync(filePath)) {
