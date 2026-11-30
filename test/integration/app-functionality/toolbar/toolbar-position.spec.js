@@ -8,7 +8,13 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeApp, expectToolbarToFit, launchApp } from '../../test-utils.js';
+import {
+  closeApp,
+  expectToolbarToFit,
+  launchApp,
+  pageMargins,
+  toolbarLayout,
+} from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
@@ -96,6 +102,43 @@ for (const position of /** @type {ToolbarPosition[]} */ ([`top`, `right`, `botto
     }
   });
 }
+
+test(`with the button bar hidden, nothing is added to the document's margins`, async () => {
+  await setToolbarPreferences({ position: `top` });
+  try {
+    const { height } = await toolbarLayout(page);
+    const marginWithBar = (await pageMargins(page)).top;
+    await setToolbarPreferences({ visible: false });
+    const margin = (await pageMargins(page)).top;
+    const added = marginWithBar - margin;
+    expect(Math.abs(added - height), `${margin} to ${marginWithBar}`).toBeLessThanOrEqual(1);
+  } finally {
+    await setToolbarPreferences({ visible: true, position: `bottom` });
+  }
+});
+
+test(`the document's resize handles stay at the document's edges when the button bar moves to another edge`, async () => {
+  const offsets = () =>
+    page.evaluate(() => {
+      const paper = /** @type {HTMLElement} */ (document.getElementById(`editor`));
+      const edges = paper.getBoundingClientRect();
+      return [edges.left, edges.right].map((edge, i) => {
+        const side = i === 0 ? `left` : `right`;
+        const handle = /** @type {HTMLElement} */ (
+          document.querySelector(`.editor-resize-handle--${side}`)
+        ).getBoundingClientRect();
+        return Math.round(Math.abs(handle.left + handle.width / 2 - edge));
+      });
+    });
+  try {
+    for (const position of /** @type {ToolbarPosition[]} */ ([`left`, `right`, `top`])) {
+      await setToolbarPreferences({ position });
+      await expect.poll(offsets, position).toEqual([0, 0]);
+    }
+  } finally {
+    await setToolbarPreferences({ position: `bottom` });
+  }
+});
 
 test(`with the toolbar hidden the window can get narrower than the toolbar needs`, async () => {
   const before = await app.windowState();

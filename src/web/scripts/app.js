@@ -320,6 +320,7 @@ class App extends AppData {
     this.toolbar.setPosition(position);
     if (visible) this.toolbar.show();
     else this.toolbar.hide();
+    if (this.editor) this.retargetResizeHandles?.(this.editor.container);
   }
 
   /**

@@ -99,6 +99,24 @@
     }
 }
 
+#document-area {
+    &:has(> .toolbar[data-position="top"]) .editor {
+        margin-top: var(--button-bar-height, 0px);
+    }
+
+    &:has(> .toolbar[data-position="right"]) .editor {
+        margin-right: var(--button-bar-width, 0px);
+    }
+
+    &:has(> .toolbar[data-position="bottom"]) .editor {
+        margin-bottom: var(--button-bar-height, 0px);
+    }
+
+    &:has(> .toolbar[data-position="left"]) .editor {
+        margin-left: var(--button-bar-width, 0px);
+    }
+}
+
 .toolbar-view-mode-group {
     grid-area: right;
     display: flex;

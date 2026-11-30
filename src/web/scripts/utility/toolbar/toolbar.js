@@ -349,6 +349,8 @@ export class Toolbar extends ToolbarData {
 
     this.documentArea.appendChild(this.toolbarElement);
     this.trackScrollbarWidth();
+    new ResizeObserver(() => this.updateSize()).observe(this.toolbarElement);
+    this.updateSize();
 
     // Listen for selection changes on document so tab switches
     // (which swap editor.container) keep working.
@@ -763,6 +765,17 @@ export class Toolbar extends ToolbarData {
   }
 
   /**
+   * Sets the document area's `--button-bar-width` and `--button-bar-height`
+   * to the toolbar's size, none while the toolbar is hidden. The document's
+   * margin at the toolbar's edge adds the one that applies there.
+   */
+  updateSize() {
+    const { style } = this.documentArea;
+    style.setProperty(`--button-bar-width`, `${this.toolbarElement?.offsetWidth ?? 0}px`);
+    style.setProperty(`--button-bar-height`, `${this.toolbarElement?.offsetHeight ?? 0}px`);
+  }
+
+  /**
    * The size, in CSS pixels, the document area needs for the toolbar to fit
    * in it beside the scrollbar, with `--button-margin` to spare on every
    * side; none when the toolbar is hidden.
@@ -797,6 +810,7 @@ export class Toolbar extends ToolbarData {
    */
   setPosition(position) {
     this.toolbarElement?.setAttribute(`data-position`, position);
+    this.updateSize();
   }
 
   /**
@@ -805,6 +819,7 @@ export class Toolbar extends ToolbarData {
   show() {
     if (this.toolbarElement) {
       this.toolbarElement.classList.remove(`hidden`);
+      this.updateSize();
     }
   }
 
@@ -814,6 +829,7 @@ export class Toolbar extends ToolbarData {
   hide() {
     if (this.toolbarElement) {
       this.toolbarElement.classList.add(`hidden`);
+      this.updateSize();
     }
   }
 }
