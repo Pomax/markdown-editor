@@ -57,12 +57,30 @@ pub fn style_editor_close(app: AppHandle) {
     close(&app);
 }
 
-/// The window's page is ready: answers with the CSS to show and its id.
+/// The window's page is ready: answers with the CSS to show and its id, and
+/// whether Shift+Z redoes, rather than Y.
 #[tauri::command]
-pub fn style_editor_ready(state: State<'_, StyleEditorState>) -> Value {
+pub fn style_editor_ready(app: AppHandle, state: State<'_, StyleEditorState>) -> Value {
+    let redo_with_shift_z = crate::ipc_handler::redo_with_shift_z(&app);
     let mut editor = state.lock().expect("style editor lock");
     editor.loaded = true;
-    json!({ "css": editor.css, "id": editor.id })
+    json!({ "css": editor.css, "id": editor.id, "redoWithShiftZ": redo_with_shift_z })
+}
+
+/// Has the window's page, when it is ready, redo with the key that the redo
+/// setting chose.
+pub fn apply_redo_setting(app: &AppHandle) {
+    let loaded = {
+        let state = app.state::<StyleEditorState>();
+        let editor = state.lock().expect("style editor lock");
+        editor.loaded
+    };
+    if let (true, Some(window)) = (loaded, app.get_webview_window(LABEL)) {
+        let with_shift_z = crate::ipc_handler::redo_with_shift_z(app);
+        let _ = window.eval(format!(
+            "window.cssEditor.setRedoWithShiftZ({with_shift_z})"
+        ));
+    }
 }
 
 /// An edit in the window: keeps the CSS for the window's page to ask for

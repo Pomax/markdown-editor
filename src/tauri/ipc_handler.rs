@@ -23,6 +23,9 @@ pub type FileManagerState = Mutex<FileManager>;
 /// its own, once.
 pub type PendingCliFile = Mutex<Option<String>>;
 
+/// The key of the redo setting.
+const REDO_WITH_SHIFT_Z: &str = "redoWithShiftZ";
+
 /// The document stylesheets embedded for HTML export, in load order.
 const EXPORT_CSS: [&str; 4] = [
     include_str!("../web/styles/main.css"),
@@ -806,11 +809,26 @@ pub fn settings_get(key: String, settings: State<'_, Settings>) -> Value {
     }
 }
 
-/// `settings:set`: stores a value and returns `{ success }`.
+/// `settings:set`: stores a value and returns `{ success }`. Storing the
+/// redo setting also updates the menu and the Edit Style window.
 #[tauri::command]
-pub fn settings_set(key: String, value: Value, settings: State<'_, Settings>) -> Value {
-    settings.lock().expect("settings lock").set(&key, &value);
+pub fn settings_set(key: String, value: Value, app: AppHandle) -> Value {
+    app.state::<Settings>()
+        .lock()
+        .expect("settings lock")
+        .set(&key, &value);
+    if key == REDO_WITH_SHIFT_Z {
+        crate::menu_builder::refresh_menu(&app);
+        crate::style_editor::apply_redo_setting(&app);
+    }
     json!({ "success": true })
+}
+
+/// Whether Shift+Z redoes, rather than Y: unless the redo setting is off.
+pub(crate) fn redo_with_shift_z(app: &AppHandle) -> bool {
+    let settings = app.state::<Settings>();
+    let manager = settings.lock().expect("settings lock");
+    manager.get(REDO_WITH_SHIFT_Z) != Some(Value::Bool(false))
 }
 
 /// `settings:getAll`: returns `{ success, settings }`.

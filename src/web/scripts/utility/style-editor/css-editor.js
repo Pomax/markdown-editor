@@ -8,9 +8,10 @@
 
 import { css } from '@codemirror/lang-css';
 import { redo, selectAll, undo } from '@codemirror/commands';
-import { EditorSelection, EditorState } from '@codemirror/state';
+import { EditorSelection, EditorState, Prec } from '@codemirror/state';
 import { EditorView, lineNumbers } from '@codemirror/view';
 import { minimalSetup } from 'codemirror';
+import { isRedoKey } from '../../editor/managers/undo-manager.js';
 import { formatCss } from './format-css.js';
 
 /**
@@ -24,6 +25,7 @@ import { formatCss } from './format-css.js';
  * @property {() => void} undo - Undoes the last edit.
  * @property {() => void} redo - Redoes the last undone edit.
  * @property {() => void} selectAll - Selects all of the CSS.
+ * @property {(withShiftZ: boolean) => void} setRedoWithShiftZ - Sets whether Shift+Z redoes, rather than Y.
  */
 
 const { invoke } = /** @type {any} */ (window).__TAURI_INTERNALS__;
@@ -32,6 +34,40 @@ const { invoke } = /** @type {any} */ (window).__TAURI_INTERNALS__;
  * The id of the CSS the editor was last given.
  */
 let loadId = 0;
+
+/**
+ * Whether Shift+Z redoes, rather than Y.
+ */
+let redoWithShiftZ = true;
+
+/**
+ * Gives the letter of a shortcut the case that CodeMirror looks it up by: a
+ * capital with Shift held, and lower case without.
+ */
+window.addEventListener(
+  `keydown`,
+  (event) => {
+    const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+    if (!(altKey || ctrlKey || metaKey) || !/^[a-z]$/i.test(key)) return;
+    const value = shiftKey ? key.toUpperCase() : key.toLowerCase();
+    Object.defineProperty(event, `key`, { value });
+  },
+  true,
+);
+
+/**
+ * Redoes on the redo key that the setting chose, and does nothing on the
+ * other.
+ */
+const redoKeys = Prec.highest(
+  EditorView.domEventHandlers({
+    keydown: (event, target) => {
+      const redoes = isRedoKey(event, redoWithShiftZ);
+      if (redoes) redo(target);
+      return redoes !== undefined;
+    },
+  }),
+);
 
 /**
  * Formats the CSS after an edit that types, pastes, cuts or deletes text,
@@ -82,9 +118,13 @@ const cssEditor = {
   selectAll: () => {
     selectAll(view);
   },
+  setRedoWithShiftZ: (withShiftZ) => {
+    redoWithShiftZ = withShiftZ;
+  },
 };
 
 const extensions = [
+  redoKeys,
   minimalSetup,
   lineNumbers(),
   css(),
@@ -104,5 +144,6 @@ const view = new EditorView({ parent: document.body, state: EditorState.create({
 /** @type {any} */ (window).cssEditor = cssEditor;
 
 const shown = await invoke(`style_editor_ready`);
+cssEditor.setRedoWithShiftZ(shown.redoWithShiftZ);
 cssEditor.load(shown.css, shown.id);
 cssEditor.focus();

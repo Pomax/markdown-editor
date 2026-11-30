@@ -1,4 +1,37 @@
+import { isMac } from '../../utility/toolbar/toolbar-button.js';
 import { KeyboardHandlerData } from '../types.js';
+
+/**
+ * The modifier keys of a shortcut, with `ctrl` for Ctrl, or Cmd on macOS.
+ * @typedef {{ ctrl?: boolean, shift?: boolean, alt?: boolean }} Modifiers
+ */
+
+/**
+ * Whether the given modifier keys are held, and no others.
+ * @param {KeyboardEvent} event
+ * @param {Modifiers} [modifiers]
+ * @returns {boolean}
+ */
+export function holdsExactly(event, { ctrl = false, shift = false, alt = false } = {}) {
+  return (
+    event.ctrlKey === (ctrl && !isMac) &&
+    event.metaKey === (ctrl && isMac) &&
+    event.shiftKey === shift &&
+    event.altKey === alt
+  );
+}
+
+/**
+ * Whether a key press is the given key, whatever its case, with the given
+ * modifier keys held, and no others.
+ * @param {KeyboardEvent} event
+ * @param {string} key
+ * @param {Modifiers} [modifiers]
+ * @returns {boolean}
+ */
+export function isShortcut(event, key, modifiers) {
+  return event.key.toLowerCase() === key.toLowerCase() && holdsExactly(event, modifiers);
+}
 
 /**
  * Handles keyboard shortcuts for the editor.
@@ -24,7 +57,7 @@ export class KeyboardHandler extends KeyboardHandlerData {
       { key: `i`, ctrl: true, action: `format:italic` },
       { key: `k`, ctrl: true, action: `insert:link` },
       { key: `\``, ctrl: true, action: `format:code` },
-      { key: `-`, code: `Minus`, ctrl: true, shift: true, action: `format:strikethrough` },
+      { key: `-`, ctrl: true, action: `format:strikethrough` },
       { key: `ArrowDown`, ctrl: true, shift: true, action: `format:subscript` },
       { key: `ArrowUp`, ctrl: true, shift: true, action: `format:superscript` },
 
@@ -86,7 +119,7 @@ export class KeyboardHandler extends KeyboardHandlerData {
    */
   handleKeyDown(event) {
     // Escape dismisses the search bar from anywhere.
-    if (event.key === `Escape`) {
+    if (isShortcut(event, `Escape`)) {
       document.dispatchEvent(new CustomEvent(`search:close`));
       return;
     }
@@ -121,28 +154,7 @@ export class KeyboardHandler extends KeyboardHandlerData {
    * @returns {boolean}
    */
   matchesShortcut(event, shortcut) {
-    // Check key (use event.code when Shift transforms the character)
-    const keyMatches = shortcut.code
-      ? event.code === shortcut.code
-      : event.key.toLowerCase() === shortcut.key.toLowerCase();
-    if (!keyMatches) {
-      return false;
-    }
-
-    // Check modifiers
-    const ctrlRequired = shortcut.ctrl || false;
-    const shiftRequired = shortcut.shift || false;
-    const altRequired = shortcut.alt || false;
-    const metaRequired = shortcut.meta || false;
-
-    // On Mac, Cmd is metaKey; on Windows/Linux, Ctrl is ctrlKey
-    const ctrlPressed = event.ctrlKey || event.metaKey;
-
-    if (ctrlRequired !== ctrlPressed) return false;
-    if (shiftRequired !== event.shiftKey) return false;
-    if (altRequired !== event.altKey) return false;
-
-    return true;
+    return isShortcut(event, shortcut.key, shortcut);
   }
 
   /**

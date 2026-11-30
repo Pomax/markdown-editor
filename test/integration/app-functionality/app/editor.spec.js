@@ -97,7 +97,7 @@ test.describe(`Keyboard Shortcuts`, () => {
 });
 
 test.describe(`Undo`, () => {
-  test(`after undo, redo, more typing and undo, the caret stays at the end of the remaining text`, async () => {
+  test(`with the redo setting on, after undo, redo, more typing and undo, the caret stays at the end of the remaining text`, async () => {
     await loadContent(page, `it`);
     await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
     await page.keyboard.press(END);
@@ -106,7 +106,7 @@ test.describe(`Undo`, () => {
     await page.waitForTimeout(UNDO_BATCH_GAP);
     await page.keyboard.press(`${MOD}+z`);
     await expect.poll(getEditorContent).toBe(`it`);
-    await page.keyboard.press(`${MOD}+y`);
+    await page.keyboard.press(`${MOD}+Shift+z`);
     await expect.poll(getEditorContent).toBe(`it blah`);
     await page.keyboard.type(` blah`);
     await expect.poll(getEditorContent).toBe(`it blah blah`);

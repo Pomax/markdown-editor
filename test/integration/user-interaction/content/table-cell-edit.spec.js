@@ -106,6 +106,23 @@ test.describe(`Table cell editing`, () => {
     expect(markdown).toContain(`XAge`);
   });
 
+  test(`tab with Alt, Ctrl or Cmd held does not move to the next cell`, async () => {
+    const getMarkdown = () => page.evaluate(() => window.editorAPI?.getContent() ?? ``);
+    const headerCell = page.locator(`[data-node-id].md-table th`).first();
+    await clickInEditor(page, headerCell);
+    for (const modifier of [`Alt`, `Control`, `Meta`]) {
+      await page.keyboard.press(`${modifier}+Tab`);
+      await page.keyboard.press(Home);
+      await page.keyboard.type(`X`);
+    }
+    expect(await getMarkdown()).toContain(`XXXName`);
+
+    await page.keyboard.press(`Tab`);
+    await page.keyboard.press(Home);
+    await page.keyboard.type(`X`);
+    expect(await getMarkdown()).toContain(`XAge`);
+  });
+
   test(`tab wraps to the first cell of the next row`, async () => {
     // Click into the header cell "Age" (second column)
     const headerCells = page.locator(`[data-node-id].md-table th`);

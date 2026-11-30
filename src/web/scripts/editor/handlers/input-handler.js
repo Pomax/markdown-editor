@@ -8,8 +8,11 @@
 
 /// <reference path="../../../../types.d.ts" />
 
+import { isMac } from '../../utility/toolbar/toolbar-button.js';
 import { applyTextareaEdit } from '../formatters/source2-formatter.js';
+import { isRedoKey, isUndoKey } from '../managers/undo-manager.js';
 import { InputHandlerData } from '../types.js';
+import { holdsExactly, isShortcut } from './keyboard-handler.js';
 
 /**
  * Dispatches keyboard and beforeinput events to the appropriate editor
@@ -87,7 +90,7 @@ export class InputHandler extends InputHandlerData {
   async handleKeyDown(event) {
     // Tab by key or by key code: WebKitGTK names Shift+Tab `Unidentified`.
     const isTab = event.key === `Tab` || event.code === `Tab`;
-    const isPlainTab = isTab && !event.ctrlKey && !event.metaKey && !event.altKey;
+    const isPlainTab = isTab && (holdsExactly(event) || holdsExactly(event, { shift: true }));
 
     if (this.editor.viewMode === `source2`) {
       // In the source view Tab types a tab character, and Shift+Tab does nothing.
@@ -105,19 +108,21 @@ export class InputHandler extends InputHandlerData {
       return;
     }
 
+    if ([`Enter`, `Backspace`, `Delete`].includes(event.key)) event.preventDefault();
+
     // Signal that the next selectionchange was caused by an
     // in-editor interaction, so treeRange may be cleared.
     this.editor.editorInteractionPending = true;
 
+    // A typed character is a single character, with no modifier held but
+    // Shift, and on macOS Option, which both type characters.
+    const isTyped =
+      event.key.length === 1 && !event.ctrlKey && !event.metaKey && (isMac || !event.altKey);
+
     // If the cursor is inside the phantom paragraph (the view-only
     // element after a trailing code block), promote it to a real
     // tree node so that editing operations have a target.
-    if (
-      event.key.length === 1 &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      this.editor.promotePhantomParagraph()
-    ) {
+    if (isTyped && this.editor.promotePhantomParagraph()) {
       // The phantom was promoted and cursor placed.  Now let the
       // normal insertTextAtCursor path handle the character.
     }
@@ -125,7 +130,7 @@ export class InputHandler extends InputHandlerData {
     // Reset select-all cycling for any key that is not Ctrl/Cmd+A
     // and not a bare modifier key (pressing Ctrl alone should not
     // reset the cycle so that repeated Ctrl+A works).
-    const isSelectAll = (event.ctrlKey || event.metaKey) && event.key === `a`;
+    const isSelectAll = isShortcut(event, `a`, { ctrl: true });
     const isModifierOnly =
       event.key === `Control` ||
       event.key === `Shift` ||
@@ -138,7 +143,7 @@ export class InputHandler extends InputHandlerData {
     if (event.ctrlKey || event.metaKey) {
       if (await this.handleHistoryKey(event)) return;
 
-      if (event.key === `a`) {
+      if (isSelectAll) {
         event.preventDefault();
         this.editor.rangeOperations.handleSelectAll();
         return;
@@ -149,8 +154,7 @@ export class InputHandler extends InputHandlerData {
       }
     }
 
-    if (event.key === `Enter` && !event.shiftKey) {
-      event.preventDefault();
+    if (isShortcut(event, `Enter`)) {
       // If the cursor is inside the phantom paragraph, promoting it
       // is all we need — an empty real paragraph already exists.
       if (this.editor.promotePhantomParagraph()) return;
@@ -158,26 +162,23 @@ export class InputHandler extends InputHandlerData {
       return;
     }
 
-    if (event.key === `Backspace`) {
-      event.preventDefault();
+    if (isShortcut(event, `Backspace`)) {
       await this.editor.editOperations.handleBackspace();
       return;
     }
 
-    if (event.key === `Delete`) {
-      event.preventDefault();
+    if (isShortcut(event, `Delete`)) {
       await this.editor.editOperations.handleDelete();
       return;
     }
 
-    // A printable key is a single character that is not modified by Ctrl/Meta.
-    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+    if (isTyped) {
       event.preventDefault();
       await this.editor.editOperations.insertTextAtCursor(event.key);
       return;
     }
 
-    if (isTab && this.editor.viewMode === `writing`) {
+    if (isPlainTab && this.editor.viewMode === `writing`) {
       this.editor.syncCursorFromDOM();
       const node = this.editor.getCurrentBlockNode();
       if (node?.type === `table`) {
@@ -188,16 +189,13 @@ export class InputHandler extends InputHandlerData {
         return;
       }
       // Tab never moves the focus out of the document.
-      if (isPlainTab) {
-        event.preventDefault();
-        await this.editor.editOperations.handleTab(event.shiftKey);
-        return;
-      }
+      event.preventDefault();
+      await this.editor.editOperations.handleTab(event.shiftKey);
+      return;
     }
 
-    const isLineEdge = event.key === `Home` || event.key === `End`;
-    const modified = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
-    if (isLineEdge && !modified && this.editor.viewMode === `writing`) {
+    const isLineEdge = isShortcut(event, `Home`) || isShortcut(event, `End`);
+    if (isLineEdge && this.editor.viewMode === `writing`) {
       this.editor.syncCursorFromDOM();
       const node = this.editor.getCurrentBlockNode();
       if (node?.type === `table` && this.editor.syntaxTree?.treeCursor?.cellRow !== undefined) {
@@ -214,23 +212,22 @@ export class InputHandler extends InputHandlerData {
   }
 
   /**
-   * Runs undo for Ctrl+Z and redo for Ctrl+Shift+Z and Ctrl+Y, in either
-   * view, so that both views share the editor's one history.
+   * Runs undo for Ctrl+Z, and redo for Ctrl+Shift+Z or Ctrl+Y, the one that
+   * the redo setting chose, in either view, so that both views share the
+   * editor's one history. The other redo key does nothing.
    * @param {KeyboardEvent} event
-   * @returns {Promise<boolean>} whether the key was undo or redo
+   * @returns {Promise<boolean>} whether the key was undo or a redo key
    */
   async handleHistoryKey(event) {
-    if (!event.ctrlKey && !event.metaKey) return false;
-    if (event.key === `z` && !event.shiftKey) {
+    if (isUndoKey(event)) {
       event.preventDefault();
       await this.editor.undo();
       return true;
     }
-    if ((event.key === `z` && event.shiftKey) || event.key === `y`) {
-      event.preventDefault();
-      await this.editor.redo();
-      return true;
-    }
-    return false;
+    const redoes = isRedoKey(event, this.editor.redoWithShiftZ);
+    if (redoes === undefined) return false;
+    event.preventDefault();
+    if (redoes) await this.editor.redo();
+    return true;
   }
 }

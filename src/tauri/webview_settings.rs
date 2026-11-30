@@ -52,7 +52,7 @@ pub(crate) fn open_external(app: &AppHandle, url: &str) {
 /// access letter is marked handled and passed to the window as the
 /// keystroke that opens that menu.
 ///
-/// Ctrl, Alt and Shift are read from the thread's key state, which holds
+/// The modifier keys are read from the thread's key state, which holds
 /// them as they were when the key went down, even when they are released
 /// by the time its event is handled.
 #[cfg(windows)]
@@ -65,7 +65,7 @@ pub fn route_menu_shortcuts(window: &tauri::WebviewWindow) -> tauri::Result<()> 
     };
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+        GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_KEYMENU, WM_SYSCOMMAND};
 
@@ -94,7 +94,8 @@ pub fn route_menu_shortcuts(window: &tauri::WebviewWindow) -> tauri::Result<()> 
                 let ctrl = down(VK_CONTROL);
                 let alt = down(VK_MENU);
                 let shift = down(VK_SHIFT);
-                let shortcut = shortcut_for_key(key, ctrl, alt, shift);
+                let win = down(VK_LWIN) || down(VK_RWIN);
+                let shortcut = shortcut_for_key(key, ctrl, alt, shift, win);
                 let registered = shortcut
                     .as_deref()
                     .and_then(|shortcut| crate::menu_builder::registered_item(&app, shortcut));
@@ -110,7 +111,7 @@ pub fn route_menu_shortcuts(window: &tauri::WebviewWindow) -> tauri::Result<()> 
                     return Ok(());
                 }
                 let letters = crate::menu_builder::access_letters(&app);
-                let Some(letter) = menu_access_key(key, ctrl, alt, &letters) else {
+                let Some(letter) = menu_access_key(key, ctrl, alt, shift, win, &letters) else {
                     return Ok(());
                 };
                 // Safe: `args` is the live event's argument object, and
@@ -986,9 +987,18 @@ fn tracking_level_name(level: i32) -> &'static str {
 /// The shortcut a key press makes, written the way the menu template
 /// writes accelerators: `CmdOrCtrl`, `Alt` and `Shift`, in that order,
 /// then the key. A letter, digit or comma pressed without Ctrl or Alt is
-/// typing, not a shortcut.
+/// typing, not a shortcut, and no shortcut has the Windows key held.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn shortcut_for_key(virtual_key: u32, ctrl: bool, alt: bool, shift: bool) -> Option<String> {
+pub fn shortcut_for_key(
+    virtual_key: u32,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    win: bool,
+) -> Option<String> {
+    if win {
+        return None;
+    }
     let key = match virtual_key {
         0x30..=0x39 | 0x41..=0x5A => char::from_u32(virtual_key)?.to_string(),
         0xBC => ",".to_string(),
@@ -1013,11 +1023,18 @@ pub fn shortcut_for_key(virtual_key: u32, ctrl: bool, alt: bool, shift: bool) ->
     Some(shortcut)
 }
 
-/// The menu letter a key press opens: a letter pressed with Alt and
-/// without Ctrl, when it is one of the top-level menus' access letters.
+/// The menu letter a key press opens: a letter pressed with Alt and no
+/// other modifier, when it is one of the top-level menus' access letters.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn menu_access_key(virtual_key: u32, ctrl: bool, alt: bool, letters: &[char]) -> Option<char> {
-    if ctrl || !alt || !(0x41..=0x5A).contains(&virtual_key) {
+pub fn menu_access_key(
+    virtual_key: u32,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    win: bool,
+    letters: &[char],
+) -> Option<char> {
+    if !alt || ctrl || shift || win || !(0x41..=0x5A).contains(&virtual_key) {
         return None;
     }
     let letter = char::from_u32(virtual_key)?.to_ascii_lowercase();
@@ -1031,55 +1048,72 @@ mod tests {
     #[test]
     fn names_a_key_pressed_with_ctrl_as_the_menu_template_does() {
         assert_eq!(
-            shortcut_for_key(0x4E, true, false, false).as_deref(),
+            shortcut_for_key(0x4E, true, false, false, false).as_deref(),
             Some("CmdOrCtrl+N")
         );
         assert_eq!(
-            shortcut_for_key(0x53, true, false, true).as_deref(),
+            shortcut_for_key(0x53, true, false, true, false).as_deref(),
             Some("CmdOrCtrl+Shift+S")
         );
         assert_eq!(
-            shortcut_for_key(0xBC, true, false, false).as_deref(),
+            shortcut_for_key(0xBC, true, false, false, false).as_deref(),
             Some("CmdOrCtrl+,")
         );
         assert_eq!(
-            shortcut_for_key(0x31, true, false, false).as_deref(),
+            shortcut_for_key(0x31, true, false, false, false).as_deref(),
             Some("CmdOrCtrl+1")
         );
     }
 
     #[test]
+    fn a_key_pressed_with_the_windows_key_is_not_a_shortcut() {
+        assert_eq!(shortcut_for_key(0x4E, true, false, false, true), None);
+        assert_eq!(shortcut_for_key(0x7B, false, false, false, true), None);
+        assert_eq!(shortcut_for_key(0x73, false, true, false, true), None);
+    }
+
+    #[test]
     fn names_function_keys_with_and_without_alt() {
         assert_eq!(
-            shortcut_for_key(0x7B, false, false, false).as_deref(),
+            shortcut_for_key(0x7B, false, false, false, false).as_deref(),
             Some("F12")
         );
         assert_eq!(
-            shortcut_for_key(0x73, false, true, false).as_deref(),
+            shortcut_for_key(0x73, false, true, false, false).as_deref(),
             Some("Alt+F4")
         );
     }
 
     #[test]
     fn plain_typing_and_unnamed_keys_are_not_shortcuts() {
-        assert_eq!(shortcut_for_key(0x4E, false, false, false), None);
-        assert_eq!(shortcut_for_key(0x4E, false, false, true), None);
-        assert_eq!(shortcut_for_key(0x11, true, false, false), None);
+        assert_eq!(shortcut_for_key(0x4E, false, false, false, false), None);
+        assert_eq!(shortcut_for_key(0x4E, false, false, true, false), None);
+        assert_eq!(shortcut_for_key(0x11, true, false, false, false), None);
     }
 
     #[test]
     fn names_the_menu_letter_pressed_with_alt() {
         let letters = ['f', 'e', 'v', 'h'];
-        assert_eq!(menu_access_key(0x46, false, true, &letters), Some('f'));
-        assert_eq!(menu_access_key(0x48, false, true, &letters), Some('h'));
+        assert_eq!(
+            menu_access_key(0x46, false, true, false, false, &letters),
+            Some('f')
+        );
+        assert_eq!(
+            menu_access_key(0x48, false, true, false, false, &letters),
+            Some('h')
+        );
     }
 
     #[test]
-    fn opens_no_menu_without_alt_with_ctrl_or_for_another_key() {
+    fn opens_no_menu_without_alt_with_another_modifier_or_for_another_key() {
         let letters = ['f', 'e', 'v', 'h'];
-        assert_eq!(menu_access_key(0x46, false, false, &letters), None);
-        assert_eq!(menu_access_key(0x46, true, true, &letters), None);
-        assert_eq!(menu_access_key(0x51, false, true, &letters), None);
-        assert_eq!(menu_access_key(0x73, false, true, &letters), None);
+        let letter =
+            |key, ctrl, alt, shift, win| menu_access_key(key, ctrl, alt, shift, win, &letters);
+        assert_eq!(letter(0x46, false, false, false, false), None);
+        assert_eq!(letter(0x46, true, true, false, false), None);
+        assert_eq!(letter(0x46, false, true, true, false), None);
+        assert_eq!(letter(0x46, false, true, false, true), None);
+        assert_eq!(letter(0x51, false, true, false, false), None);
+        assert_eq!(letter(0x73, false, true, false, false), None);
     }
 }

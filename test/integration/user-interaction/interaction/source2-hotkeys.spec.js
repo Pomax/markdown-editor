@@ -3,17 +3,26 @@
  *
  * Verifies that formatting hotkeys (Ctrl+B, Ctrl+I, Ctrl+K, etc.) work
  * in the source2 textarea by triggering the same code path as toolbar
- * button clicks, and that Ctrl+Z undoes an edit made in either view from
- * either view.
+ * button clicks, that Ctrl+Z undoes an edit made in either view from
+ * either view, that in either view only the key chosen in the Preferences
+ * dialog's Undo section redoes, and that shortcuts are exact.
  */
+import { rmSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { KeyboardHandler } from '../../../../src/web/scripts/editor/handlers/keyboard-handler.js';
 import {
   END,
+  HOME,
   MOD,
+  REDO_SETTINGS,
   clickInEditor,
   closeApp,
+  expectUndoAndRedo,
   launchApp,
   loadContent,
+  pressLetterInOtherCase,
+  projectRoot,
   setSource2View,
   setWritingView,
 } from '../../test-utils.js';
@@ -25,6 +34,10 @@ let app;
 let page;
 
 test.beforeAll(async () => {
+  rmSync(path.join(projectRoot, `test-results`, `settings`, path.basename(test.info().file)), {
+    recursive: true,
+    force: true,
+  });
   ({ app, page } = await launchApp());
 });
 
@@ -179,14 +192,14 @@ test.describe(`Source2 hotkey formatting`, () => {
     await expect(textarea).toBeFocused();
   });
 
-  test(`Ctrl+Shift+- wraps selected text with ~~ delimiters`, async () => {
+  test(`Ctrl+- wraps selected text with ~~ delimiters`, async () => {
     await loadContent(page, `strike this out`);
     await setSource2View(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(7, 11));
-    await page.keyboard.press(`${MOD}+Shift+-`);
+    await page.keyboard.press(`${MOD}+-`);
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
@@ -436,14 +449,14 @@ test.describe(`Source2 hotkey formatting`, () => {
     expect(value).toBe(`some italic text`);
   });
 
-  test(`Ctrl+Shift+- with collapsed cursor toggles strikethrough off`, async () => {
+  test(`Ctrl+- with collapsed cursor toggles strikethrough off`, async () => {
     await loadContent(page, `some ~~struck~~ text`);
     await setSource2View(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(9, 9));
-    await page.keyboard.press(`${MOD}+Shift+-`);
+    await page.keyboard.press(`${MOD}+-`);
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
@@ -695,4 +708,263 @@ test.describe(`Undo across views`, () => {
 
     await expect.poll(getTextareaValue).toBe(`oneX three`);
   });
+});
+
+test.describe(`Shortcuts are exact, by the character and whatever its case`, () => {
+  const isMac = process.platform === `darwin`;
+
+  /** @typedef {Record<string, boolean>} Held */
+
+  /** @type {Held} */
+  const CTRL = { [isMac ? `metaKey` : `ctrlKey`]: true };
+  const CTRL_SHIFT = { ...CTRL, shiftKey: true };
+  const CTRL_ALT = { ...CTRL, altKey: true };
+
+  /** @type {[string, Held, string][]} */
+  const SHORTCUTS = [
+    [`b`, CTRL, `format:bold`],
+    [`i`, CTRL, `format:italic`],
+    [`k`, CTRL, `insert:link`],
+    [`\``, CTRL, `format:code`],
+    [`-`, CTRL, `format:strikethrough`],
+    [`ArrowDown`, CTRL_SHIFT, `format:subscript`],
+    [`ArrowUp`, CTRL_SHIFT, `format:superscript`],
+    [`1`, CTRL_ALT, `changeType:heading1`],
+    [`2`, CTRL_ALT, `changeType:heading2`],
+    [`3`, CTRL_ALT, `changeType:heading3`],
+    [`4`, CTRL_ALT, `changeType:heading4`],
+    [`5`, CTRL_ALT, `changeType:heading5`],
+    [`6`, CTRL_ALT, `changeType:heading6`],
+    [`0`, CTRL_ALT, `changeType:paragraph`],
+    [`q`, CTRL_SHIFT, `changeType:blockquote`],
+    [`c`, CTRL_SHIFT, `changeType:code-block`],
+    [`m`, CTRL_SHIFT, `changeType:math-block`],
+    [`i`, CTRL_SHIFT, `insert:image`],
+    [`v`, CTRL_SHIFT, `insert:video`],
+    [`a`, CTRL_SHIFT, `insert:audio`],
+    [`t`, CTRL_SHIFT, `insert:table`],
+    [`b`, CTRL_SHIFT, `list:unordered-list`],
+    [`n`, CTRL_SHIFT, `list:ordered-list`],
+    [`x`, CTRL_SHIFT, `list:checklist`],
+    [`f`, CTRL, `search:open`],
+    [`/`, CTRL, `view:toggle`],
+  ];
+
+  /**
+   * The actions of the shortcuts that key presses are found to be.
+   * @param {object[]} presses - What each press's event has, beside no modifiers and no codes.
+   * @returns {(string | undefined)[]}
+   */
+  function actionsOf(presses) {
+    const handler = new KeyboardHandler(/** @type {any} */ (undefined));
+    const none = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+    return presses.map((press) => {
+      const event = /** @type {any} */ ({ code: ``, keyCode: 0, ...none, ...press });
+      return handler.findMatchingShortcut(event)?.action;
+    });
+  }
+
+  test(`every shortcut is found by its character, in either case`, () => {
+    const actions = SHORTCUTS.map(([, , action]) => action);
+    const lower = SHORTCUTS.map(([key, held]) => ({ key, ...held }));
+    const upper = lower.map((press) => ({
+      ...press,
+      key: press.key.length === 1 ? press.key.toUpperCase() : press.key,
+    }));
+    expect(actionsOf(lower)).toEqual(actions);
+    expect(actionsOf(upper)).toEqual(actions);
+  });
+
+  test(`no shortcut goes by a code or by where a key is on the keyboard`, () => {
+    const presses = [
+      { key: `?`, code: `KeyB`, keyCode: 66, ...CTRL },
+      { key: `?`, code: `KeyQ`, keyCode: 81, ...CTRL_SHIFT },
+      { key: `^`, code: `Backquote`, keyCode: 192, ...CTRL },
+      { key: `#`, code: `Slash`, keyCode: 191, ...CTRL },
+      { key: `?`, code: `Minus`, keyCode: 189, ...CTRL },
+      { key: `&`, code: `Digit1`, keyCode: 49, ...CTRL_ALT },
+    ];
+    expect(actionsOf(presses)).toEqual(presses.map(() => undefined));
+  });
+
+  test(`no shortcut is found with a modifier more or a modifier fewer than it has`, () => {
+    for (const [key, held, action] of SHORTCUTS) {
+      for (const modifier of [`altKey`, `ctrlKey`, `metaKey`, `shiftKey`]) {
+        const [found] = actionsOf([{ key, ...held, [modifier]: !held[modifier] }]);
+        expect(found).not.toBe(action);
+      }
+    }
+  });
+
+  /**
+   * Loads a paragraph into writing view, with the caret after its second
+   * letter.
+   */
+  async function putCaretInParagraph() {
+    await loadContent(page, `first`);
+    await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+    await page.keyboard.press(HOME);
+    await page.keyboard.press(`ArrowRight`);
+    await page.keyboard.press(`ArrowRight`);
+  }
+
+  for (const [key, result] of [
+    [`Enter`, `fi\n\nrst`],
+    [`Backspace`, `frst`],
+    [`Delete`, `fist`],
+  ]) {
+    test(`${key} edits, and with a modifier held it does not`, async () => {
+      const caret = () => page.evaluate(() => window.getSelection()?.focusOffset);
+      const browserEdits = () => page.evaluate(() => /** @type {any} */ (window).browserEdits);
+      await putCaretInParagraph();
+      await page.evaluate(() => {
+        /** @type {string[]} */
+        const edits = [];
+        /** @type {any} */ (window).browserEdits = edits;
+        const record = (/** @type {Event} */ event) => {
+          edits.push(`${event.type} ${/** @type {InputEvent} */ (event).inputType}`);
+        };
+        document.addEventListener(`beforeinput`, record, true);
+        document.addEventListener(`input`, record, true);
+      });
+      for (const modifier of [`Alt`, `Control`, `Meta`, `Shift`]) {
+        await page.keyboard.press(`${modifier}+${key}`);
+        await page.waitForTimeout(50);
+        expect.soft(await browserEdits(), modifier).toEqual([]);
+        expect.soft(await getEditorContent(), modifier).toBe(`first`);
+        expect.soft(await caret(), modifier).toBe(2);
+      }
+      await page.keyboard.press(key);
+      await expect.poll(getEditorContent).toBe(result);
+    });
+  }
+
+  test(`a letter is typed, and with Ctrl, Cmd or Alt held it is not`, async () => {
+    await putCaretInParagraph();
+    for (const modifier of isMac ? [`Control`, `Meta`] : [`Alt`, `Control`, `Meta`]) {
+      await page.keyboard.press(`${modifier}+j`);
+      await page.waitForTimeout(50);
+      expect(await getEditorContent()).toBe(`first`);
+    }
+    await page.keyboard.press(`j`);
+    await expect.poll(getEditorContent).toBe(`fijrst`);
+  });
+
+  test(`Ctrl+A selects the block, and with another modifier held it does not`, async () => {
+    const selected = () => page.evaluate(() => window.getSelection()?.toString().trim());
+    await putCaretInParagraph();
+    for (const modifier of [`Alt`, isMac ? `Control` : `Meta`]) {
+      await page.keyboard.press(`${modifier}+${MOD}+a`);
+      await page.waitForTimeout(50);
+      expect(await selected()).toBe(``);
+    }
+    await page.keyboard.press(`${MOD}+a`);
+    await expect.poll(selected).toBe(`first`);
+  });
+
+  test(`Ctrl+A selects the block, whatever the case of the A`, async () => {
+    await loadContent(page, `first\n\nsecond`);
+    await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+    await pressLetterInOtherCase(page, { letter: `A`, shift: false });
+    await expect
+      .poll(() => page.evaluate(() => window.getSelection()?.toString().trim()))
+      .toBe(`first`);
+  });
+});
+
+test.describe(`Undo and redo by the redo setting`, () => {
+  /**
+   * Opens Preferences on its Undo section.
+   */
+  async function openUndoPreferences() {
+    await app.sendMenuAction(`edit:preferences`);
+    await page.locator(`.preferences-nav-link[data-section="pref-undo"]`).click();
+  }
+
+  /**
+   * Ticks or unticks the option in Preferences and saves it.
+   * @param {boolean} ticked
+   */
+  async function chooseInPreferences(ticked) {
+    await openUndoPreferences();
+    const option = page.locator(`#redo-with-shift-z`);
+    if (ticked) await option.check();
+    else await option.uncheck();
+    await page.locator(`.preferences-btn--save`).click();
+    await expect(page.locator(`dialog.preferences-dialog`)).toBeHidden();
+  }
+
+  /**
+   * Types in a view, and expects undo and redo to work there as a state of
+   * the redo setting has it.
+   * @param {string} view
+   * @param {typeof REDO_SETTINGS[number]} setting
+   * @param {import('@playwright/test').Page} [pg] - The page of another start of the app.
+   */
+  async function expectUndoAndRedoIn(view, setting, pg = page) {
+    const textarea = pg.locator(`#editor.source-view-v2 textarea`);
+    const read = () =>
+      view === `writing`
+        ? pg.evaluate(() => window.editorAPI?.getContent() ?? ``)
+        : textarea.inputValue();
+    await setWritingView(pg);
+    await loadContent(pg, `start`);
+    if (view === `writing`) {
+      await clickInEditor(pg, pg.locator(`#editor [data-node-id]`).first());
+      await pg.keyboard.press(END);
+    } else {
+      await setSource2View(pg);
+      await textarea.focus();
+      await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) =>
+        el.setSelectionRange(5, 5),
+      );
+    }
+    await pg.keyboard.type(` more`);
+    await expect.poll(read).toBe(`start more`);
+    await expectUndoAndRedo(pg, read, setting);
+  }
+
+  test(`Preferences ends with an Undo section that has the option, ticked`, async () => {
+    await openUndoPreferences();
+    const mod = process.platform === `darwin` ? `cmd` : `ctrl`;
+    await expect(page.locator(`.preferences-nav-link`).last()).toHaveText(`Undo`);
+    await expect(page.locator(`.preferences-fieldset`).last().locator(`label`)).toHaveText(
+      `use ${mod}+shift+Z instead of ${mod}+Y for redo`,
+    );
+    await expect(page.locator(`#pref-undo input[type="checkbox"]`)).toBeChecked();
+    await page.locator(`.preferences-btn--cancel`).click();
+  });
+
+  test(`the sections of Preferences, and the list of them, are in alphabetical order`, async () => {
+    await openUndoPreferences();
+    const links = await page.locator(`.preferences-nav-link`).allTextContents();
+    const legends = await page.locator(`.preferences-fieldset legend`).allTextContents();
+    expect(links).toEqual([...links].sort((a, b) => a.localeCompare(b)));
+    expect(legends).toEqual(links);
+    await page.locator(`.preferences-btn--cancel`).click();
+  });
+
+  test(`with the redo setting never saved it is on: ${REDO_SETTINGS[0].rule}`, async () => {
+    await expectUndoAndRedoIn(`writing`, REDO_SETTINGS[0]);
+  });
+
+  for (const setting of REDO_SETTINGS) {
+    for (const view of [`writing`, `source`]) {
+      test(`with the redo setting ${setting.state}, in ${view} view ${setting.rule}`, async () => {
+        await chooseInPreferences(setting.withShiftZ);
+        await expectUndoAndRedoIn(view, setting);
+      });
+    }
+
+    test(`with the redo setting ${setting.state}, the next start has it ${setting.state}`, async () => {
+      test.setTimeout(30_000);
+      await chooseInPreferences(setting.withShiftZ);
+      const next = await launchApp();
+      try {
+        await expectUndoAndRedoIn(`writing`, setting, next.page);
+      } finally {
+        await closeApp(next.app);
+      }
+    });
+  }
 });

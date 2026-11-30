@@ -84,6 +84,8 @@ export class EditorData {
   /** @type {boolean} */
   detailsClosed = false;
   /** @type {boolean} */
+  redoWithShiftZ = true;
+  /** @type {boolean} */
   isRendering = false;
   /** @type {boolean} */
   editorInteractionPending = false;

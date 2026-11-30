@@ -78,7 +78,20 @@ const DEFAULT_HIGHLIGHT_ACTIVE_ELEMENT = true;
  */
 const DEFAULT_DETAILS_CLOSED = false;
 
+/**
+ * Default setting for whether Shift+Z redoes, rather than Y.
+ * @type {boolean}
+ */
+const DEFAULT_REDO_WITH_SHIFT_Z = true;
+
 import { PreferencesModalData } from '../../editor/types.js';
+import { isMac } from '../toolbar/toolbar-button.js';
+
+/**
+ * The modifier key of shortcuts, as the Undo section names it.
+ * @type {string}
+ */
+const MOD_KEY = isMac ? `cmd` : `ctrl`;
 
 /**
  * A modal dialog for editing application preferences.
@@ -116,6 +129,7 @@ export class PreferencesModal extends PreferencesModalData {
                             <li><a href="" class="preferences-nav-link" data-section="pref-toolbar">Content Button Bar</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-images">Image Handling</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-content">Content</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-undo">Undo</a></li>
                         </ul>
                     </nav>
                     <div class="preferences-body">
@@ -131,8 +145,8 @@ export class PreferencesModal extends PreferencesModalData {
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-page-width">
                         <legend>Page Width</legend>
-                        <div class="page-width-row">
-                            <label class="page-width-toggle">
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
                                 <input type="checkbox" id="page-width-fixed" checked>
                                 <span>Use fixed width (A4 – 210 mm)</span>
                             </label>
@@ -216,8 +230,8 @@ export class PreferencesModal extends PreferencesModalData {
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-toc">
                         <legend>Table of Contents</legend>
-                        <div class="toc-settings-row">
-                            <label class="toc-visible-toggle">
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
                                 <input type="checkbox" id="toc-visible" checked>
                                 <span>Show table of contents</span>
                             </label>
@@ -232,8 +246,8 @@ export class PreferencesModal extends PreferencesModalData {
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-toolbar">
                         <legend>Content Button Bar</legend>
-                        <div class="toolbar-settings-row">
-                            <label class="toolbar-visible-toggle">
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
                                 <input type="checkbox" id="toolbar-visible" checked>
                                 <span>Show content button bar</span>
                             </label>
@@ -250,8 +264,8 @@ export class PreferencesModal extends PreferencesModalData {
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-images">
                         <legend>Image Handling</legend>
-                        <div class="image-handling-row">
-                            <label class="image-handling-toggle">
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
                                 <input type="checkbox" id="ensure-local-paths">
                                 <span>Ensure local paths</span>
                             </label>
@@ -260,19 +274,28 @@ export class PreferencesModal extends PreferencesModalData {
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-content">
                         <legend>Content</legend>
-                        <div class="content-settings-row">
-                            <label class="content-toggle">
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
                                 <input type="checkbox" id="highlight-active-element">
                                 <span>Highlight active element</span>
                             </label>
                             <p class="preferences-hint">When enabled, the block element that the cursor is in gets highlighted as a visual aid. When disabled, no special styling is applied.</p>
                         </div>
-                        <div class="content-settings-row">
-                            <label class="content-toggle">
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
                                 <input type="checkbox" id="details-closed">
                                 <span>Load &lt;details&gt; closed</span>
                             </label>
                             <p class="preferences-hint">When enabled, &lt;details&gt; blocks are initially collapsed in writing view. Click the disclosure triangle to expand or collapse them.</p>
+                        </div>
+                    </fieldset>
+                    <fieldset class="preferences-fieldset" id="pref-undo">
+                        <legend>Undo</legend>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="redo-with-shift-z">
+                                <span>use ${MOD_KEY}+shift+Z instead of ${MOD_KEY}+Y for redo</span>
+                            </label>
                         </div>
                     </fieldset>
                     </div>
@@ -698,6 +721,9 @@ export class PreferencesModal extends PreferencesModalData {
     );
     detailsClosedCb.checked = detailsClosed;
 
+    // Load undo settings
+    this.getInput(this.dialog, `redo-with-shift-z`).checked = await this.loadRedoWithShiftZ();
+
     this.dialog.showModal();
   }
 
@@ -931,6 +957,25 @@ export class PreferencesModal extends PreferencesModalData {
   }
 
   /**
+   * Loads the redo key setting from the settings database.
+   * @returns {Promise<boolean>}
+   */
+  async loadRedoWithShiftZ() {
+    if (!window.pageToBackendBridge) return DEFAULT_REDO_WITH_SHIFT_Z;
+
+    try {
+      const result = await window.pageToBackendBridge.getSetting(`redoWithShiftZ`);
+      if (result.success && result.value !== undefined) {
+        return !!result.value;
+      }
+    } catch {
+      // Fall through to default
+    }
+
+    return DEFAULT_REDO_WITH_SHIFT_Z;
+  }
+
+  /**
    * Saves the current form values to the settings store and applies them.
    */
   async save() {
@@ -1004,6 +1049,8 @@ export class PreferencesModal extends PreferencesModalData {
     );
     const detailsClosed = detailsClosedCb.checked;
 
+    const redoWithShiftZ = this.getInput(this.dialog, `redo-with-shift-z`).checked;
+
     // Persist to database
     if (window.pageToBackendBridge) {
       await window.pageToBackendBridge.setSetting(`defaultView`, defaultView);
@@ -1017,6 +1064,7 @@ export class PreferencesModal extends PreferencesModalData {
       await window.pageToBackendBridge.setSetting(`ensureLocalPaths`, ensureLocalPaths);
       await window.pageToBackendBridge.setSetting(`highlightActiveElement`, highlightActiveElement);
       await window.pageToBackendBridge.setSetting(`detailsClosed`, detailsClosed);
+      await window.pageToBackendBridge.setSetting(`redoWithShiftZ`, redoWithShiftZ);
     }
 
     // Apply to CSS immediately
@@ -1050,6 +1098,13 @@ export class PreferencesModal extends PreferencesModalData {
     document.dispatchEvent(
       new CustomEvent(`content:settingsChanged`, {
         detail: { detailsClosed },
+      }),
+    );
+
+    // Notify listeners about undo settings
+    document.dispatchEvent(
+      new CustomEvent(`undo:settingsChanged`, {
+        detail: { redoWithShiftZ },
       }),
     );
 

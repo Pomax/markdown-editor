@@ -10,7 +10,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, loadContent } from '../integration/test-utils.js';
+import { REDO_SETTINGS, closeApp, launchApp, loadContent } from '../integration/test-utils.js';
 import { clientPoint, runner } from './runner.js';
 
 test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
@@ -152,24 +152,47 @@ async function fileDialogCount() {
   return (await app.fileDialogs()).length;
 }
 
+/**
+ * Ticks or unticks the redo setting in Preferences and saves it.
+ * @param {boolean} withShiftZ
+ */
+async function chooseRedoKey(withShiftZ) {
+  await app.sendMenuAction(`edit:preferences`);
+  const option = page.locator(`#redo-with-shift-z`);
+  if (withShiftZ) await option.check();
+  else await option.uncheck();
+  await page.locator(`.preferences-btn--save`).click();
+  await expect(page.locator(`.preferences-dialog[open]`)).toHaveCount(0);
+}
+
 for (const view of VIEWS) {
   test.describe(`in ${view} view`, () => {
-    test(`Ctrl+Z undoes one edit and Ctrl+Y redoes one`, async () => {
-      await start(view, `start`);
-      type(` a`);
-      await page.waitForTimeout(400);
-      type(` b`);
-      await expect.poll(content).toBe(`start a b`);
-      await page.waitForTimeout(400);
-      press(`Control+Z`);
-      await expect.poll(content).toBe(`start a`);
-      press(`Control+Z`);
-      await expect.poll(content).toBe(`start`);
-      press(`Control+Y`);
-      await expect.poll(content).toBe(`start a`);
-      await settle();
-      expect(await content()).toBe(`start a`);
-    });
+    for (const { state, withShiftZ, rule } of REDO_SETTINGS) {
+      test(`with the redo setting ${state}, ${rule}, one edit at a time`, async () => {
+        await chooseRedoKey(withShiftZ);
+        try {
+          await start(view, `start`);
+          type(` a`);
+          await page.waitForTimeout(400);
+          type(` b`);
+          await expect.poll(content).toBe(`start a b`);
+          await page.waitForTimeout(400);
+          press(`Control+Z`);
+          await expect.poll(content).toBe(`start a`);
+          press(`Control+Z`);
+          await expect.poll(content).toBe(`start`);
+          press(withShiftZ ? `Control+Y` : `Control+Shift+Z`);
+          await settle();
+          expect(await content()).toBe(`start`);
+          press(withShiftZ ? `Control+Shift+Z` : `Control+Y`);
+          await expect.poll(content).toBe(`start a`);
+          await settle();
+          expect(await content()).toBe(`start a`);
+        } finally {
+          await chooseRedoKey(true);
+        }
+      });
+    }
 
     test(`Ctrl+A and Ctrl+C copy the block, Ctrl+V pastes it once, Ctrl+X cuts it`, async () => {
       await start(view, `alpha beta`);

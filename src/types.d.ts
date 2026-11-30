@@ -413,18 +413,14 @@ interface Change {
  * Configuration for a keyboard shortcut.
  */
 interface ShortcutConfig {
-    /** The key value (event.key). */
+    /** The key, as `isShortcut` takes it. */
     key: string;
-    /** The physical key code (event.code), used when Shift transforms the key character. */
-    code?: string;
-    /** Whether Ctrl is required. */
+    /** Whether Ctrl, or Cmd on macOS, is held. */
     ctrl?: boolean;
-    /** Whether Shift is required. */
+    /** Whether Shift is held. */
     shift?: boolean;
-    /** Whether Alt is required. */
+    /** Whether Alt is held. */
     alt?: boolean;
-    /** Whether Meta (Cmd on Mac) is required. */
-    meta?: boolean;
     /** The action to perform. */
     action: string;
 }

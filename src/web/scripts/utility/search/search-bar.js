@@ -8,6 +8,7 @@
  * highlighting.
  */
 
+import { isShortcut } from '../../editor/handlers/keyboard-handler.js';
 import { createOwnTextWalker, getContentElement } from '../../editor/managers/cursor-manager.js';
 import { SearchBarData } from '../../editor/types.js';
 
@@ -291,13 +292,13 @@ export class SearchBar extends SearchBarData {
    * @param {KeyboardEvent} e
    */
   onInputKeyDown(e) {
-    if (e.key === `Escape`) {
+    if (isShortcut(e, `Escape`)) {
       e.preventDefault();
       this.close();
-    } else if (e.key === `Enter` && e.shiftKey) {
+    } else if (isShortcut(e, `Enter`, { shift: true })) {
       e.preventDefault();
       this.previous();
-    } else if (e.key === `Enter`) {
+    } else if (isShortcut(e, `Enter`)) {
       e.preventDefault();
       this.next();
     }
