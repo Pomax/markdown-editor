@@ -6,7 +6,7 @@
 import { LinkModal } from '../../editor/content-types/link/link-modal.js';
 import { mediaData } from '../../editor/content-types/media/media-helper.js';
 import { TableModal } from '../../editor/content-types/table/table-modal.js';
-import { StyleEditorModal } from '../style-editor/style-editor-modal.js';
+import { StyleEditorWindow } from '../style-editor/style-editor-window.js';
 import { ToolbarButton } from './toolbar-button.js';
 import { ToolbarData } from '../../editor/types.js';
 
@@ -471,12 +471,12 @@ export class Toolbar extends ToolbarData {
   }
 
   /**
-   * Creates the Edit Style button, which opens and closes the dialog for
+   * Creates the Edit Style button, which opens and closes the window for
    * the document's CSS.
    * @returns {HTMLButtonElement}
    */
   createEditStyleButton() {
-    this.styleEditor = new StyleEditorModal(this.editor);
+    this.styleEditor = new StyleEditorWindow(this.editor);
 
     const button = document.createElement(`button`);
     button.type = `button`;
@@ -491,7 +491,7 @@ export class Toolbar extends ToolbarData {
 
   /**
    * Enables the Edit Style button in writing view, and in any other view
-   * disables it and closes its dialog.
+   * disables it and closes its window.
    * @param {string} mode
    */
   updateEditStyle(mode) {

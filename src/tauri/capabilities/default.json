@@ -37,6 +37,9 @@
     "allow-app-reload",
     "allow-web-contents-reply",
     "allow-context-menu",
-    "allow-tab-context-menu"
+    "allow-tab-context-menu",
+    "allow-style-editor-open",
+    "allow-style-editor-load",
+    "allow-style-editor-close"
   ]
 }

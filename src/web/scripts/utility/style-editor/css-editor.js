@@ -1,8 +1,9 @@
 /**
- * @fileoverview The CSS editor in the Edit Style dialog's frame: a
- * CodeMirror editor with line numbers and CSS highlighting, which formats
- * the CSS on every edit but an undo or a redo.  The dialog reaches it
- * through `window.cssEditor`.
+ * @fileoverview The CSS editor in the Edit Style window: a CodeMirror
+ * editor with line numbers and CSS highlighting, which formats the CSS on
+ * every edit but an undo or a redo, and sends it to the backend, which
+ * passes it on to the document's page.  The backend reaches it through
+ * `window.cssEditor`.
  */
 
 import { css } from '@codemirror/lang-css';
@@ -13,18 +14,24 @@ import { minimalSetup } from 'codemirror';
 import { formatCss } from './format-css.js';
 
 /**
- * What the dialog uses the editor through.
+ * What the backend and the tests use the editor through.
  * @typedef {object} CssEditor
  * @property {() => string} value - The CSS.
- * @property {(css: string) => void} setValue - Shows other CSS, with the caret at its start and no undo history.
+ * @property {(css: string, id: number) => void} load - Shows other CSS, with the caret at its start and no undo history; edits to it are sent with its id.
  * @property {(anchor: number, head?: number) => void} select - Selects from `anchor` to `head`.
  * @property {() => [number, number]} selection - The anchor and head of the selection.
  * @property {() => void} focus - Gives the editor the keyboard focus.
  * @property {() => void} undo - Undoes the last edit.
  * @property {() => void} redo - Redoes the last undone edit.
  * @property {() => void} selectAll - Selects all of the CSS.
- * @property {(css: string) => void} onChange - Called with the CSS after every edit.
  */
+
+const { invoke } = /** @type {any} */ (window).__TAURI_INTERNALS__;
+
+/**
+ * The id of the CSS the editor was last given.
+ */
+let loadId = 0;
 
 /**
  * Formats the CSS after an edit that types, pastes, cuts or deletes text,
@@ -57,7 +64,10 @@ const formatOnEdit = EditorState.transactionFilter.of((transaction) => {
 /** @type {CssEditor} */
 const cssEditor = {
   value: () => view.state.doc.toString(),
-  setValue: (text) => view.setState(EditorState.create({ doc: text, extensions })),
+  load: (text, id) => {
+    loadId = id;
+    view.setState(EditorState.create({ doc: text, extensions }));
+  },
   select: (anchor, head = anchor) => {
     view.dispatch({ selection: EditorSelection.single(anchor, head) });
   },
@@ -72,7 +82,6 @@ const cssEditor = {
   selectAll: () => {
     selectAll(view);
   },
-  onChange: () => {},
 };
 
 const extensions = [
@@ -81,7 +90,8 @@ const extensions = [
   css(),
   formatOnEdit,
   EditorView.updateListener.of((update) => {
-    if (update.docChanged) cssEditor.onChange(update.state.doc.toString());
+    if (!update.docChanged) return;
+    invoke(`style_editor_changed`, { css: update.state.doc.toString(), id: loadId });
   }),
   EditorView.theme({
     '&': { height: `100%`, fontSize: `var(--font-size-md)` },
@@ -92,3 +102,7 @@ const extensions = [
 const view = new EditorView({ parent: document.body, state: EditorState.create({ extensions }) });
 
 /** @type {any} */ (window).cssEditor = cssEditor;
+
+const shown = await invoke(`style_editor_ready`);
+cssEditor.load(shown.css, shown.id);
+cssEditor.focus();

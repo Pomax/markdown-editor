@@ -1,6 +1,6 @@
 /**
- * @fileoverview Integration tests for the Edit Style button and the panel
- * it opens, which edits the document's style content.
+ * @fileoverview Integration tests for the Edit Style button and the window
+ * it opens, the panel, which edits the document's style content.
  */
 
 import fs from 'node:fs/promises';
@@ -17,6 +17,7 @@ import {
   projectRoot,
   setSource2View,
   setWritingView,
+  styleEditorPage,
 } from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
@@ -24,6 +25,12 @@ let app;
 
 /** @type {import('@playwright/test').Page} */
 let page;
+
+/**
+ * The page of the panel that was opened last.
+ * @type {import('@playwright/test').Page}
+ */
+let panelPage;
 
 const LONG_DOCUMENT = [
   `# Title`,
@@ -39,7 +46,7 @@ test.afterAll(async () => {
 });
 
 test.beforeEach(async () => {
-  if (await panel().isVisible()) await page.locator(`.style-editor-dialog-close`).click();
+  if (await panelIsOpen()) await closePanel();
   await setWritingView(page);
 });
 
@@ -48,9 +55,34 @@ function editStyleButton() {
   return page.locator(`.toolbar-edit-style`);
 }
 
-/** @returns {import('@playwright/test').Locator} */
-function panel() {
-  return page.locator(`.style-editor-dialog`);
+/** @returns {Promise<boolean>} */
+async function panelIsOpen() {
+  return (await app.windowCount()) > 1;
+}
+
+/**
+ * Opens the panel and waits until its CSS editor has the keyboard focus.
+ */
+async function openPanel() {
+  await editStyleButton().click();
+  panelPage = await styleEditorPage(app);
+}
+
+/**
+ * Closes the panel and waits until the document's page knows it has closed.
+ */
+async function closePanel() {
+  await page.evaluate(() => window.pageToBackendBridge?.closeStyleEditor());
+  await expectPanelClosed();
+}
+
+/**
+ * Waits until the panel has closed, and the document's page, which is told
+ * before the window is gone, knows it.
+ */
+async function expectPanelClosed() {
+  await expect.poll(panelIsOpen).toBe(false);
+  await page.evaluate(() => true);
 }
 
 /** The key that redoes in the CSS editor. */
@@ -65,7 +97,7 @@ const CSS_END = process.platform === `darwin` ? `Meta+ArrowDown` : `Control+End`
  */
 async function moveToCssEnd() {
   await cssEditor(`focus`);
-  await page.keyboard.press(CSS_END);
+  await panelPage.keyboard.press(CSS_END);
 }
 
 /**
@@ -73,10 +105,9 @@ async function moveToCssEnd() {
  * @returns {Promise<string | null | undefined>}
  */
 function lastLineNumber() {
-  return page.evaluate(() => {
-    const frame = /** @type {HTMLIFrameElement} */ (document.querySelector(`.style-editor-frame`));
-    const numbers = frame.contentDocument?.querySelectorAll(`.cm-lineNumbers .cm-gutterElement`);
-    return [...(numbers ?? [])].at(-1)?.textContent;
+  return panelPage.evaluate(() => {
+    const numbers = document.querySelectorAll(`.cm-lineNumbers .cm-gutterElement`);
+    return [...numbers].at(-1)?.textContent;
   });
 }
 
@@ -85,10 +116,9 @@ function lastLineNumber() {
  * @returns {Promise<boolean>}
  */
 function caretIsOnLastLine() {
-  return page.evaluate(() => {
-    const frame = /** @type {HTMLIFrameElement} */ (document.querySelector(`.style-editor-frame`));
-    const caret = frame.contentDocument?.querySelector(`.cm-cursor`);
-    const line = [...(frame.contentDocument?.querySelectorAll(`.cm-line`) ?? [])].at(-1);
+  return panelPage.evaluate(() => {
+    const caret = document.querySelector(`.cm-cursor`);
+    const line = [...document.querySelectorAll(`.cm-line`)].at(-1);
     if (!caret || !line) return false;
     const lineBox = line.getBoundingClientRect();
     const caretBox = caret.getBoundingClientRect();
@@ -103,9 +133,8 @@ function caretIsOnLastLine() {
  * @returns {Promise<{ own: string, spans: string[] }>}
  */
 function lineColors(text) {
-  return page.evaluate((wanted) => {
-    const frame = /** @type {HTMLIFrameElement} */ (document.querySelector(`.style-editor-frame`));
-    const line = [...(frame.contentDocument?.querySelectorAll(`.cm-line`) ?? [])].find((element) =>
+  return panelPage.evaluate((wanted) => {
+    const line = [...document.querySelectorAll(`.cm-line`)].find((element) =>
       element.textContent?.includes(wanted),
     );
     if (!line) throw new Error(`no line of the panel holds ${wanted}`);
@@ -115,19 +144,14 @@ function lineColors(text) {
 }
 
 /**
- * Calls a method of the CSS editor in the panel, once there is one.
+ * Calls a method of the CSS editor in the panel.
  * @param {string} method
  * @param {...number} args
  * @returns {Promise<any>}
  */
 function cssEditor(method, ...args) {
-  return page.evaluate(
-    ([name, values]) => {
-      const frame = /** @type {HTMLIFrameElement} */ (
-        document.querySelector(`.style-editor-frame`)
-      );
-      return /** @type {any} */ (frame.contentWindow).cssEditor?.[name](...values);
-    },
+  return panelPage.evaluate(
+    ([name, values]) => /** @type {any} */ (window).cssEditor[name](...values),
     /** @type {[string, number[]]} */ ([method, args]),
   );
 }
@@ -142,11 +166,7 @@ function cssText() {
  * @returns {Promise<boolean>}
  */
 function cssEditorHasFocus() {
-  return page.evaluate(() => {
-    const frame = /** @type {HTMLIFrameElement} */ (document.querySelector(`.style-editor-frame`));
-    const inner = frame.contentDocument?.activeElement;
-    return document.activeElement === frame && !!inner?.classList.contains(`cm-content`);
-  });
+  return panelPage.evaluate(() => !!document.activeElement?.classList.contains(`cm-content`));
 }
 
 /** @returns {Promise<string | undefined>} */
@@ -183,44 +203,26 @@ test(`the Edit Style button is enabled in writing view and disabled in source vi
   await expect(editStyleButton()).toBeEnabled();
 });
 
-test(`the panel's frame loads its CSS editor`, async () => {
-  await page.evaluate(() => {
-    /** @type {string[]} */
-    const failures = [];
-    /** @type {any} */ (window).__frameFailures = failures;
-    document.addEventListener(`securitypolicyviolation`, (event) =>
-      failures.push(`${event.effectiveDirective} blocked ${event.blockedURI}`),
-    );
-    window.addEventListener(`unhandledrejection`, (event) => failures.push(String(event.reason)));
-  });
+test(`the panel's window loads its CSS editor`, async () => {
   await loadContent(page, `# Title\n\nText`);
-  await editStyleButton().click();
-  const frameState = () =>
-    page.evaluate(() => {
-      const frame = /** @type {HTMLIFrameElement | null} */ (
-        document.querySelector(`.style-editor-frame`)
-      );
-      return {
-        failures: /** @type {any} */ (window).__frameFailures,
-        page: frame?.contentDocument?.URL.split(`/`).pop(),
-        editor: typeof (/** @type {any} */ (frame?.contentWindow)?.cssEditor),
-      };
-    });
-  await expect
-    .poll(frameState, { timeout: 2_000 })
-    .toEqual({ failures: [], page: `style-editor.html`, editor: `object` });
+  await openPanel();
+  const loaded = await panelPage.evaluate(() => ({
+    page: document.URL.split(`/`).pop(),
+    editor: typeof (/** @type {any} */ (window).cssEditor),
+  }));
+  expect(loaded).toEqual({ page: `style-editor.html`, editor: `object` });
 });
 
 test(`the panel shows the document's current CSS`, async () => {
   await loadContent(page, `# Title\n\n<style>\nh1 {\n  color: rgb(1, 2, 3);\n}\n</style>\n\nText`);
-  await editStyleButton().click();
-  await expect(panel()).toBeVisible();
+  await openPanel();
+  expect(await panelIsOpen()).toBe(true);
   await expect.poll(cssText).toBe(`h1 {\n  color: rgb(1, 2, 3);\n}`);
 });
 
 test(`the panel opens with the caret at the start of the CSS`, async () => {
   await loadContent(page, `# Title\n\n<style>\nh1 {\n  color: rgb(1, 2, 3);\n}\n</style>\n\nText`);
-  await editStyleButton().click();
+  await openPanel();
   await expect.poll(cssText).toBe(`h1 {\n  color: rgb(1, 2, 3);\n}`);
   expect(await cssEditor(`selection`)).toEqual([0, 0]);
   expect(await cssEditorHasFocus()).toBe(true);
@@ -228,41 +230,40 @@ test(`the panel opens with the caret at the start of the CSS`, async () => {
 
 test(`the panel formats the CSS when it opens`, async () => {
   await loadContent(page, `# Title\n\n<style>\nh1{color:rgb(1, 2, 3)}\n</style>\n\nText`);
-  await editStyleButton().click();
+  await openPanel();
   await expect.poll(cssText).toBe(`h1 {\n  color: rgb(1, 2, 3);\n}`);
   expect(await documentStyle()).toBe(`h1 {\n  color: rgb(1, 2, 3);\n}`);
 });
 
 test(`the panel formats the CSS as it is typed`, async () => {
   await loadContent(page, `# Title\n\nText`);
-  await editStyleButton().click();
-  await expect.poll(cssEditorHasFocus).toBe(true);
-  await page.keyboard.type(`h1{`);
+  await openPanel();
+  await panelPage.keyboard.type(`h1{`);
   await expect.poll(cssText).toBe(`h1 {`);
-  await page.keyboard.press(`Enter`);
+  await panelPage.keyboard.press(`Enter`);
   await expect.poll(cssText).toBe(`h1 {\n  `);
-  await page.keyboard.type(`color:red;`);
+  await panelPage.keyboard.type(`color:red;`);
   await expect.poll(cssText).toBe(`h1 {\n  color: red;`);
-  await page.keyboard.press(`Enter`);
-  await page.keyboard.type(`}`);
+  await panelPage.keyboard.press(`Enter`);
+  await panelPage.keyboard.type(`}`);
   await expect.poll(cssText).toBe(`h1 {\n  color: red;\n}`);
-  expect(await documentStyle()).toBe(`h1 {\n  color: red;\n}`);
+  await expect.poll(documentStyle).toBe(`h1 {\n  color: red;\n}`);
 });
 
 test(`the panel formats the CSS on every edit`, async () => {
   await loadContent(page, `# Title\n\n<style>\na {\n  b: c;\n  d: e;\n}\n</style>`);
-  await editStyleButton().click();
+  await openPanel();
   await expect.poll(cssText).toBe(`a {\n  b: c;\n  d: e;\n}`);
   const at = (await cssText()).indexOf(`c;`) + 2;
   await cssEditor(`select`, at, at);
-  await page.keyboard.press(`Backspace`);
+  await panelPage.keyboard.press(`Backspace`);
   await expect.poll(cssText).toBe(`a {\n  b: c d: e;\n}`);
 });
 
 test(`the Edit menu's Select All, Cut, Copy and Paste act on the panel`, async () => {
   const css = `h1 {\n  color: red;\n}`;
   await loadContent(page, `# Title\n\n<style>\n${css}\n</style>\n\nText`);
-  await editStyleButton().click();
+  await openPanel();
   await expect.poll(cssText).toBe(css);
 
   await app.menu.click([`Edit`, `Select All`]);
@@ -277,21 +278,20 @@ test(`the Edit menu's Select All, Cut, Copy and Paste act on the panel`, async (
 
   const at = css.indexOf(`red`);
   await cssEditor(`select`, at, at + 3);
-  await page.keyboard.press(`${MOD}+x`);
+  await panelPage.keyboard.press(`${MOD}+x`);
   await expect.poll(cssText).toBe(`h1 {\n  color: ;\n}`);
-  await page.keyboard.press(`${MOD}+v`);
+  await panelPage.keyboard.press(`${MOD}+v`);
   await expect.poll(cssText).toBe(css);
-  expect(await documentStyle()).toBe(css);
+  await expect.poll(documentStyle).toBe(css);
   expect(await markdown()).toContain(`Text`);
 });
 
 test(`typing in the panel applies to the document live`, async () => {
   await loadContent(page, `# Title\n\nText`);
-  await editStyleButton().click();
-  await expect.poll(cssEditorHasFocus).toBe(true);
-  await page.keyboard.type(`h1 { color: rgb(0, 128, 0); }`);
-  await expect(panel()).toBeVisible();
-  expect(await headingColor()).toBe(`rgb(0, 128, 0)`);
+  await openPanel();
+  await panelPage.keyboard.type(`h1 { color: rgb(0, 128, 0); }`);
+  expect(await panelIsOpen()).toBe(true);
+  await expect.poll(headingColor).toBe(`rgb(0, 128, 0)`);
   expect(await markdown()).toBe(
     `# Title\n\n<style>\nh1 {\n  color: rgb(0, 128, 0);\n}\n</style>\n\nText`,
   );
@@ -323,9 +323,16 @@ test(`the element in view keeps its position on screen while typing changes the 
     };
   });
 
-  await editStyleButton().click();
-  await expect.poll(cssEditorHasFocus).toBe(true);
-  await page.keyboard.type(`p { margin-top: 40px; }`);
+  await openPanel();
+  await panelPage.keyboard.type(`p { margin-top: 40px; }`);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const p = /** @type {any} */ (window).__editor.container.querySelector(`p`);
+        return getComputedStyle(p).marginTop;
+      }),
+    )
+    .toBe(`40px`);
 
   const after = await page.evaluate((id) => {
     const editor = /** @type {any} */ (window).__editor;
@@ -343,16 +350,15 @@ test(`the element in view keeps its position on screen while typing changes the 
 test(`undo and redo work inside the panel`, async () => {
   const formatted = `h1 {\n  color: rgb(255, 0, 0);\n}`;
   await loadContent(page, `# Title\n\nText`);
-  await editStyleButton().click();
-  await expect.poll(cssEditorHasFocus).toBe(true);
-  await page.keyboard.type(`h1 { color: rgb(255, 0, 0); }`);
+  await openPanel();
+  await panelPage.keyboard.type(`h1 { color: rgb(255, 0, 0); }`);
   await expect.poll(cssText).toBe(formatted);
-  await page.keyboard.press(`${MOD}+z`);
+  await panelPage.keyboard.press(`${MOD}+z`);
   await expect.poll(cssText).not.toBe(formatted);
-  expect(await documentStyle()).toBe(await cssText());
-  await page.keyboard.press(REDO);
+  await expect.poll(documentStyle).toBe(await cssText());
+  await panelPage.keyboard.press(REDO);
   await expect.poll(cssText).toBe(formatted);
-  expect(await documentStyle()).toBe(formatted);
+  await expect.poll(documentStyle).toBe(formatted);
 });
 
 test(`the Edit menu's Undo and Redo act on the panel while it has focus`, async () => {
@@ -361,27 +367,26 @@ test(`the Edit menu's Undo and Redo act on the panel while it has focus`, async 
   await clickInEditor(page, page.locator(`#editor p`, { hasText: `Text` }));
   await page.keyboard.press(END);
   await page.keyboard.type(` more`);
-  await editStyleButton().click();
-  await expect.poll(cssEditorHasFocus).toBe(true);
-  await page.keyboard.type(`h1 { color: rgb(255, 0, 0); }`);
+  await openPanel();
+  await panelPage.keyboard.type(`h1 { color: rgb(255, 0, 0); }`);
   await expect.poll(cssText).toBe(formatted);
 
-  await app.sendMenuAction(`edit:undo`);
+  await app.menu.click([`Edit`, `Undo`]);
   await expect.poll(cssText).not.toBe(formatted);
   expect(await markdown()).toContain(`Text more`);
 
-  await app.sendMenuAction(`edit:redo`);
+  await app.menu.click([`Edit`, `Redo`]);
   await expect.poll(cssText).toBe(formatted);
   expect(await markdown()).toContain(`Text more`);
-  expect(await documentStyle()).toBe(formatted);
+  await expect.poll(documentStyle).toBe(formatted);
 });
 
 test(`the panel numbers its lines`, async () => {
   await loadContent(page, `# Title\n\n<style>\na {\n  b: c;\n}\n</style>`);
-  await editStyleButton().click();
+  await openPanel();
   await expect.poll(lastLineNumber).toBe(`3`);
   await moveToCssEnd();
-  await page.keyboard.press(`Enter`);
+  await panelPage.keyboard.press(`Enter`);
   await expect.poll(lastLineNumber).toBe(`5`);
 });
 
@@ -396,10 +401,9 @@ test(`the caret is drawn on the line it is in when the panel scrolls`, async () 
     `utf-8`,
   );
   for (const source of [`# Title\n\n<style>\n${rules}\n</style>`, fixture]) {
-    if (await panel().isVisible()) await page.locator(`.style-editor-dialog-close`).click();
+    if (await panelIsOpen()) await closePanel();
     await loadContent(page, source);
-    await editStyleButton().click();
-    await expect.poll(cssEditorHasFocus).toBe(true);
+    await openPanel();
     await moveToCssEnd();
     await expect.poll(caretIsOnLastLine).toBe(true);
   }
@@ -408,9 +412,8 @@ test(`the caret is drawn on the line it is in when the panel scrolls`, async () 
 test(`the panel highlights the CSS`, async () => {
   const formatted = `h1 {\n  color: rgb(1, 2, 3) !important;\n}`;
   await loadContent(page, `# Title\n\nText`);
-  await editStyleButton().click();
-  await expect.poll(cssEditorHasFocus).toBe(true);
-  await page.keyboard.type(`h1 { color: rgb(1, 2, 3) !important; }`);
+  await openPanel();
+  await panelPage.keyboard.type(`h1 { color: rgb(1, 2, 3) !important; }`);
   await expect.poll(cssText).toBe(formatted);
   const colors = await lineColors(`rgb`);
   expect(colors.spans.filter((color) => color !== colors.own).length).toBeGreaterThanOrEqual(2);
@@ -421,9 +424,8 @@ test(`typing in the panel leaves the document's undo history unchanged`, async (
   const undoCount = () =>
     page.evaluate(() => /** @type {any} */ (window).__editor.undoManager.getUndoCount());
   const before = await undoCount();
-  await editStyleButton().click();
-  await expect.poll(cssEditorHasFocus).toBe(true);
-  await page.keyboard.type(`h1 { color: rgb(0, 0, 255); }`);
+  await openPanel();
+  await panelPage.keyboard.type(`h1 { color: rgb(0, 0, 255); }`);
   await expect.poll(documentStyle).toBe(`h1 {\n  color: rgb(0, 0, 255);\n}`);
   expect(await undoCount()).toBe(before);
 });
@@ -431,8 +433,7 @@ test(`typing in the panel leaves the document's undo history unchanged`, async (
 test(`the document can be scrolled and clicked while the panel is open`, async () => {
   await loadContent(page, LONG_DOCUMENT);
   await defocusEditor(page);
-  await editStyleButton().click();
-  await expect(panel()).toBeVisible();
+  await openPanel();
 
   const target = await page.locator(`#editor p`, { hasText: /^Paragraph 2$/ }).boundingBox();
   if (!target) throw new Error(`the paragraph must be visible`);
@@ -447,18 +448,16 @@ test(`the document can be scrolled and clicked while the panel is open`, async (
   const start = await scroller.evaluate((el) => el.scrollTop);
   await page.keyboard.press(`PageDown`);
   await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(start);
-  await expect(panel()).toBeVisible();
+  expect(await panelIsOpen()).toBe(true);
 });
 
 test(`closing the panel keeps the edited CSS in the document`, async () => {
   await loadContent(page, `# Title\n\nText`);
-  await editStyleButton().click();
-  await expect.poll(cssEditorHasFocus).toBe(true);
-  await page.keyboard.type(`h1 { color: rgb(0, 0, 255); }`);
+  await openPanel();
+  await panelPage.keyboard.type(`h1 { color: rgb(0, 0, 255); }`);
   await expect.poll(documentStyle).toBe(`h1 {\n  color: rgb(0, 0, 255);\n}`);
-  await page.locator(`.style-editor-dialog-close`).click();
-  await expect(panel()).toBeHidden();
-  expect(await headingColor()).toBe(`rgb(0, 0, 255)`);
+  await closePanel();
+  await expect.poll(headingColor).toBe(`rgb(0, 0, 255)`);
   expect(await markdown()).toBe(
     `# Title\n\n<style>\nh1 {\n  color: rgb(0, 0, 255);\n}\n</style>\n\nText`,
   );
@@ -466,19 +465,19 @@ test(`closing the panel keeps the edited CSS in the document`, async () => {
 
 test(`clicking the Edit Style button while the panel is open closes it`, async () => {
   await loadContent(page, `# Title\n\nText`);
+  await openPanel();
   await editStyleButton().click();
-  await expect(panel()).toBeVisible();
-  await editStyleButton().click();
-  await expect(panel()).toBeHidden();
+  await expectPanelClosed();
+  await openPanel();
+  expect(await panelIsOpen()).toBe(true);
 });
 
 test(`switching to source view closes the panel`, async () => {
   await loadContent(page, `# Title\n\nText`);
-  await editStyleButton().click();
-  await expect(panel()).toBeVisible();
+  await openPanel();
   await page.locator(`.toolbar-view-mode-toggle`).click();
   await page.locator(`#editor[data-view-mode="source2"]`).waitFor();
-  await expect(panel()).toBeHidden();
+  await expectPanelClosed();
 });
 
 test(`source view shows the style block between the title and the rest of the document`, async () => {
@@ -516,12 +515,32 @@ test(`switching tabs points the panel at the new tab's style content`, async () 
   await page.evaluate(() =>
     window.editorAPI?.setContent(`# Two\n\n<style>\nh1 { --tab: two; }\n</style>`),
   );
-  await editStyleButton().click();
+  await openPanel();
   await expect.poll(cssText).toBe(`h1 {\n  --tab: two;\n}`);
 
   await page.locator(`#tab-bar .tab-button`).first().click();
   await expect.poll(cssText).toBe(`h1 {\n  --tab: one;\n}`);
   await moveToCssEnd();
-  await page.keyboard.type(` h1 { --edited: yes; }`);
+  await panelPage.keyboard.type(` h1 { --edited: yes; }`);
   await expect.poll(documentStyle).toBe(`h1 {\n  --tab: one;\n}\n\nh1 {\n  --edited: yes;\n}`);
+});
+
+test(`typing in the panel does not wait for the document`, async () => {
+  const formatted = `h1 {\n  color: rgb(0, 128, 0);\n}`;
+  await loadContent(page, `# Title\n\nText`);
+  await openPanel();
+  let blocked = true;
+  const unblocked = page
+    .evaluate(() => {
+      const end = performance.now() + 2000;
+      while (performance.now() < end);
+    })
+    .then(() => {
+      blocked = false;
+    });
+  await panelPage.keyboard.type(`h1 { color: rgb(0, 128, 0); }`);
+  await expect.poll(cssText, { intervals: [10] }).toBe(formatted);
+  expect(blocked).toBe(true);
+  await unblocked;
+  await expect.poll(headingColor).toBe(`rgb(0, 128, 0)`);
 });

@@ -24,7 +24,8 @@ use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, NSObjectProtocol, Sel};
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSView, NSWindow,
-    NSWindowDidChangeScreenNotification,
+    NSWindowDidBecomeKeyNotification, NSWindowDidChangeScreenNotification,
+    NSWindowDidResignKeyNotification,
 };
 use objc2_core_graphics::{CGEvent, CGEventFlags};
 use objc2_foundation::{
@@ -487,6 +488,7 @@ fn deliver_mouse(
         let Some(view) = under_pointer else {
             return Ok(());
         };
+        make_key(window);
         if kind == NSEventType::LeftMouseDown && view.acceptsFirstResponder() {
             window.makeFirstResponder(Some(&view));
         }
@@ -557,8 +559,39 @@ fn describe(window: &NSWindow) -> Result<Value, String> {
     }))
 }
 
+/// Has the app report this window as its key window instead of the one it
+/// did, and tells both windows, as AppKit does when the key window changes.
+fn make_key(window: &NSWindow) {
+    let now = std::ptr::from_ref(window).cast::<AnyObject>().cast_mut();
+    let before = TEST_WINDOW.swap(now, Ordering::SeqCst);
+    if before == now {
+        return;
+    }
+    let center = NSNotificationCenter::defaultCenter();
+    // Safe: the names are AppKit's own, and a window is the key window only
+    // while it is live, as `focus_main` runs before one closes.
+    unsafe {
+        if let Some(before) = before.as_ref() {
+            center.postNotificationName_object(NSWindowDidResignKeyNotification, Some(before));
+        }
+        center.postNotificationName_object(NSWindowDidBecomeKeyNotification, Some(window));
+    }
+}
+
+/// Makes the main window the key window.
+pub fn focus_main(app: &AppHandle) {
+    if std::env::var("TESTING").is_err() {
+        return;
+    }
+    let _ = with_window(app, "main", |window, _marker| {
+        make_key(window);
+        Ok(())
+    });
+}
+
 /// Makes the window the key window and the page the first responder.
 fn focus(window: &NSWindow) -> Result<(), String> {
+    make_key(window);
     window.makeKeyAndOrderFront(None);
     announce_screen(window);
     let content = content_view(window)?;
@@ -649,15 +682,16 @@ fn run_command(
     }
 }
 
-/// Runs a closure with the app's window, on the main thread.
+/// Runs a closure with one of the app's windows, on the main thread.
 fn with_window<T>(
     app: &AppHandle,
+    label: &str,
     action: impl FnOnce(&NSWindow, MainThreadMarker) -> Result<T, String>,
 ) -> Result<T, String> {
     let marker = MainThreadMarker::new().ok_or_else(|| "not on the main thread".to_string())?;
     let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "the app has no window".to_string())?;
+        .get_webview_window(label)
+        .ok_or_else(|| format!("the app has no {label} window"))?;
     let pointer = window.ns_window().map_err(|error| error.to_string())?;
     // Safe: Tauri hands out the live NSWindow of a window that exists, and
     // this runs on the main thread, where it is used.
@@ -687,9 +721,14 @@ extern "C-unwind" fn reported_window(
     TEST_WINDOW.load(Ordering::SeqCst)
 }
 
-/// The answer when asked whether the app is active, or the window key.
+/// The answer when asked whether the app is active.
 extern "C-unwind" fn reported_yes(_object: *mut AnyObject, _selector: Sel) -> Bool {
     Bool::YES
+}
+
+/// A window's answer when asked whether it is the key or main window.
+extern "C-unwind" fn reported_key(window: *mut AnyObject, _selector: Sel) -> Bool {
+    Bool::new(window == TEST_WINDOW.load(Ordering::SeqCst))
 }
 
 /// Adds a method to a class, for the selector whose signature it has.
@@ -790,13 +829,13 @@ fn report_as_active(window: &NSWindow, marker: MainThreadMarker) {
     add_method(
         window.class(),
         sel!(isKeyWindow),
-        reported_yes as *const (),
+        reported_key as *const (),
         c"c@:",
     );
     add_method(
         window.class(),
         sel!(isMainWindow),
-        reported_yes as *const (),
+        reported_key as *const (),
         c"c@:",
     );
 }
@@ -804,7 +843,7 @@ fn report_as_active(window: &NSWindow, marker: MainThreadMarker) {
 /// Keeps the page rendering and taking input while nothing shows it: WebKit
 /// stops a page whose window is covered or whose app is inactive, and macOS
 /// puts an app no one can see to sleep.
-fn keep_page_awake(app: &AppHandle) {
+fn keep_page_awake(app: &AppHandle, label: &str) {
     /// `WKInactiveSchedulingPolicyNone`: an inactive page keeps running.
     const KEEP_RUNNING: isize = 2;
     let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
@@ -812,7 +851,7 @@ fn keep_page_awake(app: &AppHandle) {
         &NSString::from_str("running the integration tests"),
     );
     std::mem::forget(activity);
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = app.get_webview_window(label) else {
         return;
     };
     let _ = window.with_webview(|webview| {
@@ -872,22 +911,35 @@ fn add_init_script(app: &AppHandle, source: String) -> Result<Value, String> {
     Ok(json!(true))
 }
 
-/// Puts the window on screen fully transparent under TESTING, where it
-/// cannot be seen or take a click, so WebKit keeps rendering the page. It
-/// runs on the main thread.
-pub fn show_unseen(app: &AppHandle) {
+/// Puts a window on screen fully transparent under TESTING, where it
+/// cannot be seen or take a click, so WebKit keeps rendering the page, and
+/// makes it the key window and its page the first responder, as a window
+/// that opens is.
+pub fn show_unseen(app: &AppHandle, label: &'static str) {
     if std::env::var("TESTING").is_err() {
         return;
     }
-    keep_page_awake(app);
-    let _ = with_window(app, |window, marker| {
-        allow_frames_past_the_screen(window);
-        report_as_active(window, marker);
-        window.setAlphaValue(0.0);
-        window.setIgnoresMouseEvents(true);
-        window.orderFrontRegardless();
-        Ok(())
-    });
+    keep_page_awake(app, label);
+    let handle = app.clone();
+    let show = move || {
+        let _ = with_window(&handle, label, |window, marker| {
+            window.setAlphaValue(0.0);
+            window.setIgnoresMouseEvents(true);
+            if label == "main" {
+                allow_frames_past_the_screen(window);
+                report_as_active(window, marker);
+                window.orderFrontRegardless();
+                return Ok(());
+            }
+            window.orderFrontRegardless();
+            focus(window)
+        });
+    };
+    if MainThreadMarker::new().is_some() {
+        show();
+    } else {
+        let _ = app.run_on_main_thread(show);
+    }
 }
 
 /// Runs one input command, named with its arguments in a request's
@@ -911,10 +963,15 @@ pub fn run(app: &AppHandle, params: &Value) -> Result<Value, String> {
     if command == "initScript" {
         return add_init_script(app, arguments.join(""));
     }
+    let label = params
+        .get("window")
+        .and_then(Value::as_str)
+        .unwrap_or("main")
+        .to_string();
     let handle = app.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {
-        let answer = with_window(&handle, |window, marker| {
+        let answer = with_window(&handle, &label, |window, marker| {
             run_command(window, &command, &arguments, marker)
         });
         let _ = sender.send(answer);

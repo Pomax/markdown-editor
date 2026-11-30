@@ -529,18 +529,23 @@ export class Editor extends EditorData {
   }
 
   /**
-   * Sets the CSS of the document's style element and applies it, keeping
+   * Sets the CSS of the document's style element, and applies it in a task
+   * of its own, which applies every change made until then at once, keeping
    * the block in the middle of the viewport where it is on screen.  The
    * change is not recorded in the undo history.
    * @param {string} css
    */
   setDocumentStyle(css) {
     if (!this.syntaxTree || this.documentStyle() === css) return;
-    const anchor = this.writingRenderer.viewportAnchor();
     this.syntaxTree.style.attributes.rawContent = css;
-    this.applyDocumentStyle();
-    this.writingRenderer.restoreViewportAnchor(anchor);
-    this.setUnsavedChanges(true);
+    this.hasUnsavedChanges = true;
+    this.styleTimer ??= setTimeout(() => {
+      this.styleTimer = undefined;
+      const anchor = this.writingRenderer.viewportAnchor();
+      this.applyDocumentStyle();
+      this.writingRenderer.restoreViewportAnchor(anchor);
+      this.setUnsavedChanges(this.hasUnsavedChanges);
+    }, 0);
   }
 
   /**

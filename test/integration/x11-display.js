@@ -209,19 +209,24 @@ export class X11Input {
   /** @type {boolean} */
   #desktop;
 
+  /** @type {string | undefined} */
+  #title;
+
   /** @type {ServingRunner | undefined} */
   #runner;
 
   /**
    * @param {string} display - The app's display name.
    * @param {number} pid - The app's process id.
-   * @param {{ desktop?: boolean }} [options] - Whether the display is the
-   *   user's desktop.
+   * @param {{ desktop?: boolean, title?: string }} [options] - Whether the
+   *   display is the user's desktop, and the title of the window, when it
+   *   is not the main one.
    */
-  constructor(display, pid, { desktop = false } = {}) {
+  constructor(display, pid, { desktop = false, title } = {}) {
     this.#display = display;
     this.#pid = pid;
     this.#desktop = desktop;
+    this.#title = title;
   }
 
   /**
@@ -277,9 +282,8 @@ export class X11Input {
     const runner = this.#runner ?? this.#start();
     return new Promise((resolve, reject) => {
       runner.pending.push({ command, resolve, reject });
-      runner.child.stdin.write(
-        `${JSON.stringify([command, String(this.#pid), ...args.map(String)])}\n`,
-      );
+      const window = this.#title ? `${this.#pid}:${this.#title}` : String(this.#pid);
+      runner.child.stdin.write(`${JSON.stringify([command, window, ...args.map(String)])}\n`);
     });
   }
 

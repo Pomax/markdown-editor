@@ -68,6 +68,9 @@ const EXPECTED_MEMBERS = [
   `applyFormat`,
   `onMenuAction`,
   `showTabContextMenu`,
+  `openStyleEditor`,
+  `loadStyleEditor`,
+  `closeStyleEditor`,
 ];
 
 /** A stand-in for the page's File: a name and no content. */

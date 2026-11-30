@@ -18,7 +18,8 @@
 //! portal's ScreenCast stream. The desktop asks the user once to allow
 //! both, and the token it answers with is kept next to the runner.
 //!
-//! Commands:
+//! Commands, where `<pid>` names the process's main window, and
+//! `<pid>:<title>` its window with that title:
 //! - `window <pid>`: the window's title, whether it is mapped and has the
 //!   input focus, and its client area on the screen
 //! - `focus <pid>`: gives the window the input focus
@@ -351,13 +352,34 @@ mod x11_input {
             .children)
     }
 
-    /// The process's main window: its largest mapped top-level window
-    /// that is not a popup.
+    /// A window's title, from `_NET_WM_NAME` or else `WM_NAME`.
+    fn window_title(connection: &RustConnection, window: Window) -> Result<String, String> {
+        let utf8 = atom(connection, b"UTF8_STRING")?;
+        let net_name = atom(connection, b"_NET_WM_NAME")?;
+        for (property, kind) in [
+            (net_name, utf8),
+            (AtomEnum::WM_NAME.into(), AtomEnum::STRING.into()),
+        ] {
+            let reply = connection
+                .get_property(false, window, property, kind, 0, 1024)
+                .map_err(failed)?
+                .reply()
+                .map_err(failed)?;
+            if !reply.value.is_empty() {
+                return Ok(String::from_utf8_lossy(&reply.value).into_owned());
+            }
+        }
+        Ok(String::new())
+    }
+
+    /// The process's window with a title, or without one its main window:
+    /// its largest mapped top-level window that is not a popup.
     fn app_window(
         connection: &RustConnection,
         root: Window,
         pid: u32,
         pid_atom: u32,
+        title: Option<&str>,
     ) -> Result<Option<Window>, String> {
         let mut largest: Option<(Window, u32)> = None;
         for child in top_level_windows(connection, root)? {
@@ -373,6 +395,11 @@ mod x11_input {
             };
             if attributes.map_state != MapState::VIEWABLE || attributes.override_redirect {
                 continue;
+            }
+            if let Some(title) = title {
+                if window_title(connection, child)? != title {
+                    continue;
+                }
             }
             let Ok(geometry) = connection.get_geometry(child).map_err(failed)?.reply() else {
                 continue;
@@ -409,13 +436,18 @@ mod x11_input {
     }
 
     impl App {
-        /// Opens the display and finds the process's main window on it.
-        fn open(pid: u32, desktop: Option<&'static Portal>) -> Result<App, String> {
+        /// Opens the display and finds the process's window with a title on
+        /// it, or without one its main window.
+        fn open(
+            pid: u32,
+            title: Option<&str>,
+            desktop: Option<&'static Portal>,
+        ) -> Result<App, String> {
             let (connection, screen) = x11rb::connect(None)
                 .map_err(|error| format!("cannot open the X display: {error}"))?;
             let root = connection.setup().roots[screen].root;
             let pid_atom = atom(&connection, b"_NET_WM_PID")?;
-            let window = app_window(&connection, root, pid, pid_atom)?
+            let window = app_window(&connection, root, pid, pid_atom, title)?
                 .ok_or_else(|| format!("no app window for process {pid}"))?;
             Ok(App {
                 connection,
@@ -447,27 +479,6 @@ mod x11_input {
                 width: i32::from(geometry.width),
                 height: i32::from(geometry.height),
             })
-        }
-
-        /// The window's title, from `_NET_WM_NAME` or else `WM_NAME`.
-        fn title(&self) -> Result<String, String> {
-            let utf8 = atom(&self.connection, b"UTF8_STRING")?;
-            let net_name = atom(&self.connection, b"_NET_WM_NAME")?;
-            for (property, kind) in [
-                (net_name, utf8),
-                (AtomEnum::WM_NAME.into(), AtomEnum::STRING.into()),
-            ] {
-                let reply = self
-                    .connection
-                    .get_property(false, self.window, property, kind, 0, 1024)
-                    .map_err(failed)?
-                    .reply()
-                    .map_err(failed)?;
-                if !reply.value.is_empty() {
-                    return Ok(String::from_utf8_lossy(&reply.value).into_owned());
-                }
-            }
-            Ok(String::new())
         }
 
         /// Whether the input focus is on the window or inside it.
@@ -516,7 +527,7 @@ mod x11_input {
                 .reply()
                 .map_err(failed)?;
             Ok(json!({
-                "title": self.title()?,
+                "title": window_title(&self.connection, self.window)?,
                 "visible": attributes.map_state == MapState::VIEWABLE,
                 "inFront": self.has_focus()?,
                 "client": {
@@ -758,12 +769,16 @@ mod x11_input {
         let (command, rest) = args
             .split_first()
             .ok_or_else(|| "a command is needed".to_string())?;
-        let pid = rest
-            .first()
-            .and_then(|pid| pid.parse::<u32>().ok())
-            .ok_or_else(|| "a process id is needed".to_string())?;
+        let process = rest.first().map_or("", String::as_str);
+        let (pid, title) = match process.split_once(':') {
+            Some((pid, title)) => (pid, Some(title)),
+            None => (process, None),
+        };
+        let pid = pid
+            .parse::<u32>()
+            .map_err(|_| "a process id is needed".to_string())?;
         let arguments = &rest[1..];
-        let app = App::open(pid, desktop)?;
+        let app = App::open(pid, title, desktop)?;
         match command.as_str() {
             "window" => app.describe(),
             "focus" => {

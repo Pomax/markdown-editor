@@ -280,9 +280,13 @@ fn waiting_hook(app: &AppHandle, method: &str, params: &Value) -> Result<Value, 
     if method == "windowState" {
         return window_state_on_main_thread(app);
     }
+    let label = params
+        .get("window")
+        .and_then(Value::as_str)
+        .unwrap_or("main");
     let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "the app has no window".to_string())?;
+        .get_webview_window(label)
+        .ok_or_else(|| format!("the app has no {label} window"))?;
     let expression = params
         .get("expression")
         .and_then(Value::as_str)

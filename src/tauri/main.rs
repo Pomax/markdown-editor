@@ -13,6 +13,7 @@ mod media_protocol;
 mod menu_builder;
 mod message_box;
 mod settings_manager;
+mod style_editor;
 #[cfg(feature = "test-hooks")]
 mod test_hooks;
 mod web_contents;
@@ -110,6 +111,11 @@ fn main() {
             ipc_handler::web_contents_reply,
             ipc_handler::context_menu,
             ipc_handler::tab_context_menu,
+            style_editor::style_editor_open,
+            style_editor::style_editor_load,
+            style_editor::style_editor_close,
+            style_editor::style_editor_ready,
+            style_editor::style_editor_changed,
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -120,6 +126,7 @@ fn main() {
             app.manage(std::sync::Mutex::new(web_contents::WebContents::new()));
             app.manage(std::sync::Mutex::new(menu_builder::MenuBuilder::default()));
             app.manage(WindowTrackerState::default());
+            app.manage(style_editor::StyleEditorState::default());
             init_settings(app);
             init_file_manager(app);
             if std::env::var("TESTING").is_err() {
@@ -130,7 +137,7 @@ fn main() {
             menu_builder::install_menu(app.handle());
             fit_main_window(app.handle())?;
             #[cfg(all(feature = "test-hooks", target_os = "macos"))]
-            mac_input::show_unseen(app.handle());
+            mac_input::show_unseen(app.handle(), "main");
             #[cfg(feature = "test-hooks")]
             test_hooks::start(app.handle().clone());
             Ok(())
@@ -279,6 +286,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
                     if let Some(state) = window.try_state::<ipc_handler::WebContentsState>() {
                         state.lock().expect("web contents lock").on_unload();
                     }
+                    style_editor::close(window.app_handle());
                 }
                 tauri::webview::PageLoadEvent::Finished => {
                     if record_startup_timing(&window) {
@@ -308,8 +316,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     #[cfg(windows)]
     {
-        let port = testing_devtools_port(std::env::var("TESTING").is_ok());
-        let args = webview_settings::browser_arguments(port.as_deref(), testing_locale());
+        let args = browser_arguments();
         webview_settings::record_browser_arguments(&args);
         builder = builder.additional_browser_args(&args);
     }
@@ -330,6 +337,21 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     #[cfg(windows)]
     webview_settings::answer_context_menus(&window)?;
     Ok(())
+}
+
+/// The arguments WebView2's browser is started with, which are the same for
+/// every window: webviews that share a data folder share one browser.
+#[cfg(windows)]
+pub fn browser_arguments() -> String {
+    let port = testing_devtools_port(std::env::var("TESTING").is_ok());
+    webview_settings::browser_arguments(port.as_deref(), testing_locale())
+}
+
+/// Whether the app's windows stay hidden: under TESTING, unless the test
+/// build is asked to show them with `TESTING_VISIBLE`.
+pub fn stays_hidden() -> bool {
+    std::env::var("TESTING").is_ok()
+        && !(cfg!(feature = "test-hooks") && std::env::var("TESTING_VISIBLE").is_ok())
 }
 
 /// Whether the page is given the testing locale
@@ -724,10 +746,16 @@ fn work_area_of<R: tauri::Runtime>(window: &tauri::Window<R>) -> Option<LogicalB
 /// half a second after the last of a run of moves and
 /// resizes, and at once when the window is asked to close. While the
 /// window is hidden its maximized state is the saved one, kept for when it
-/// is shown. A resize below the minimum page is undone.
+/// is shown. A resize below the minimum page is undone. The Edit Style
+/// window's events are its own module's, and it closes with the main window.
 fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     use tauri::Manager;
+    if window.label() == style_editor::LABEL {
+        style_editor::track_event(window.app_handle(), event);
+        return;
+    }
     match event {
+        tauri::WindowEvent::Destroyed => style_editor::close(window.app_handle()),
         tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
             let Some(tracker) = window.try_state::<WindowTrackerState>() else {
                 return;
@@ -869,14 +897,12 @@ fn save_window_bounds(app: &tauri::AppHandle) {
 /// TESTING only when the test build is asked to with `TESTING_VISIBLE`.
 fn show_on_first_load(window: &tauri::WebviewWindow) {
     use tauri::Manager;
-    let testing = std::env::var("TESTING").is_ok()
-        && !(cfg!(feature = "test-hooks") && std::env::var("TESTING_VISIBLE").is_ok());
     let Some(tracker) = window.try_state::<WindowTrackerState>() else {
         return;
     };
     let maximized = {
         let mut tracker = tracker.lock().expect("window tracker lock");
-        if !shows_on_page_load(testing, tracker.shown) {
+        if !shows_on_page_load(stays_hidden(), tracker.shown) {
             return;
         }
         tracker.shown = true;

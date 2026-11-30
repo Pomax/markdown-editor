@@ -77,6 +77,8 @@ export class EditorData {
   viewMode = `writing`;
   /** @type {boolean} */
   hasUnsavedChanges = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  styleTimer;
   /** @type {boolean} */
   ensureLocalPaths = true;
   /** @type {boolean} */
@@ -229,7 +231,7 @@ export class ToolbarData {
   viewModeToggle;
   /** @type {HTMLButtonElement} */
   editStyleButton;
-  /** @type {import('../utility/style-editor/style-editor-modal.js').StyleEditorModal} */
+  /** @type {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} */
   styleEditor;
   /** @type {LinkModal} */
   linkModal;

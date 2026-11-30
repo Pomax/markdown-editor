@@ -102,6 +102,12 @@ export class MenuHandler extends MenuHandlerData {
       case `element:format`:
         this.handleFormat(args[0]);
         break;
+      case `style:changed`:
+        this.toolbar.styleEditor.changed(args[0], args[1]);
+        break;
+      case `style:closed`:
+        this.toolbar.styleEditor.closed();
+        break;
       default:
         console.warn(`Unknown menu action: ${action}`);
     }
@@ -190,16 +196,14 @@ export class MenuHandler extends MenuHandlerData {
    * Handles the Undo action.
    */
   async handleUndo() {
-    if (this.toolbar.styleEditor.hasFocus()) this.toolbar.styleEditor.undo();
-    else await this.editor.undo();
+    await this.editor.undo();
   }
 
   /**
    * Handles the Redo action.
    */
   async handleRedo() {
-    if (this.toolbar.styleEditor.hasFocus()) this.toolbar.styleEditor.redo();
-    else await this.editor.redo();
+    await this.editor.redo();
   }
 
   /**

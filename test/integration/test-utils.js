@@ -91,8 +91,9 @@ export const ON_DESKTOP = process.platform === `linux` && !!process.env.TEST_ON_
  * the app closes (the Playwright browser attached to its process, or on
  * Linux the inspector connection), and `release` after (on Linux, the
  * app, killed when it has not exited a second after closing, as when its
- * close was cancelled, and then its X11 runner and virtual display).
- * @type {WeakMap<TauriApp, { detach: () => Promise<unknown>, release: () => Promise<void> }>}
+ * close was cancelled, and then its X11 runner and virtual display). Also
+ * `openStyleEditor`, which attaches to the page of the Edit Style window.
+ * @type {WeakMap<TauriApp, { detach: () => Promise<unknown>, release: () => Promise<void>, openStyleEditor: () => Promise<import('@playwright/test').Page> }>}
  */
 const attachments = new WeakMap();
 
@@ -189,23 +190,55 @@ async function waitForDevtools(port, timeoutMs) {
 }
 
 /**
- * Returns the page whose URL ends in web/index.html, polling past any
- * transient blank page, or throws on timeout.
+ * The URL ending of the Edit Style window's page.
+ * @type {string}
+ */
+const STYLE_EDITOR_PAGE = `web/style-editor.html`;
+
+/**
+ * Returns the page whose URL has an ending, polling past any transient
+ * blank page, or throws on timeout.
  * @param {import('@playwright/test').Browser} browser
+ * @param {string} ending
  * @param {number} timeoutMs
  * @returns {Promise<import('@playwright/test').Page>}
  */
-async function findAppPage(browser, timeoutMs) {
+async function findPage(browser, ending, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     for (const context of browser.contexts()) {
       for (const page of context.pages()) {
-        if (page.url().endsWith(`web/index.html`)) return page;
+        if (page.url().endsWith(ending)) return page;
       }
     }
     await delay(100);
   }
-  throw new Error(`app page (web/index.html) did not appear`);
+  throw new Error(`the page ${ending} did not appear`);
+}
+
+/**
+ * The page of the app's Edit Style window, once its CSS editor is ready
+ * and has the keyboard focus.
+ * @param {TauriApp} app
+ * @returns {Promise<import('@playwright/test').Page>}
+ */
+export async function styleEditorPage(app) {
+  const attachment = attachments.get(app);
+  if (!attachment) throw new Error(`the app is not attached`);
+  const page = await attachment.openStyleEditor();
+  const deadline = Date.now() + 4_000;
+  while (Date.now() < deadline) {
+    const ready = await page
+      .evaluate(
+        () =>
+          document.readyState === `complete` &&
+          !!document.activeElement?.classList.contains(`cm-content`),
+      )
+      .catch(() => false);
+    if (ready) return page;
+    await delay(25);
+  }
+  throw new Error(`the CSS editor did not become ready`);
 }
 
 /**
@@ -239,11 +272,15 @@ async function startOverDevtools({
   cleanup.push(() => child.kill());
   await waitForDevtools(port, 15000);
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  const page = await findAppPage(browser, 15000);
+  const page = await findPage(browser, `web/index.html`, 15000);
   await page.waitForFunction(() => document.readyState === `complete`);
   if (!keepWindowSize) await page.setViewportSize(VIEWPORT);
   const app = new TauriApp(/** @type {any} */ (child));
-  attachments.set(app, { detach: () => browser.close(), release: async () => {} });
+  attachments.set(app, {
+    detach: () => browser.close(),
+    release: async () => {},
+    openStyleEditor: () => findPage(browser, STYLE_EDITOR_PAGE, 4000),
+  });
   return { app, page };
 }
 
@@ -295,6 +332,10 @@ async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir
   await page.waitForFunction(() => document.readyState === `complete`);
   await page.focusWindow();
   if (!keepWindowSize && !ON_DESKTOP) await page.setViewportSize(VIEWPORT);
+  const styleInput = new X11Input(display.name, child.pid ?? 0, {
+    desktop: ON_DESKTOP,
+    title: `Edit Style`,
+  });
   attachments.set(app, {
     detach: async () => page.disconnect(),
     release: async () => {
@@ -302,7 +343,16 @@ async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir
       child.kill();
       await Promise.race([exited, delay(1000)]);
       input.close();
+      styleInput.close();
       display.stop();
+    },
+    openStyleEditor: async () => {
+      const styleInspector = await WebKitInspector.connect(port, STYLE_EDITOR_PAGE, 4000);
+      const stylePage = new WebviewPage(styleInspector, styleInput, {
+        url: styleInspector.url,
+        resizeWindow: async () => {},
+      });
+      return /** @type {any} */ (stylePage);
     },
   });
   return { app, page: /** @type {any} */ (page) };
@@ -363,6 +413,18 @@ async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
     release: async () => {
       await Promise.race([exited, delay(1000)]);
       child.kill();
+    },
+    openStyleEditor: async () => {
+      const stylePage = new WebviewPage(
+        /** @type {any} */ (new MacInspector(app, `style-editor`)),
+        /** @type {any} */ (new MacInput(app, `style-editor`)),
+        {
+          url: `tauri://localhost/${STYLE_EDITOR_PAGE}`,
+          resizeWindow: async () => {},
+          inputWaitMs: 4_000,
+        },
+      );
+      return /** @type {any} */ (stylePage);
     },
   });
   return { app, page: /** @type {any} */ (page) };

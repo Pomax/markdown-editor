@@ -249,6 +249,11 @@
       /** @type {number} */ x,
       /** @type {number} */ y,
     ) => invoke(`tab_context_menu`, { filePath, x, y }),
+    openStyleEditor: (/** @type {string} */ css, /** @type {number} */ id) =>
+      invoke(`style_editor_open`, { css, id }),
+    loadStyleEditor: (/** @type {string} */ css, /** @type {number} */ id) =>
+      invoke(`style_editor_load`, { css, id }),
+    closeStyleEditor: () => invoke(`style_editor_close`),
   };
 
   Object.defineProperty(window, `pageToBackendBridge`, {
