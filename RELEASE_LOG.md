@@ -1,5 +1,9 @@
 # Release Log
 
+## v3.4.0
+
+- Added support for custom styling. Any document with one or more style elements will collapse those into a single style element, which you can edit using the dedicated "edit style" button, and which will get reserialized into your document as a single style element below the document title. This editor has opinions on how many style elements you need, and that number is "zero or one".
+
 ## v3.3.0
 
 - Added support for `<audio>` and `<video>`
