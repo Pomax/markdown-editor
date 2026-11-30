@@ -246,7 +246,7 @@ export function cursorToAbsoluteOffset(tree, cursor, buildMarkdownLine, getPrefi
     return -1;
   }
 
-  return walk(tree.children, separatorBetween);
+  return walk(tree.writtenBlocks(), separatorBetween);
 }
 
 /**
@@ -277,6 +277,16 @@ export function absoluteOffsetToCursor(tree, absoluteOffset, getPrefixLength) {
       const node = nodes[i];
       const md = node.toMarkdown();
       const nodeEnd = pos + md.length;
+
+      // An offset in the style element's markdown goes to the start of the
+      // block after it.
+      if (node === tree.style) {
+        if (absoluteOffset <= nodeEnd && i + 1 < nodes.length) {
+          absoluteOffset = nodeEnd + separatorFor(node, nodes[i + 1]).length;
+        }
+        pos = nodeEnd;
+        continue;
+      }
 
       if (absoluteOffset <= nodeEnd) {
         // Target is within this node (or at its end boundary).
@@ -358,7 +368,7 @@ export function absoluteOffsetToCursor(tree, absoluteOffset, getPrefixLength) {
     return undefined;
   }
 
-  const cursor = walk(tree.children, separatorBetween);
+  const cursor = walk(tree.writtenBlocks(), separatorBetween);
   if (cursor) return cursor;
 
   // Offset past the end — place cursor at end of last node.

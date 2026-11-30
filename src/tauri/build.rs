@@ -38,6 +38,11 @@ fn main() {
             "web_contents_reply",
             "context_menu",
             "tab_context_menu",
+            "style_editor_open",
+            "style_editor_load",
+            "style_editor_close",
+            "style_editor_ready",
+            "style_editor_changed",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

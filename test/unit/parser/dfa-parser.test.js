@@ -7,7 +7,7 @@
 
 import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
-import { parser } from '../../../src/parsers/old/dfa-parser.js';
+import { collectStyles, parser } from '../../../src/parsers/old/dfa-parser.js';
 import { tokenize } from '../../../src/parsers/old/dfa-tokenizer.js';
 
 describe(`DFA Tokenizer`, () => {
@@ -1335,6 +1335,118 @@ code
       const tree = await parser.parse(`# Title\ntext`);
       tree.changeNodeType(tree.children[1], `heading2`);
       assert.strictEqual(tree.toMarkdown(), `# Title\n## text`);
+    });
+  });
+
+  describe(`document style`, () => {
+    /**
+     * The style blocks among the given blocks and their descendants, in
+     * document order.
+     * @param {SyntaxNode[]} nodes
+     * @returns {SyntaxNode[]}
+     */
+    function styleBlocks(nodes) {
+      return nodes.flatMap((node) => [
+        ...(node.type === `html-block` && node.attributes.tagName === `style` ? [node] : []),
+        ...styleBlocks(node.children),
+      ]);
+    }
+
+    it(`should give a parsed document one style element, apart from its blocks`, async () => {
+      for (const md of [
+        ``,
+        `Some text.`,
+        `# Title\n\nText`,
+        `<style>\na { b: c; }\n</style>`,
+        `# Title\n\n<div>\n\n<style>\na { b: c; }\n</style>\n\n</div>`,
+      ]) {
+        const tree = await parser.parseDocument(md);
+        assert.strictEqual(tree.style.attributes.tagName, `style`, md);
+        assert.strictEqual(styleBlocks(tree.children).length, 0, md);
+      }
+    });
+
+    it(`should merge the contents of several style blocks in source order`, async () => {
+      const md = `# Title\n\n<style>\na { b: 1; }\n</style>\n\nText\n\n<style>\nc { d: 2; }\n</style>`;
+      const tree = await parser.parseDocument(md);
+      assert.strictEqual(tree.style.attributes.rawContent, `a { b: 1; }\nc { d: 2; }`);
+    });
+
+    it(`should put the CSS of style blocks above and below the title around the document's CSS`, async () => {
+      const tree = await parser.parseDocument(`# Title\n\n<style>\nb { c: 2; }\n</style>\n\nText`);
+      const above = (await parser.parse(`<style>\na { c: 1; }\n</style>`)).children[0];
+      const below = (await parser.parse(`<style>\nd { c: 3; }\n</style>`)).children[0];
+      tree.children.unshift(above);
+      tree.children.push(below);
+      assert.strictEqual(collectStyles(tree), true);
+      assert.strictEqual(tree.style.attributes.rawContent, `a { c: 1; }\nb { c: 2; }\nd { c: 3; }`);
+      assert.strictEqual(styleBlocks(tree.children).length, 0);
+    });
+
+    it(`should write the style element right after the first # heading`, async () => {
+      const md = `Intro\n\n# Title\n\nText\n\n# Second\n\n<style>\na { b: c; }\n</style>`;
+      const tree = await parser.parseDocument(md);
+      assert.strictEqual(
+        tree.toMarkdown(),
+        `Intro\n\n# Title\n\n<style>\na { b: c; }\n</style>\n\nText\n\n# Second`,
+      );
+    });
+
+    it(`should write the style element at the top when there is no # heading`, async () => {
+      const md = `## Not a title\n\nText\n\n<style>\na { b: c; }\n</style>`;
+      const tree = await parser.parseDocument(md);
+      assert.strictEqual(
+        tree.toMarkdown(),
+        `<style>\na { b: c; }\n</style>\n\n## Not a title\n\nText`,
+      );
+    });
+
+    it(`should leave an empty style element out of the markdown`, async () => {
+      for (const md of [`# Title\n\nText`, `# Title\ntext under the title`, `Text`]) {
+        const tree = await parser.parseDocument(md);
+        assert.strictEqual(tree.style.attributes.rawContent, ``, md);
+        assert.strictEqual(tree.toMarkdown(), md);
+      }
+    });
+
+    it(`should pull a style block out of an HTML block and out of a blockquote`, async () => {
+      const md = `# Title\n\n<div>\n\n<style>\na { b: 1; }\n</style>\n\n</div>\n\n> <style>\n> c { d: 2; }\n> </style>`;
+      const tree = await parser.parseDocument(md);
+      assert.strictEqual(tree.style.attributes.rawContent, `a { b: 1; }\nc { d: 2; }`);
+      assert.deepStrictEqual(
+        tree.children.map((node) => node.attributes.tagName ?? node.type),
+        [`heading1`, `div`],
+      );
+      assert.strictEqual(styleBlocks(tree.children).length, 0);
+    });
+
+    it(`should pull a style element out of an HTML block's own HTML`, async () => {
+      const md = `# Title\n\n<div>\n<style>\na { b: 1; }\n</style>\n<p>x</p>\n</div>\n\n<section><style>c { d: 2; }</style></section>`;
+      const tree = await parser.parseDocument(md);
+      assert.strictEqual(tree.style.attributes.rawContent, `a { b: 1; }\nc { d: 2; }`);
+      const markdown = tree.toMarkdown();
+      assert.strictEqual(markdown.split(`<style>`).length, 2, markdown);
+      assert.ok(markdown.includes(`<p>x</p>`), markdown);
+    });
+
+    it(`should collapse several style blocks into one on a round trip`, async () => {
+      const md = `# Title\n\nOne\n\n<style>\na { b: 1; }\n</style>\n\nTwo\n\n<style>\nc { d: 2; }\n</style>`;
+      const tree = await parser.parseDocument(md);
+      const markdown = tree.toMarkdown();
+      assert.strictEqual(
+        markdown,
+        `# Title\n\n<style>\na { b: 1; }\nc { d: 2; }\n</style>\n\nOne\n\nTwo`,
+      );
+      assert.strictEqual((await parser.parseDocument(markdown)).toMarkdown(), markdown);
+    });
+
+    it(`should keep the style blocks of a fragment parse as blocks`, async () => {
+      const md = `Text\n\n<style>\na { b: c; }\n</style>`;
+      const fragment = await parser.parse(md);
+      const whole = await parser.parseDocument(md);
+      assert.strictEqual(styleBlocks(fragment.children).length, 1);
+      assert.strictEqual(styleBlocks(whole.children).length, 0);
+      assert.strictEqual(whole.style.attributes.rawContent, `a { b: c; }`);
     });
   });
 });

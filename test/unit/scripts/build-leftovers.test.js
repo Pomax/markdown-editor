@@ -22,7 +22,7 @@ describe(`build-leftovers`, () => {
 
   before(async () => {
     mkdirSync(join(project, `scripts`), { recursive: true });
-    for (const script of [`build-leftovers.js`, `stage-frontend.js`]) {
+    for (const script of [`build-leftovers.js`, `stage-frontend.js`, `frontend-libraries.js`]) {
       copyFileSync(join(root, `scripts`, script), join(project, `scripts`, script));
     }
     const copy = pathToFileURL(join(project, `scripts`, `build-leftovers.js`));

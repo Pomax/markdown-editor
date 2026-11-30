@@ -87,6 +87,11 @@ body.with-highlight {
     padding-left: var(--math-block-indent);
   }
 
+  .md-math .katex-display,
+  .md-math .katex-display > .katex {
+    text-align: left;
+  }
+
   .md-code-block,
   .md-math-block[data-has-focus] {
     background-color: var(--color-code-bg);

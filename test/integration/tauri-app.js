@@ -186,22 +186,24 @@ export class TauriApp {
   }
 
   /**
-   * Evaluates an expression in the page and resolves with its value.
+   * Evaluates an expression in a window's page and resolves with its value.
    * @param {string} expression
+   * @param {string} [window] - The window's label.
    * @returns {Promise<any>}
    */
-  evaluate(expression) {
-    return this.#send(`page.evaluate`, { expression });
+  evaluate(expression, window) {
+    return this.#send(`page.evaluate`, { expression, window });
   }
 
   /**
-   * Runs one input command in the app's process, on macOS.
+   * Runs one input command on a window in the app's process, on macOS.
    * @param {string} command
    * @param {string[]} args
+   * @param {string} [window] - The window's label.
    * @returns {Promise<any>}
    */
-  input(command, args) {
-    return this.#send(`input`, { command, args });
+  input(command, args, window) {
+    return this.#send(`input`, { command, args, window });
   }
 
   /** @returns {Promise<number>} The number of open windows. */

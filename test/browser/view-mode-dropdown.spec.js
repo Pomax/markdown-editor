@@ -1,6 +1,7 @@
 /**
  * @fileoverview Browser tests for the view-mode toggle in the top row: it
- * has a visible label and defaults to "Writing View".
+ * has no label and names the view it switches to, "Source View" in the
+ * writing view.
  */
 
 import { expect, test } from '@playwright/test';
@@ -20,14 +21,12 @@ test.afterAll(async () => {
   await close();
 });
 
-test(`view mode toggle has a visible label`, async () => {
-  const label = page.locator(`.toolbar-view-mode-label`);
-  await expect(label).toBeVisible();
-  await expect(label).toHaveText(`View:`);
+test(`view mode toggle has no label`, async () => {
+  await expect(page.locator(`.toolbar-view-mode-group`)).not.toContainText(`View:`);
 });
 
-test(`view mode toggle defaults to Writing View`, async () => {
+test(`view mode toggle in writing view says Source View`, async () => {
   const toggle = page.locator(`.toolbar-view-mode-toggle`);
   await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveText(`Writing View`);
+  await expect(toggle).toHaveText(`Source View`);
 });

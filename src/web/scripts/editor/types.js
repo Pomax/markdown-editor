@@ -77,12 +77,12 @@ export class EditorData {
   viewMode = `writing`;
   /** @type {boolean} */
   hasUnsavedChanges = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  styleTimer;
   /** @type {boolean} */
   ensureLocalPaths = true;
   /** @type {boolean} */
   detailsClosed = false;
-  /** @type {boolean} */
-  enableStyleElements = false;
   /** @type {boolean} */
   isRendering = false;
   /** @type {boolean} */
@@ -229,6 +229,10 @@ export class ToolbarData {
   buttons = [];
   /** @type {HTMLButtonElement} */
   viewModeToggle;
+  /** @type {HTMLButtonElement} */
+  editStyleButton;
+  /** @type {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} */
+  styleEditor;
   /** @type {LinkModal} */
   linkModal;
   /** @type {TableModal} */

@@ -78,12 +78,6 @@ const DEFAULT_HIGHLIGHT_ACTIVE_ELEMENT = true;
  */
 const DEFAULT_DETAILS_CLOSED = false;
 
-/**
- * Default setting for whether &lt;style&gt; elements are injected into the DOM.
- * @type {boolean}
- */
-const DEFAULT_ENABLE_STYLE_ELEMENTS = false;
-
 import { PreferencesModalData } from '../../editor/types.js';
 
 /**
@@ -279,13 +273,6 @@ export class PreferencesModal extends PreferencesModalData {
                                 <span>Load &lt;details&gt; closed</span>
                             </label>
                             <p class="preferences-hint">When enabled, &lt;details&gt; blocks are initially collapsed in writing view. Click the disclosure triangle to expand or collapse them.</p>
-                        </div>
-                        <div class="content-settings-row">
-                            <label class="content-toggle">
-                                <input type="checkbox" id="enable-style-elements">
-                                <span>Enable &lt;style&gt; elements in document</span>
-                            </label>
-                            <p class="preferences-hint">When enabled, &lt;style&gt; blocks in the document are injected as real CSS that affects the page. When disabled, they are ignored.</p>
                         </div>
                     </fieldset>
                     </div>
@@ -711,12 +698,6 @@ export class PreferencesModal extends PreferencesModalData {
     );
     detailsClosedCb.checked = detailsClosed;
 
-    const enableStyleElements = await this.loadEnableStyleElements();
-    const enableStyleCb = /** @type {HTMLInputElement} */ (
-      this.dialog.querySelector(`#enable-style-elements`)
-    );
-    enableStyleCb.checked = enableStyleElements;
-
     this.dialog.showModal();
   }
 
@@ -950,25 +931,6 @@ export class PreferencesModal extends PreferencesModalData {
   }
 
   /**
-   * Loads the enable-style-elements setting from the settings database.
-   * @returns {Promise<boolean>}
-   */
-  async loadEnableStyleElements() {
-    if (!window.pageToBackendBridge) return DEFAULT_ENABLE_STYLE_ELEMENTS;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`enableStyleElements`);
-      if (result.success && result.value !== undefined) {
-        return !!result.value;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_ENABLE_STYLE_ELEMENTS;
-  }
-
-  /**
    * Saves the current form values to the settings store and applies them.
    */
   async save() {
@@ -1042,11 +1004,6 @@ export class PreferencesModal extends PreferencesModalData {
     );
     const detailsClosed = detailsClosedCb.checked;
 
-    const enableStyleCb = /** @type {HTMLInputElement} */ (
-      this.dialog.querySelector(`#enable-style-elements`)
-    );
-    const enableStyleElements = enableStyleCb.checked;
-
     // Persist to database
     if (window.pageToBackendBridge) {
       await window.pageToBackendBridge.setSetting(`defaultView`, defaultView);
@@ -1060,7 +1017,6 @@ export class PreferencesModal extends PreferencesModalData {
       await window.pageToBackendBridge.setSetting(`ensureLocalPaths`, ensureLocalPaths);
       await window.pageToBackendBridge.setSetting(`highlightActiveElement`, highlightActiveElement);
       await window.pageToBackendBridge.setSetting(`detailsClosed`, detailsClosed);
-      await window.pageToBackendBridge.setSetting(`enableStyleElements`, enableStyleElements);
     }
 
     // Apply to CSS immediately
@@ -1093,7 +1049,7 @@ export class PreferencesModal extends PreferencesModalData {
     // Notify listeners about content settings
     document.dispatchEvent(
       new CustomEvent(`content:settingsChanged`, {
-        detail: { detailsClosed, enableStyleElements },
+        detail: { detailsClosed },
       }),
     );
 

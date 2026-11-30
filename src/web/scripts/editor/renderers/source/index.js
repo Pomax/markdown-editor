@@ -209,7 +209,7 @@ export class SourceRendererV2 extends SourceRendererV2Data {
         const rawText = this.getContent();
         const normalised = rawText.replace(/\n{3,}/g, `\n\n`);
 
-        const newTree = await parser.parse(normalised);
+        const newTree = await parser.parseDocument(normalised);
         editor.syntaxTree.updateUsing(newTree);
 
         // Ensure there is at least one node so the editor is never empty

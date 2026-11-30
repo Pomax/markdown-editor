@@ -14,7 +14,7 @@
 /// <reference path="../../../types.d.ts" />
 
 import { EditorData } from './types.js';
-import { parser } from '../../../parsers/old/dfa-parser.js';
+import { collectStyles, parser } from '../../../parsers/old/dfa-parser.js';
 import { SyntaxNode } from '../../../parsers/old/syntax-node.js';
 import { SyntaxTree } from '../../../parsers/old/syntax-tree.js';
 import { ClipboardHandler } from './handlers/clipboard-handler.js';
@@ -503,10 +503,73 @@ export class Editor extends EditorData {
     try {
       const renderer = this.viewMode === `source2` ? this.sourceRendererV2 : this.writingRenderer;
       renderer.fullRender(this.syntaxTree, this.container);
+      this.applyDocumentStyle();
     } finally {
       this.isRendering = false;
     }
     document.dispatchEvent(new CustomEvent(`editor:renderComplete`));
+  }
+
+  /**
+   * Puts the document's CSS in the page's head while the writing view
+   * shows the document, and takes it out of the head in the source view.
+   */
+  applyDocumentStyle() {
+    this.writingRenderer.applyDocumentStyle(
+      this.viewMode === `writing` ? this.documentStyle() : ``,
+    );
+  }
+
+  /**
+   * The CSS of the document's style element.
+   * @returns {string}
+   */
+  documentStyle() {
+    return this.syntaxTree?.style.attributes.rawContent ?? ``;
+  }
+
+  /**
+   * Sets the CSS of the document's style element, and applies it in a task
+   * of its own, which applies every change made until then at once, keeping
+   * the block in the middle of the viewport where it is on screen.  The
+   * change is not recorded in the undo history.
+   * @param {string} css
+   */
+  setDocumentStyle(css) {
+    if (!this.syntaxTree || this.documentStyle() === css) return;
+    this.syntaxTree.style.attributes.rawContent = css;
+    this.hasUnsavedChanges = true;
+    this.styleTimer ??= setTimeout(() => {
+      this.styleTimer = undefined;
+      const anchor = this.writingRenderer.viewportAnchor();
+      this.applyDocumentStyle();
+      this.writingRenderer.restoreViewportAnchor(anchor);
+      this.setUnsavedChanges(this.hasUnsavedChanges);
+    }, 0);
+  }
+
+  /**
+   * Moves the CSS of every style block in the document into its style
+   * element, as {@link collectStyles} does, keeping a block for the cursor.
+   * @returns {boolean} Whether the document held any style block.
+   */
+  collectDocumentStyles() {
+    const tree = this.syntaxTree;
+    if (!tree) return false;
+    const cursorBlock = this.getCurrentBlockNode();
+    const siblings = cursorBlock ? this.getSiblings(cursorBlock) : [];
+    const index = cursorBlock ? siblings.indexOf(cursorBlock) : -1;
+    if (!collectStyles(tree)) return false;
+    if (tree.children.length === 0) {
+      tree.appendChild(new SyntaxNode(`paragraph`, ``));
+    }
+    if (cursorBlock && !tree.findNodeById(cursorBlock.id)) {
+      const place =
+        [siblings[index], siblings[index - 1]].find((node) => node && tree.findNodeById(node.id)) ??
+        tree.children[0];
+      tree.treeCursor = { nodeId: place.firstLeaf().id, offset: 0 };
+    }
+    return true;
   }
 
   /**
@@ -646,6 +709,9 @@ export class Editor extends EditorData {
   recordAndRender(before, hints) {
     if (!this.syntaxTree) return;
 
+    // Every style block's CSS belongs in the document's style element.
+    if (this.collectDocumentStyles()) hints = undefined;
+
     // Quotes that follow one another are one quote.
     if (SyntaxNode.mergeAdjacentQuotes(this.syntaxTree.children)) hints = undefined;
 
@@ -695,7 +761,7 @@ export class Editor extends EditorData {
     // Normalise excessive blank lines so that toMarkdown() / toBareText()
     // always produce exactly one blank line between blocks.
     const normalised = markdown.replace(/\n{3,}/g, `\n\n`);
-    this.syntaxTree = await parser.parse(normalised);
+    this.syntaxTree = await parser.parseDocument(normalised);
 
     // Ensure there is at least one node so the editor is never empty
     if (this.syntaxTree.children.length === 0) {
@@ -845,7 +911,7 @@ export class Editor extends EditorData {
         this.setUnsavedChanges(true);
         return;
       }
-      this.syntaxTree = await parser.parse(change.before);
+      this.syntaxTree = await parser.parseDocument(change.before);
       if (this.syntaxTree.children.length === 0) {
         const node = new SyntaxNode(`paragraph`, ``);
         this.syntaxTree.appendChild(node);
@@ -866,7 +932,7 @@ export class Editor extends EditorData {
         this.setUnsavedChanges(true);
         return;
       }
-      this.syntaxTree = await parser.parse(change.after);
+      this.syntaxTree = await parser.parseDocument(change.after);
       if (this.syntaxTree.children.length === 0) {
         const node = new SyntaxNode(`paragraph`, ``);
         this.syntaxTree.appendChild(node);

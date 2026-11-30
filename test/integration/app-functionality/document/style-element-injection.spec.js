@@ -1,12 +1,8 @@
 /**
- * @fileoverview Integration tests for the "enable <style> elements" preference.
- *
- * Loads a document containing a <style> block and verifies:
- *   1. By default, <style> blocks are NOT injected into the DOM as real CSS.
- *   2. After enabling the preference, the CSS is injected and applies to the page.
- *   3. After disabling the preference, injected <style> elements are removed.
- *   4. Source view always shows the <style> block as editable text regardless
- *      of the preference, and the syntax tree is never altered.
+ * @fileoverview Integration tests for a document's <style> blocks: their CSS
+ * applies to the document, editing it in source view replaces the old
+ * rules, it leaves the ToC sidebar in place, and each tab's CSS applies to
+ * that tab only.
  */
 
 import fs from 'node:fs/promises';
@@ -46,119 +42,13 @@ test.afterAll(async () => {
 
 test.describe(`style element injection`, () => {
   test.beforeEach(async () => {
-    // Reset the preference to disabled before each test, both in the
-    // database and in the runtime editor state (via the same event the
-    // preferences modal dispatches).
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, false);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: false },
-        }),
-      );
-    });
     await loadContent(page, STYLE_FIXTURE);
     await setWritingView(page);
     await defocusEditor(page);
     await page.waitForTimeout(200);
   });
 
-  test(`style blocks are NOT injected by default`, async () => {
-    // No real <style> element with data-injected-style should exist.
-    const injectedCount = await page.evaluate(
-      () => document.querySelectorAll(`[data-injected-style="true"]`).length,
-    );
-    expect(injectedCount).toBe(0);
-
-    // The heading should NOT have the red color applied.
-    const headingColor = await page.evaluate(() => {
-      const h = document.querySelector(`#editor .md-heading1`);
-      return h ? getComputedStyle(h).color : undefined;
-    });
-    expect(headingColor).not.toBe(`rgb(255, 0, 0)`);
-  });
-
-  test(`enabling the preference injects the style element`, async () => {
-    // Enable the setting and dispatch the event the same way the
-    // preferences modal does when the user clicks Save.
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
-    await page.waitForTimeout(300);
-
-    // A real <style> element should now be present in the DOM.
-    const injectedCount = await page.evaluate(
-      () => document.querySelectorAll(`[data-injected-style="true"]`).length,
-    );
-    expect(injectedCount).toBe(1);
-
-    // The heading should now have the red color applied.
-    const headingColor = await page.evaluate(() => {
-      const h = document.querySelector(`#editor .md-heading1`);
-      return h ? getComputedStyle(h).color : undefined;
-    });
-    expect(headingColor).toBe(`rgb(255, 0, 0)`);
-  });
-
-  test(`disabling the preference removes injected style elements`, async () => {
-    // First enable…
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
-    await page.waitForTimeout(300);
-
-    // Verify injection happened.
-    let injectedCount = await page.evaluate(
-      () => document.querySelectorAll(`[data-injected-style="true"]`).length,
-    );
-    expect(injectedCount).toBe(1);
-
-    // …then disable.
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, false);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: false },
-        }),
-      );
-    });
-    await page.waitForTimeout(300);
-
-    // The injected <style> element should be gone.
-    injectedCount = await page.evaluate(
-      () => document.querySelectorAll(`[data-injected-style="true"]`).length,
-    );
-    expect(injectedCount).toBe(0);
-
-    // The heading color should revert.
-    const headingColor = await page.evaluate(() => {
-      const h = document.querySelector(`#editor .md-heading1`);
-      return h ? getComputedStyle(h).color : undefined;
-    });
-    expect(headingColor).not.toBe(`rgb(255, 0, 0)`);
-  });
-
   test(`editing the style block replaces the old rules`, async () => {
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
-    await page.waitForTimeout(300);
-
     await setSource2View(page);
     await page
       .locator(`#editor textarea`)
@@ -180,16 +70,6 @@ test.describe(`style element injection`, () => {
   });
 
   test(`typing a new rule in source view and toggling back replaces the old rule`, async () => {
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
-    await page.waitForTimeout(300);
-
     await page.locator(`.toolbar-view-mode-toggle`).click();
     await page.locator(`#editor[data-view-mode="source2"]`).waitFor();
     const textarea = page.locator(`#editor textarea`);
@@ -216,21 +96,12 @@ test.describe(`style element injection`, () => {
     expect(injected[0]).not.toContain(`rgb(255, 0, 0)`);
   });
 
-  test(`editing one of seven style blocks updates only its own style element`, async () => {
+  test(`editing one of seven style blocks updates the one merged style element`, async () => {
     const blocks = [1, 2, 3, 4, 5, 6, 7].map(
       (i) => `<style>\n.md-heading1 { --s${i}: old${i}; }\n</style>`,
     );
     const markdown = [`# Styled Document`, ...blocks, `Some body text.`].join(`\n\n`);
     await loadContent(page, markdown);
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
-    await page.waitForTimeout(300);
 
     await setSource2View(page);
     await page.locator(`#editor textarea`).fill(markdown.replace(`old4`, `new4`));
@@ -248,38 +119,14 @@ test.describe(`style element injection`, () => {
     const injected = await page.evaluate(() =>
       [...document.querySelectorAll(`[data-injected-style="true"]`)].map((s) => s.textContent),
     );
-    expect(injected).toHaveLength(7);
+    expect(injected).toHaveLength(1);
     expect(injected.join(``)).not.toContain(`old4`);
-  });
-
-  test(`syntax tree is not affected by the style injection preference`, async () => {
-    // Get the markdown with preference off.
-    const markdownBefore = await page.evaluate(() => window.editorAPI?.getContent());
-
-    // Enable the preference.
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
-    await page.waitForTimeout(300);
-
-    // Get the markdown with preference on.
-    const markdownAfter = await page.evaluate(() => window.editorAPI?.getContent());
-
-    // The markdown content should be identical — the preference only
-    // affects DOM rendering, not the underlying syntax tree.
-    expect(markdownAfter).toBe(markdownBefore);
   });
 });
 
 /**
- * Enabling style injection with CSS that contains unscoped rules (e.g.
- * `img { … }`, `figure { … }`) leaves the Table of Contents sidebar in
- * place.
+ * A document style with CSS that contains unscoped rules (e.g. `img { … }`,
+ * `figure { … }`) leaves the Table of Contents sidebar in place.
  */
 test.describe(`style injection does not wreck the ToC sidebar`, () => {
   const REAL_WORLD_STYLE_DOC = [
@@ -358,23 +205,14 @@ test.describe(`style injection does not wreck the ToC sidebar`, () => {
     `</style>`,
   ].join(`\n`);
 
-  test.beforeEach(async () => {
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, false);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: false },
-        }),
-      );
-    });
-    await loadContent(page, REAL_WORLD_STYLE_DOC);
+  const UNSTYLED_DOC = REAL_WORLD_STYLE_DOC.slice(0, REAL_WORLD_STYLE_DOC.indexOf(`<style>`));
+
+  test(`ToC sidebar stays in place with the document's style applied`, async () => {
+    // Capture ToC state for the document without its style block.
+    await loadContent(page, UNSTYLED_DOC);
     await setWritingView(page);
     await defocusEditor(page);
     await page.waitForTimeout(200);
-  });
-
-  test(`ToC sidebar remains visible after enabling style injection`, async () => {
-    // Capture ToC state BEFORE enabling style injection.
     const tocBefore = await page.evaluate(() => {
       const sidebar = document.querySelector(`#toc-sidebar`);
       const links = sidebar?.querySelectorAll(`.toc-link`);
@@ -388,18 +226,15 @@ test.describe(`style injection does not wreck the ToC sidebar`, () => {
       };
     });
 
-    // Enable style injection.
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
+    // Load the document with its style block.
+    await loadContent(page, REAL_WORLD_STYLE_DOC);
+    await defocusEditor(page);
     await page.waitForTimeout(500);
+    expect(
+      await page.evaluate(() => document.querySelectorAll(`[data-injected-style="true"]`).length),
+    ).toBe(1);
 
-    // Capture ToC state AFTER enabling style injection.
+    // Capture ToC state with the style applied.
     const tocAfter = await page.evaluate(() => {
       const sidebar = document.querySelector(`#toc-sidebar`);
       const links = sidebar?.querySelectorAll(`.toc-link`);
@@ -444,34 +279,11 @@ function headingColor(on) {
   });
 }
 
-test.describe(`the preference as the user sets it`, () => {
-  test(`ticking it in Preferences and saving styles the open document`, async () => {
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, false);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: false },
-        }),
-      );
-    });
-    await loadContent(page, STYLE_FIXTURE);
-    await setWritingView(page);
-    await defocusEditor(page);
-    expect(await headingColor(page)).not.toBe(`rgb(255, 0, 0)`);
-
-    await app.sendMenuAction(`edit:preferences`);
-    await page.locator(`.preferences-nav-link[data-section="pref-content"]`).click();
-    await page.locator(`#enable-style-elements`).check();
-    await page.locator(`.preferences-btn--save`).click();
-
-    await expect.poll(() => headingColor(page)).toBe(`rgb(255, 0, 0)`);
-  });
-
-  test(`a document opened at startup is styled when the preference is on`, async ({}, testInfo) => {
+test.describe(`documents opened at startup`, () => {
+  test(`a document opened at startup is styled`, async ({}, testInfo) => {
     test.setTimeout(30_000);
     const file = testInfo.outputPath(`styled.md`);
     await fs.writeFile(file, STYLE_FIXTURE);
-    await page.evaluate(() => window.pageToBackendBridge?.setSetting(`enableStyleElements`, true));
 
     const opened = await launchApp([file]);
     try {
@@ -484,17 +296,6 @@ test.describe(`the preference as the user sets it`, () => {
 });
 
 test.describe(`document style blocks apply to their own document only, and win`, () => {
-  test.beforeEach(async () => {
-    await page.evaluate(() => {
-      window.pageToBackendBridge?.setSetting(`enableStyleElements`, true);
-      document.dispatchEvent(
-        new CustomEvent(`content:settingsChanged`, {
-          detail: { detailsClosed: false, enableStyleElements: true },
-        }),
-      );
-    });
-  });
-
   test(`a plain element rule in the document beats the app's own heading rules`, async () => {
     await loadContent(
       page,

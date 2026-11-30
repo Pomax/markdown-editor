@@ -259,10 +259,44 @@ export class SyntaxTree {
     this.children = [];
 
     /**
+     * The document's style element, apart from its content.  When it holds
+     * CSS it is written into the markdown after the title.
+     * @type {SyntaxNode}
+     */
+    this.style = new SyntaxNode(`html-block`, ``);
+    this.style.attributes = {
+      tagName: `style`,
+      openingTag: `<style>`,
+      closingTag: `</style>`,
+      rawContent: ``,
+    };
+
+    /**
      * Tree-based cursor position.
      * @type {TreeCursor|null}
      */
     this.treeCursor = null;
+  }
+
+  /**
+   * Where the style element is written among the top-level blocks: after
+   * the title, the first `#` heading, or first when there is no title.
+   * @returns {number}
+   */
+  styleIndex() {
+    return this.children.findIndex((node) => node.type === `heading1`) + 1;
+  }
+
+  /**
+   * The top-level blocks as they are written to markdown: the children,
+   * with the style element in its place when it holds CSS.
+   * @returns {SyntaxNode[]}
+   */
+  writtenBlocks() {
+    if (!this.style.attributes.rawContent) return this.children;
+    const blocks = [...this.children];
+    blocks.splice(this.styleIndex(), 0, this.style);
+    return blocks;
   }
 
   /**
@@ -727,7 +761,7 @@ export class SyntaxTree {
    * @returns {string}
    */
   toMarkdown() {
-    return SyntaxNode.blocksToMarkdown(this.children);
+    return SyntaxNode.blocksToMarkdown(this.writtenBlocks());
   }
 
   /**
@@ -751,6 +785,7 @@ export class SyntaxTree {
     for (const child of this.children) {
       cloned.appendChild(child.clone());
     }
+    cloned.style = this.style.clone();
 
     return cloned;
   }
@@ -922,6 +957,7 @@ export class SyntaxTree {
    * @param {SyntaxTree} newTree
    */
   updateUsing(newTree) {
+    this.style.attributes.rawContent = newTree.style.attributes.rawContent;
     const matches = matchChildren(this.children, newTree.children);
     const result = [];
     let changed = false;

@@ -15,6 +15,7 @@
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
+  MOD_LABEL,
   clickInEditor,
   closeApp,
   launchApp,
@@ -74,7 +75,7 @@ for (const [kind, name, key] of [
     await page.locator(`.${kind}-btn--cancel`).click();
     await expect(page.locator(`[data-button-id="${kind}"]`)).toHaveAttribute(
       `data-tooltip`,
-      `${name} (Ctrl+Shift+${key})`,
+      `${name} (${MOD_LABEL}+Shift+${key})`,
     );
   });
 }

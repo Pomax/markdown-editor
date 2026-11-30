@@ -978,6 +978,8 @@ fn run_item(app: &AppHandle, info: &ItemInfo) {
         Some("context:inspect") => handle_inspect(app),
         Some("help:about") => run_in_background(app, handle_about),
         Some("edit:gatherImages") => run_in_background(app, handle_gather_images),
+        Some("edit:undo") if crate::style_editor::run_if_focused(app, "undo") => {}
+        Some("edit:redo") if crate::style_editor::run_if_focused(app, "redo") => {}
         Some("view:switchFile") => send_menu_action(app, "view:switchFile", vec![json!(arg)]),
         Some(action) => send_menu_action(app, action, Vec::new()),
         None => {}
@@ -1192,14 +1194,20 @@ fn copy_file(source: &str, destination: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// Runs an edit role: Select All selects the page's content natively, and
-/// Cut, Copy and Paste send their keystroke, which the webview turns into
-/// the native clipboard command exactly as a key press does.
+/// Runs an edit role: Select All selects the CSS in the Edit Style window
+/// when that has the focus, and otherwise gives the page a cancelable
+/// `edit:selectAll` event, and selects the page's content natively unless
+/// the page cancels it, and Cut, Copy and Paste send their keystroke, which
+/// the webview turns into the native clipboard command exactly as a key
+/// press does.
 fn run_role(app: &AppHandle, role: &str) {
     match role {
+        "selectAll" if crate::style_editor::run_if_focused(app, "selectAll") => {}
         "selectAll" => {
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.eval("document.execCommand(\"selectAll\")");
+                let _ = window.eval(
+                    "document.dispatchEvent(new CustomEvent(\"edit:selectAll\", { cancelable: true })) && document.execCommand(\"selectAll\")",
+                );
             }
         }
         "cut" => send_keystroke(app, 'X'),
@@ -1276,7 +1284,8 @@ fn send_keystroke(app: &AppHandle, key: char) {
     });
 }
 
-/// Runs the editing command directly where no keystroke is sent.
+/// Runs the editing command directly where no keystroke is sent, in the
+/// document of the frame that has the focus when one has it.
 #[cfg(all(target_os = "linux", not(feature = "test-hooks")))]
 fn send_keystroke(app: &AppHandle, key: char) {
     let command = match key {
@@ -1285,7 +1294,9 @@ fn send_keystroke(app: &AppHandle, key: char) {
         _ => "paste",
     };
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.eval(format!("document.execCommand({command:?})"));
+        let _ = window.eval(format!(
+            "(document.activeElement?.contentDocument ?? document).execCommand({command:?})"
+        ));
     }
 }
 

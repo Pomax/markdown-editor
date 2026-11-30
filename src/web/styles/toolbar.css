@@ -106,14 +106,8 @@
     gap: var(--spacing-xs);
 }
 
-.toolbar-view-mode-label {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-secondary);
-    white-space: nowrap;
-    user-select: none;
-}
-
-.toolbar-view-mode-toggle {
+.toolbar-view-mode-toggle,
+.toolbar-edit-style {
     height: var(--button-size);
     padding: var(--spacing-xs) var(--spacing-sm);
     border: var(--border);
@@ -125,8 +119,13 @@
     cursor: pointer;
     white-space: nowrap;
 
-    &:hover {
+    &:hover:not(:disabled) {
         background: var(--color-bg-secondary);
+    }
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
     }
 
     &:focus-visible {

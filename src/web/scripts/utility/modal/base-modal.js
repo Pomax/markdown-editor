@@ -158,19 +158,22 @@ export class BaseModal extends BaseModalData {
 
   /**
    * Opens the modal.  If `existing` is provided, the modal is in edit
-   * mode; otherwise it is in insert mode.
+   * mode; otherwise it is in insert mode.  With `modal` false the dialog
+   * opens without blocking the page behind it.
    *
    * @param {*} [existing] - Modal-specific data for pre-population.
+   * @param {{ modal?: boolean }} [options]
    * @returns {Promise<*>} Resolves with result data, or `undefined` if cancelled.
    */
-  open(existing) {
+  open(existing, { modal = true } = {}) {
     this.build();
     if (!this.dialog || this.dialog.open) return Promise.resolve();
 
     this.populateFields(existing);
 
     this.previousFocus = /** @type {HTMLElement | undefined} */ (document.activeElement);
-    this.dialog.showModal();
+    if (modal) this.dialog.showModal();
+    else this.dialog.show();
 
     const target = this.getFocusTarget(existing);
     if (target) target.focus();

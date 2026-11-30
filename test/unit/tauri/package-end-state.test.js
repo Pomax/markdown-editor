@@ -1,7 +1,8 @@
 /**
  * @fileoverview Checks package.json's end state after the port: the
  * Tauri CLI and the
- * Node types are in, the scripts run the Tauri app and its tests, and
+ * Node types are in, the libraries the pages load are development
+ * packages, the scripts run the Tauri app and its tests, and
  * everything else is as it was.
  */
 
@@ -18,11 +19,14 @@ describe(`package.json end state`, () => {
   it(`has exactly the expected development packages`, () => {
     assert.deepStrictEqual(pkg.devDependencies, {
       '@biomejs/biome': `^1.5.0`,
+      '@codemirror/lang-css': `^6.3.1`,
       '@playwright/test': `^1.64.1`,
       '@tauri-apps/cli': `^2`,
       '@types/node': `^22`,
+      codemirror: `^6.0.2`,
       eslint: `^10.0.3`,
       jsdom: `^28.1.0`,
+      katex: `^0.19.1`,
       'lucide-static': `^0.563.0`,
       typescript: `^5.3.0`,
     });

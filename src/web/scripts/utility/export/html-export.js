@@ -1,10 +1,12 @@
 /**
  * @fileoverview Builds a standalone HTML document from the editor's
  * syntax tree, using the writing renderer's markup so the editor's own
- * stylesheets apply unchanged.
+ * stylesheets apply unchanged, with the document's own CSS in its head.
  */
 
 /// <reference path="../../../../types.d.ts" />
+
+import { scopedCss } from '../../editor/renderers/writing/index.js';
 
 /**
  * CSS custom properties the preferences dialog sets on the root element.
@@ -125,6 +127,7 @@ export function buildHtmlDocument(editor, filePath) {
   restoreRelativeImageSources(container, filePath);
 
   const title = escapeHtml(documentTitle(container, filePath));
+  const css = editor.documentStyle();
 
   return [
     `<!DOCTYPE html>`,
@@ -133,6 +136,7 @@ export function buildHtmlDocument(editor, filePath) {
     `<meta charset="utf-8">`,
     `<title>${title}</title>`,
     `<link rel="stylesheet" href="default.css">`,
+    ...(css ? [`<style>${scopedCss(css, `.editor`)}</style>`] : []),
     `</head>`,
     `<body>`,
     `<div id="editor-container">`,

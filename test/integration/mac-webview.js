@@ -14,6 +14,9 @@ export class MacInspector {
   /** @type {import('./tauri-app.js').TauriApp} */
   #app;
 
+  /** @type {string | undefined} */
+  #window;
+
   /** @type {() => void} */
   #markClosed = () => {};
 
@@ -26,9 +29,13 @@ export class MacInspector {
   /** @type {Promise<void>} */
   closed;
 
-  /** @param {import('./tauri-app.js').TauriApp} app */
-  constructor(app) {
+  /**
+   * @param {import('./tauri-app.js').TauriApp} app
+   * @param {string} [window] - The label of the window, when it is not the main one.
+   */
+  constructor(app, window) {
     this.#app = app;
+    this.#window = window;
     this.closed = new Promise((resolve) => {
       this.#markClosed = resolve;
     });
@@ -43,7 +50,7 @@ export class MacInspector {
    */
   async evaluate(expression) {
     try {
-      return await this.#app.evaluate(expression);
+      return await this.#app.evaluate(expression, this.#window);
     } catch (error) {
       if (String(error).includes(`page unloaded`)) {
         throw new Error(`Cannot find context: the page unloaded`);
@@ -93,22 +100,30 @@ const LINE_KEYS = { Home: `Meta+ArrowLeft`, End: `Meta+ArrowRight` };
 const EDIT_KEY = /^Meta\+([acvx])$/;
 
 /**
- * Whether the page's focus is in a text field, where the page leaves those
- * shortcuts to the Edit menu. Paste is left to the menu everywhere.
+ * Whether the main page's focus is in a text field, where the page leaves
+ * those shortcuts to the Edit menu. Paste is left to the menu everywhere,
+ * and the Edit Style window leaves all of them to it.
  * @type {string}
  */
 const IN_TEXT_FIELD = `document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement`;
 
 /**
- * Sends input to the app's window through the test hooks.
+ * Sends input to one of the app's windows through the test hooks.
  */
 export class MacInput {
   /** @type {import('./tauri-app.js').TauriApp} */
   #app;
 
-  /** @param {import('./tauri-app.js').TauriApp} app */
-  constructor(app) {
+  /** @type {string | undefined} */
+  #window;
+
+  /**
+   * @param {import('./tauri-app.js').TauriApp} app
+   * @param {string} [window] - The label of the window, when it is not the main one.
+   */
+  constructor(app, window) {
     this.#app = app;
+    this.#window = window;
   }
 
   /**
@@ -119,10 +134,10 @@ export class MacInput {
    */
   async run(command, ...args) {
     const letter = command === `keys` && args.length === 1 && EDIT_KEY.exec(String(args[0]))?.[1];
-    if (letter && (letter === `v` || (await this.#app.evaluate(IN_TEXT_FIELD)))) {
-      return this.#app.input(`edit`, [letter]);
+    if (letter && (letter === `v` || this.#window || (await this.#app.evaluate(IN_TEXT_FIELD)))) {
+      return this.#app.input(`edit`, [letter], this.#window);
     }
     const sent = args.map((arg) => (command === `keys` && LINE_KEYS[arg]) || String(arg));
-    return this.#app.input(command, sent);
+    return this.#app.input(command, sent, this.#window);
   }
 }

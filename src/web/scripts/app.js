@@ -58,7 +58,6 @@ class App extends AppData {
     // Initialize editor with the original contenteditable div
     this.editor = new Editor(editorContainer);
     await this.editor.initialize();
-    await this.loadStyleElementsSetting();
 
     // Initialize page resize handles (writing mode only).
     // Store the retarget function so tab switches can update the handles.
@@ -260,29 +259,6 @@ class App extends AppData {
         if (detailsIds.length > 0) {
           this.editor.renderNodesAndPlaceCursor({ updated: detailsIds });
         }
-
-        // Handle <style> element injection toggle
-        const enableStyleElements = !!detail.enableStyleElements;
-        this.editor.enableStyleElements = enableStyleElements;
-
-        if (!enableStyleElements) {
-          // Remove any previously injected <style> elements from the DOM
-          const injected = document.querySelectorAll(`[data-injected-style="true"]`);
-          for (const el of injected) el.remove();
-        }
-
-        // Re-render <style> html-block nodes so they inject or stop injecting
-        const styleIds = [];
-        if (this.editor.syntaxTree) {
-          for (const node of this.editor.syntaxTree.children) {
-            if (node.type === `html-block` && node.attributes.tagName === `style`) {
-              styleIds.push(node.id);
-            }
-          }
-        }
-        if (styleIds.length > 0) {
-          this.editor.renderNodesAndPlaceCursor({ updated: styleIds });
-        }
       }
     });
 
@@ -299,8 +275,8 @@ class App extends AppData {
 
   /**
    * Keeps the window from getting smaller than fits the top row's file
-   * buttons and View switch, or than leaves the document area room for the
-   * toolbar, as these change size.
+   * buttons, View switch and Edit Style button, or than leaves the
+   * document area room for the toolbar, as these change size.
    * @param {HTMLElement} documentArea
    * @param {HTMLElement} topRow
    */
@@ -454,6 +430,8 @@ class App extends AppData {
         this.editor.undoManager.redoStack = [...state.redoStack];
         this.editor.setUnsavedChanges(state.modified);
       }
+      this.editor.applyDocumentStyle();
+      this.toolbar?.styleEditor.refresh();
 
       // Restore scroll position on the shared scroll container.
       // If scrollTop is 0 but we have a saved ToC heading, scroll
@@ -999,24 +977,6 @@ class App extends AppData {
       }
     } catch {
       // Default is false (open)
-    }
-  }
-
-  /**
-   * Reads whether a document's `<style>` elements are injected. It runs
-   * before the menu handler registers and the editor API exists, as
-   * either can deliver a document, which is rendered with the setting as
-   * it is then.
-   */
-  async loadStyleElementsSetting() {
-    if (!window.pageToBackendBridge || !this.editor) return;
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`enableStyleElements`);
-      if (result.success && result.value !== undefined) {
-        this.editor.enableStyleElements = !!result.value;
-      }
-    } catch {
-      // Default is false (disabled)
     }
   }
 

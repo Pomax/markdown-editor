@@ -102,6 +102,12 @@ export class MenuHandler extends MenuHandlerData {
       case `element:format`:
         this.handleFormat(args[0]);
         break;
+      case `style:changed`:
+        this.toolbar.styleEditor.changed(args[0], args[1]);
+        break;
+      case `style:closed`:
+        this.toolbar.styleEditor.closed();
+        break;
       default:
         console.warn(`Unknown menu action: ${action}`);
     }
