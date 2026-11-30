@@ -56,18 +56,63 @@ function panel() {
 /** The key that redoes in the CSS editor. */
 const REDO = process.platform === `darwin` ? `Meta+Shift+z` : `Control+y`;
 
-/** @returns {import('@playwright/test').FrameLocator} */
-function cssFrame() {
-  return page.frameLocator(`.style-editor-frame`);
-}
-
-/** @returns {import('@playwright/test').Locator} */
-function cssContent() {
-  return cssFrame().locator(`.cm-content`);
+/**
+ * Gives the CSS editor the keyboard focus and moves its caret to the end of
+ * the CSS.
+ */
+async function moveToCssEnd() {
+  await cssEditor(`focus`);
+  await page.keyboard.press(`Control+End`);
 }
 
 /**
- * Calls a method of the CSS editor in the panel.
+ * The number beside the last line the panel shows.
+ * @returns {Promise<string | null | undefined>}
+ */
+function lastLineNumber() {
+  return page.evaluate(() => {
+    const frame = /** @type {HTMLIFrameElement} */ (document.querySelector(`.style-editor-frame`));
+    const numbers = frame.contentDocument?.querySelectorAll(`.cm-lineNumbers .cm-gutterElement`);
+    return [...(numbers ?? [])].at(-1)?.textContent;
+  });
+}
+
+/**
+ * Whether the caret is drawn on the last line the panel shows.
+ * @returns {Promise<boolean>}
+ */
+function caretIsOnLastLine() {
+  return page.evaluate(() => {
+    const frame = /** @type {HTMLIFrameElement} */ (document.querySelector(`.style-editor-frame`));
+    const caret = frame.contentDocument?.querySelector(`.cm-cursor`);
+    const line = [...(frame.contentDocument?.querySelectorAll(`.cm-line`) ?? [])].at(-1);
+    if (!caret || !line) return false;
+    const lineBox = line.getBoundingClientRect();
+    const caretBox = caret.getBoundingClientRect();
+    return caretBox.top >= lineBox.top - 1 && caretBox.bottom <= lineBox.bottom + 1;
+  });
+}
+
+/**
+ * The color of the line of the panel that holds a text, and the colors of
+ * the spans in it.
+ * @param {string} text
+ * @returns {Promise<{ own: string, spans: string[] }>}
+ */
+function lineColors(text) {
+  return page.evaluate((wanted) => {
+    const frame = /** @type {HTMLIFrameElement} */ (document.querySelector(`.style-editor-frame`));
+    const line = [...(frame.contentDocument?.querySelectorAll(`.cm-line`) ?? [])].find((element) =>
+      element.textContent?.includes(wanted),
+    );
+    if (!line) throw new Error(`no line of the panel holds ${wanted}`);
+    const spans = [...line.querySelectorAll(`span`)].map((span) => getComputedStyle(span).color);
+    return { own: getComputedStyle(line).color, spans: [...new Set(spans)] };
+  }, text);
+}
+
+/**
+ * Calls a method of the CSS editor in the panel, once there is one.
  * @param {string} method
  * @param {...number} args
  * @returns {Promise<any>}
@@ -78,7 +123,7 @@ function cssEditor(method, ...args) {
       const frame = /** @type {HTMLIFrameElement} */ (
         document.querySelector(`.style-editor-frame`)
       );
-      return /** @type {any} */ (frame.contentWindow).cssEditor[name](...values);
+      return /** @type {any} */ (frame.contentWindow).cssEditor?.[name](...values);
     },
     /** @type {[string, number[]]} */ ([method, args]),
   );
@@ -133,6 +178,34 @@ test(`the Edit Style button is enabled in writing view and disabled in source vi
   await expect(editStyleButton()).toBeDisabled();
   await setWritingView(page);
   await expect(editStyleButton()).toBeEnabled();
+});
+
+test(`the panel's frame loads its CSS editor`, async () => {
+  await page.evaluate(() => {
+    /** @type {string[]} */
+    const failures = [];
+    /** @type {any} */ (window).__frameFailures = failures;
+    document.addEventListener(`securitypolicyviolation`, (event) =>
+      failures.push(`${event.effectiveDirective} blocked ${event.blockedURI}`),
+    );
+    window.addEventListener(`unhandledrejection`, (event) => failures.push(String(event.reason)));
+  });
+  await loadContent(page, `# Title\n\nText`);
+  await editStyleButton().click();
+  const frameState = () =>
+    page.evaluate(() => {
+      const frame = /** @type {HTMLIFrameElement | null} */ (
+        document.querySelector(`.style-editor-frame`)
+      );
+      return {
+        failures: /** @type {any} */ (window).__frameFailures,
+        page: frame?.contentDocument?.URL.split(`/`).pop(),
+        editor: typeof (/** @type {any} */ (frame?.contentWindow)?.cssEditor),
+      };
+    });
+  await expect
+    .poll(frameState, { timeout: 2_000 })
+    .toEqual({ failures: [], page: `style-editor.html`, editor: `object` });
 });
 
 test(`the panel shows the document's current CSS`, async () => {
@@ -303,11 +376,10 @@ test(`the Edit menu's Undo and Redo act on the panel while it has focus`, async 
 test(`the panel numbers its lines`, async () => {
   await loadContent(page, `# Title\n\n<style>\na {\n  b: c;\n}\n</style>`);
   await editStyleButton().click();
-  const lastNumber = cssFrame().locator(`.cm-lineNumbers .cm-gutterElement`).last();
-  await expect(lastNumber).toHaveText(`3`);
-  await cssContent().press(`Control+End`);
+  await expect.poll(lastLineNumber).toBe(`3`);
+  await moveToCssEnd();
   await page.keyboard.press(`Enter`);
-  await expect(lastNumber).toHaveText(`5`);
+  await expect.poll(lastLineNumber).toBe(`5`);
 });
 
 test(`the caret is drawn on the line it is in when the panel scrolls`, async () => {
@@ -325,21 +397,8 @@ test(`the caret is drawn on the line it is in when the panel scrolls`, async () 
     await loadContent(page, source);
     await editStyleButton().click();
     await expect.poll(cssEditorHasFocus).toBe(true);
-    await cssContent().press(`Control+End`);
-    await expect
-      .poll(() =>
-        cssFrame()
-          .locator(`.cm-line`)
-          .last()
-          .evaluate((line) => {
-            const caret = line.ownerDocument.querySelector(`.cm-cursor`);
-            if (!caret) return false;
-            const lineBox = line.getBoundingClientRect();
-            const caretBox = caret.getBoundingClientRect();
-            return caretBox.top >= lineBox.top - 1 && caretBox.bottom <= lineBox.bottom + 1;
-          }),
-      )
-      .toBe(true);
+    await moveToCssEnd();
+    await expect.poll(caretIsOnLastLine).toBe(true);
   }
 });
 
@@ -350,13 +409,7 @@ test(`the panel highlights the CSS`, async () => {
   await expect.poll(cssEditorHasFocus).toBe(true);
   await page.keyboard.type(`h1 { color: rgb(1, 2, 3) !important; }`);
   await expect.poll(cssText).toBe(formatted);
-  const colors = await cssFrame()
-    .locator(`.cm-line`, { hasText: `rgb` })
-    .evaluate((line) => {
-      const own = getComputedStyle(line).color;
-      const spans = [...line.querySelectorAll(`span`)].map((span) => getComputedStyle(span).color);
-      return { own, spans: [...new Set(spans)] };
-    });
+  const colors = await lineColors(`rgb`);
   expect(colors.spans.filter((color) => color !== colors.own).length).toBeGreaterThanOrEqual(2);
 });
 
@@ -389,10 +442,7 @@ test(`the document can be scrolled and clicked while the panel is open`, async (
 
   const scroller = page.locator(`#editor-container`);
   const start = await scroller.evaluate((el) => el.scrollTop);
-  const box = await scroller.boundingBox();
-  if (!box) throw new Error(`the document must be visible`);
-  await page.mouse.move(box.x + 20, box.y + box.height / 2);
-  await page.mouse.wheel(0, 400);
+  await page.keyboard.press(`PageDown`);
   await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(start);
   await expect(panel()).toBeVisible();
 });
@@ -443,14 +493,13 @@ test(`a style block pasted in writing view is merged into the style node in docu
   await page.evaluate(() => {
     const data = new DataTransfer();
     data.setData(`text/plain`, `\n\n<style>\nc { d: 2; }\n</style>`);
-    /** @type {any} */ (window).__editor.container.dispatchEvent(
-      new InputEvent(`beforeinput`, {
-        inputType: `insertFromPaste`,
-        dataTransfer: data,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    const paste = new InputEvent(`beforeinput`, {
+      inputType: `insertFromPaste`,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(paste, `dataTransfer`, { value: data });
+    /** @type {any} */ (window).__editor.container.dispatchEvent(paste);
   });
   await expect
     .poll(markdown)
@@ -469,7 +518,7 @@ test(`switching tabs points the panel at the new tab's style content`, async () 
 
   await page.locator(`#tab-bar .tab-button`).first().click();
   await expect.poll(cssText).toBe(`h1 {\n  --tab: one;\n}`);
-  await cssContent().press(`Control+End`);
+  await moveToCssEnd();
   await page.keyboard.type(` h1 { --edited: yes; }`);
   await expect.poll(documentStyle).toBe(`h1 {\n  --tab: one;\n}\n\nh1 {\n  --edited: yes;\n}`);
 });

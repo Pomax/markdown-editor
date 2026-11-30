@@ -146,15 +146,36 @@ export function pageHarness() {
 
   /** @type {Record<string, number>} */
   const seen = { keyup: 0, mousedown: 0, mouseup: 0, mousemove: 0 };
-  for (const type of Object.keys(seen)) {
-    window.addEventListener(
-      type,
-      () => {
-        seen[type] += 1;
-      },
-      true,
-    );
-  }
+
+  /**
+   * Counts the input events a window gets, from the first time it is
+   * called for the page the window holds.
+   * @param {any} target
+   */
+  const countEvents = (target) => {
+    if (target.__linuxHarnessCounts) return;
+    target.__linuxHarnessCounts = true;
+    for (const type of Object.keys(seen)) {
+      target.addEventListener(
+        type,
+        () => {
+          seen[type] += 1;
+        },
+        true,
+      );
+    }
+  };
+  countEvents(window);
+
+  /**
+   * Counts the input events of every frame whose document the page can
+   * reach.
+   */
+  const countFrameEvents = () => {
+    for (const frame of document.querySelectorAll(`iframe`)) {
+      if (frame.contentDocument) countEvents(frame.contentWindow);
+    }
+  };
 
   /**
    * Whether this webview reports the box of a CSS-zoomed element in the
@@ -541,6 +562,7 @@ export function pageHarness() {
 
   page.__linuxHarness = {
     seen,
+    countFrameEvents,
     boxScale,
     query,
     single,
@@ -1287,12 +1309,12 @@ export class WebviewPage {
    *   runner's answer does not say.
    */
   async sendInput(counter, command, args, expected) {
-    const before = await this.evaluateWithHarness(`return harness.seen[${source(counter)}];`).catch(
-      (error) => {
-        if (isNavigationError(error)) return 0;
-        throw error;
-      },
-    );
+    const before = await this.evaluateWithHarness(
+      `harness.countFrameEvents(); return harness.seen[${source(counter)}];`,
+    ).catch((error) => {
+      if (isNavigationError(error)) return 0;
+      throw error;
+    });
     const answer = await this.#input.run(command, ...args);
     const wanted = before + (expected ?? Number(answer));
     await this.evaluateWithHarness(
