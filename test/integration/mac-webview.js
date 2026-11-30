@@ -93,11 +93,12 @@ const LINE_KEYS = { Home: `Meta+ArrowLeft`, End: `Meta+ArrowRight` };
 const EDIT_KEY = /^Meta\+([acvx])$/;
 
 /**
- * Whether the page's focus is in a text field, where the page leaves those
- * shortcuts to the Edit menu. Paste is left to the menu everywhere.
+ * Whether the page's focus is in a text field, or in an editable element of
+ * a frame, where the page leaves those shortcuts to the Edit menu. Paste is
+ * left to the menu everywhere.
  * @type {string}
  */
-const IN_TEXT_FIELD = `document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement`;
+const IN_TEXT_FIELD = `document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement || !!document.activeElement?.contentDocument?.activeElement?.isContentEditable`;
 
 /**
  * Sends input to the app's window through the test hooks.

@@ -56,13 +56,16 @@ function panel() {
 /** The key that redoes in the CSS editor. */
 const REDO = process.platform === `darwin` ? `Meta+Shift+z` : `Control+y`;
 
+/** The key that moves the caret to the end of the CSS in the CSS editor. */
+const CSS_END = process.platform === `darwin` ? `Meta+ArrowDown` : `Control+End`;
+
 /**
  * Gives the CSS editor the keyboard focus and moves its caret to the end of
  * the CSS.
  */
 async function moveToCssEnd() {
   await cssEditor(`focus`);
-  await page.keyboard.press(`Control+End`);
+  await page.keyboard.press(CSS_END);
 }
 
 /**
@@ -274,9 +277,9 @@ test(`the Edit menu's Select All, Cut, Copy and Paste act on the panel`, async (
 
   const at = css.indexOf(`red`);
   await cssEditor(`select`, at, at + 3);
-  await page.keyboard.press(`Control+x`);
+  await page.keyboard.press(`${MOD}+x`);
   await expect.poll(cssText).toBe(`h1 {\n  color: ;\n}`);
-  await page.keyboard.press(`Control+v`);
+  await page.keyboard.press(`${MOD}+v`);
   await expect.poll(cssText).toBe(css);
   expect(await documentStyle()).toBe(css);
   expect(await markdown()).toContain(`Text`);
