@@ -222,7 +222,7 @@ class App extends AppData {
     document.addEventListener(`toolbar:settingsChanged`, (e) => {
       const detail = /** @type {CustomEvent} */ (e).detail;
       if (this.toolbar && detail) {
-        this.applyToolbarSettings(detail.visible, detail.position);
+        this.applyToolbarSettings(detail.visible, detail.position, detail.docked);
       }
     });
 
@@ -311,15 +311,19 @@ class App extends AppData {
   }
 
   /**
-   * Shows or hides the toolbar, and puts it at an edge of the document area.
+   * Shows or hides the toolbar, and puts it at an edge of the document area,
+   * docked to that edge or floating beside it.
    * @param {boolean} visible
    * @param {ToolbarPosition} position
+   * @param {boolean} docked
    */
-  applyToolbarSettings(visible, position) {
+  applyToolbarSettings(visible, position, docked) {
     if (!this.toolbar) return;
     this.toolbar.setPosition(position);
+    this.toolbar.setDocked(docked);
     if (visible) this.toolbar.show();
     else this.toolbar.hide();
+    if (this.editor) this.retargetResizeHandles?.(this.editor.container);
   }
 
   /**
@@ -940,12 +944,14 @@ class App extends AppData {
     try {
       const visible = await window.pageToBackendBridge.getSetting(`toolbarVisible`);
       const position = await window.pageToBackendBridge.getSetting(`toolbarPosition`);
+      const docked = await window.pageToBackendBridge.getSetting(`toolbarDocked`);
       this.applyToolbarSettings(
         !(visible.success && visible.value === false),
         toolbarPosition(position.success ? position.value : undefined),
+        docked.success && docked.value === true,
       );
     } catch {
-      // Default is shown, at the bottom
+      // Default is shown, floating at the bottom
     }
 
     try {
