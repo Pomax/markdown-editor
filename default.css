@@ -423,6 +423,7 @@ body.with-highlight {
 
   .md-math-block:not([data-has-focus]) {
     padding-left: var(--math-block-indent);
+    border: 1px solid lightgray;
   }
 
   .md-math .katex-display,

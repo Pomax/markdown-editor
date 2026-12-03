@@ -1071,3 +1071,58 @@ export async function expectToolbarToFit(page) {
     })
     .toBe(true);
 }
+
+/**
+ * The document's margin at each edge, in CSS pixels: how far the page is
+ * from that edge of the area it scrolls in, scrolled as far as it goes
+ * towards the top for the top margin and the bottom for the bottom margin.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<{ top: number, right: number, bottom: number, left: number }>}
+ */
+export async function pageMargins(page) {
+  await renderingSettled(page);
+  return page.evaluate(() => {
+    const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
+    const paper = /** @type {HTMLElement} */ (document.getElementById(`editor`));
+    const area = scroller.getBoundingClientRect();
+    scroller.scrollTop = scroller.scrollHeight;
+    const bottom = area.top + scroller.clientHeight - paper.getBoundingClientRect().bottom;
+    scroller.scrollTop = 0;
+    const box = paper.getBoundingClientRect();
+    return {
+      top: box.top - area.top,
+      right: area.left + scroller.clientWidth - box.right,
+      bottom,
+      left: box.left - area.left,
+    };
+  });
+}
+
+/**
+ * Waits for the page to be clear of the toolbar, scrolled as far as it goes
+ * towards the edge the toolbar is at.
+ * @param {import('@playwright/test').Page} page
+ * @param {ToolbarPosition} position
+ */
+export async function expectPageClearOfToolbar(page, position) {
+  await expect
+    .poll(() =>
+      page.evaluate((edge) => {
+        const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
+        scroller.scrollTop = edge === `bottom` ? scroller.scrollHeight : 0;
+        const paper = /** @type {HTMLElement} */ (
+          document.getElementById(`editor`)
+        ).getBoundingClientRect();
+        const bar = /** @type {HTMLElement} */ (
+          document.querySelector(`.toolbar`)
+        ).getBoundingClientRect();
+        return {
+          top: paper.top - bar.bottom,
+          right: bar.left - paper.right,
+          bottom: bar.top - paper.bottom,
+          left: paper.left - bar.right,
+        }[edge];
+      }, position),
+    )
+    .toBeGreaterThanOrEqual(0);
+}

@@ -61,6 +61,12 @@ const DEFAULT_TOOLBAR_POSITION = `bottom`;
 const TOOLBAR_POSITIONS = [`top`, `right`, `bottom`, `left`];
 
 /**
+ * Default setting for whether the toolbar is docked to its edge.
+ * @type {boolean}
+ */
+const DEFAULT_TOOLBAR_DOCKED = false;
+
+/**
  * Default setting for automatic local image path rewriting.
  * @type {boolean}
  */
@@ -175,6 +181,12 @@ export class PreferencesModal extends PreferencesModalData {
                             <label class="preferences-checkbox">
                                 <input type="checkbox" id="toolbar-visible" checked>
                                 <span>Show content button bar</span>
+                            </label>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="toolbar-docked">
+                                <span>Dock bar to edge</span>
                             </label>
                         </div>
                         <div class="toolbar-position-row">
@@ -701,6 +713,7 @@ export class PreferencesModal extends PreferencesModalData {
       this.dialog.querySelector(`#toolbar-position-select`)
     );
     toolbarPositionSelect.value = await this.loadToolbarPosition();
+    this.getInput(this.dialog, `toolbar-docked`).checked = await this.loadToolbarDocked();
 
     // Load image handling settings
     const ensureLocalPaths = await this.loadEnsureLocalPaths();
@@ -900,6 +913,25 @@ export class PreferencesModal extends PreferencesModalData {
   }
 
   /**
+   * Loads whether the toolbar is docked from the settings database.
+   * @returns {Promise<boolean>}
+   */
+  async loadToolbarDocked() {
+    if (!window.pageToBackendBridge) return DEFAULT_TOOLBAR_DOCKED;
+
+    try {
+      const result = await window.pageToBackendBridge.getSetting(`toolbarDocked`);
+      if (result.success && result.value !== undefined) {
+        return !!result.value;
+      }
+    } catch {
+      // Fall through to default
+    }
+
+    return DEFAULT_TOOLBAR_DOCKED;
+  }
+
+  /**
    * Loads the "ensure local paths" setting from the settings database.
    * @returns {Promise<boolean>}
    */
@@ -1033,6 +1065,7 @@ export class PreferencesModal extends PreferencesModalData {
       /** @type {HTMLSelectElement} */ (this.dialog.querySelector(`#toolbar-position-select`))
         .value,
     );
+    const toolbarDocked = this.getInput(this.dialog, `toolbar-docked`).checked;
 
     const ensureLocalPathsCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#ensure-local-paths`)
@@ -1061,6 +1094,7 @@ export class PreferencesModal extends PreferencesModalData {
       await window.pageToBackendBridge.setSetting(`tocPosition`, tocPosition);
       await window.pageToBackendBridge.setSetting(`toolbarVisible`, toolbarVisible);
       await window.pageToBackendBridge.setSetting(`toolbarPosition`, toolbarPositionValue);
+      await window.pageToBackendBridge.setSetting(`toolbarDocked`, toolbarDocked);
       await window.pageToBackendBridge.setSetting(`ensureLocalPaths`, ensureLocalPaths);
       await window.pageToBackendBridge.setSetting(`highlightActiveElement`, highlightActiveElement);
       await window.pageToBackendBridge.setSetting(`detailsClosed`, detailsClosed);
@@ -1083,7 +1117,11 @@ export class PreferencesModal extends PreferencesModalData {
     // Apply toolbar settings via custom event so the App class can handle it
     document.dispatchEvent(
       new CustomEvent(`toolbar:settingsChanged`, {
-        detail: { visible: toolbarVisible, position: toolbarPositionValue },
+        detail: {
+          visible: toolbarVisible,
+          position: toolbarPositionValue,
+          docked: toolbarDocked,
+        },
       }),
     );
 
