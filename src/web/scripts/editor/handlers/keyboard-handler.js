@@ -34,6 +34,35 @@ export function isShortcut(event, key, modifiers) {
 }
 
 /**
+ * On Linux, gives each keydown in a window `metaKey` while the Super key is
+ * held, as that key's own keydown and keyup tell it.
+ * @type {(target: Window) => void}
+ */
+export const trackMetaKey = navigator.platform.toUpperCase().includes(`LINUX`)
+  ? (target) => {
+      let held = false;
+      target.addEventListener(
+        `keydown`,
+        (event) => {
+          if (event.key === `Super`) held = true;
+          else if (held) Object.defineProperty(event, `metaKey`, { value: true });
+        },
+        true,
+      );
+      target.addEventListener(
+        `keyup`,
+        (event) => {
+          if (event.key === `Super`) held = false;
+        },
+        true,
+      );
+      target.addEventListener(`blur`, () => {
+        held = false;
+      });
+    }
+  : () => {};
+
+/**
  * Handles keyboard shortcuts for the editor.
  */
 export class KeyboardHandler extends KeyboardHandlerData {
@@ -97,6 +126,7 @@ export class KeyboardHandler extends KeyboardHandlerData {
    * Initializes the keyboard handler.
    */
   initialize() {
+    trackMetaKey(window);
     this.keydownHandler = /** @type {(event: KeyboardEvent) => void} */ (
       this.handleKeyDown.bind(this)
     );

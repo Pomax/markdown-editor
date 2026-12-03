@@ -18,6 +18,7 @@ import {
   lineNumbers,
 } from '@codemirror/view';
 import { formatCss } from './format-css.js';
+import { trackMetaKey } from '../../editor/handlers/keyboard-handler.js';
 
 /**
  * What the backend and the tests use the editor through.
@@ -44,6 +45,8 @@ let loadId = 0;
  * Whether Shift+Z redoes, rather than Y.
  */
 let redoWithShiftZ = true;
+
+trackMetaKey(window);
 
 /**
  * Gives the letter of a shortcut the case that CodeMirror looks it up by: a
