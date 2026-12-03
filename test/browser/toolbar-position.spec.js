@@ -6,7 +6,13 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openServedPage, setToolbarPosition, toolbarLayout } from '../integration/test-utils.js';
+import {
+  expectPageClearOfToolbar,
+  openServedPage,
+  pageMargins,
+  setToolbarPosition,
+  toolbarLayout,
+} from '../integration/test-utils.js';
 
 /** @type {import('@playwright/test').Page} */
 let page;
@@ -52,3 +58,20 @@ test(`at the right the toolbar is vertical, centred, --button-margin from the ri
   expect(Math.abs(layout.top - layout.bottom), JSON.stringify(layout)).toBeLessThanOrEqual(1);
   expect(layout.height, JSON.stringify(layout)).toBeGreaterThan(layout.width);
 });
+
+for (const position of /** @type {ToolbarPosition[]} */ ([`top`, `right`, `bottom`, `left`])) {
+  const dimension = position === `top` || position === `bottom` ? `height` : `width`;
+  test(`with the button bar at the ${position}, its ${dimension} is added to the document's ${position} margin, so that the bar does not overlap the document`, async () => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await setToolbarPosition(page, position);
+    const size = (await toolbarLayout(page))[dimension];
+    const bar = page.locator(`.toolbar`);
+    await bar.evaluate((element) => element.classList.add(`hidden`));
+    const margin = (await pageMargins(page))[position];
+    await bar.evaluate((element) => element.classList.remove(`hidden`));
+    const marginWithBar = (await pageMargins(page))[position];
+    const added = marginWithBar - margin;
+    expect(Math.abs(added - size), `${margin} to ${marginWithBar}`).toBeLessThanOrEqual(1);
+    await expectPageClearOfToolbar(page, position);
+  });
+}
