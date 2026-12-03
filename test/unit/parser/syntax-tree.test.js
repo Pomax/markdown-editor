@@ -174,6 +174,43 @@ describe(`SyntaxNode`, () => {
       assert.notStrictEqual(cloned.children[0], child);
     });
   });
+
+  describe(`equals`, () => {
+    it(`two nodes of the same type with the same markdown are equal`, () => {
+      assert.strictEqual(
+        new SyntaxNode(`paragraph`, `one`).equals(new SyntaxNode(`paragraph`, `one`)),
+        true,
+      );
+    });
+
+    it(`two nodes with different markdown are not equal`, () => {
+      assert.strictEqual(
+        new SyntaxNode(`paragraph`, `one`).equals(new SyntaxNode(`paragraph`, `two`)),
+        false,
+      );
+    });
+
+    it(`two nodes of different types with the same markdown are not equal`, () => {
+      assert.strictEqual(
+        new SyntaxNode(`paragraph`, `one`).equals(new SyntaxNode(`table`, `one`)),
+        false,
+      );
+    });
+
+    it(`a node with a blank line before it is not equal to one without`, () => {
+      const without = new SyntaxNode(`paragraph`, `one`);
+      without.noBlankLineBefore = true;
+      assert.strictEqual(new SyntaxNode(`paragraph`, `one`).equals(without), false);
+    });
+
+    it(`two list items written with different line indents are not equal`, () => {
+      const a = new SyntaxNode(`list-item`, `one`);
+      const b = new SyntaxNode(`list-item`, `one`);
+      a.lineIndent = `  `;
+      b.lineIndent = `    `;
+      assert.strictEqual(a.equals(b), false);
+    });
+  });
 });
 
 describe(`SyntaxTree`, () => {

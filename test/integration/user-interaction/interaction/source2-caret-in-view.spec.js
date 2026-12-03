@@ -2,7 +2,7 @@
  * @fileoverview Integration tests for the caret staying in view when the
  * view switches from the writing view to the source view and back, with
  * the caret deep in a long document: in plain text, and just after bold
- * text.
+ * text; and while typing past the end of a long document, in each view.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,6 +13,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
+  setSource2View,
   setWritingView,
   writingViewTextAroundCaret,
 } from '../../test-utils.js';
@@ -58,7 +59,7 @@ const CARETS = [
 /**
  * Measures the caret, after switching to the given view mode in the same
  * task when one is given.  In the source view the caret is found in the
- * mirror behind the textarea.
+ * mirror behind the textarea, brought up to date with the textarea first.
  *
  * @param {import('@playwright/test').Page} pg
  * @param {string} [mode]
@@ -87,7 +88,9 @@ async function measureCaret(pg, mode) {
     const textarea = editor.querySelector(`textarea`);
     if (textarea) {
       measured.textareaHeight = textarea.style.height;
-      const mirror = textarea.parentElement?.querySelector(`pre`)?.firstChild;
+      const pre = textarea.parentElement?.querySelector(`pre`);
+      if (pre && pre.textContent !== `${textarea.value}\n`) pre.textContent = `${textarea.value}\n`;
+      const mirror = pre?.firstChild;
       if (!mirror) return measured;
       measured.caretInEditor = true;
       const caret = document.createRange();
@@ -274,5 +277,33 @@ for (const [place, around] of CARETS) {
       wherePlaced(await measureCaret(page)),
       `the caret is in view in the writing view after the switch back`,
     ).toBe(`in view`);
+  });
+}
+
+for (const [mode, view] of [
+  [`writing`, `writing view`],
+  [`source2`, `source view`],
+]) {
+  test(`a caret typing line after line past the end of the document stays in view in the ${view}`, async () => {
+    const last = `and then plain.`;
+    await clickWritingViewBetween(page, last, ``);
+    await expect
+      .poll(() => writingViewTextAroundCaret(page, last.length, 0), {
+        message: `the click put the caret at the end of the document in the writing view`,
+        timeout: 2_000,
+      })
+      .toEqual({ before: last, after: ``, focused: true });
+    if (mode === `source2`) await setSource2View(page);
+
+    for (let line = 1; line <= 60; line++) {
+      await page.keyboard.press(`Enter`);
+      await page.keyboard.type(`line ${line}`);
+    }
+
+    const typed = await measureCaret(page);
+    console.log(`MEASURE typed past the end in the ${view} ${JSON.stringify(typed)}`);
+    expect(wherePlaced(typed), `the caret is in view after typing 60 lines past the end`).toBe(
+      `in view`,
+    );
   });
 }

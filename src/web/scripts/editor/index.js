@@ -732,6 +732,31 @@ export class Editor extends EditorData {
     } else {
       this.fullRenderAndPlaceCursor();
     }
+    this.scrollCaretIntoView();
+  }
+
+  /**
+   * Scrolls the writing view as little as it takes to show the caret: its
+   * line, or the block it is in where the caret has no box of its own.
+   */
+  scrollCaretIntoView() {
+    if (this.viewMode !== `writing`) return;
+    const scroller = this.container.parentElement;
+    const selection = window.getSelection();
+    if (!scroller || !selection || selection.rangeCount === 0) return;
+    let rect = selection.getRangeAt(0).getBoundingClientRect();
+    if (rect.height === 0) {
+      const blockId = this.getBlockNodeId();
+      const block = blockId ? this.container.querySelector(`[data-node-id="${blockId}"]`) : null;
+      if (!block) return;
+      rect = block.getBoundingClientRect();
+    }
+    const view = scroller.getBoundingClientRect();
+    if (rect.bottom > view.bottom) {
+      scroller.scrollTop += rect.bottom - view.bottom;
+    } else if (rect.top < view.top) {
+      scroller.scrollTop -= view.top - rect.top;
+    }
   }
 
   /**
@@ -904,43 +929,40 @@ export class Editor extends EditorData {
   /** Undoes the last action. */
   async undo() {
     const change = this.undoManager.undo();
-    if (change) {
-      const caret = caretAfterUndo(change);
-      if (this.viewMode === `source2`) {
-        this.sourceRendererV2.showContent(change.before, caret);
-        this.setUnsavedChanges(true);
-        return;
-      }
-      this.syntaxTree = await parser.parseDocument(change.before);
-      if (this.syntaxTree.children.length === 0) {
-        const node = new SyntaxNode(`paragraph`, ``);
-        this.syntaxTree.appendChild(node);
-      }
-      this.syntaxTree.treeCursor = this.cursorAtOffset(caret);
-      this.fullRenderAndPlaceCursor();
-      this.setUnsavedChanges(true);
-    }
+    if (change) await this.showFromHistory(change.before, caretAfterUndo(change));
   }
 
   /** Redoes the last undone action. */
   async redo() {
     const change = this.undoManager.redo();
-    if (change) {
-      const caret = caretAfterRedo(change);
-      if (this.viewMode === `source2`) {
-        this.sourceRendererV2.showContent(change.after, caret);
-        this.setUnsavedChanges(true);
-        return;
-      }
-      this.syntaxTree = await parser.parseDocument(change.after);
-      if (this.syntaxTree.children.length === 0) {
-        const node = new SyntaxNode(`paragraph`, ``);
-        this.syntaxTree.appendChild(node);
-      }
-      this.syntaxTree.treeCursor = this.cursorAtOffset(caret);
-      this.fullRenderAndPlaceCursor();
+    if (change) await this.showFromHistory(change.after, caretAfterRedo(change));
+  }
+
+  /**
+   * Shows a document from the undo history, with the caret at an offset
+   * into its markdown. The writing view parses it, puts its blocks in place
+   * of the blocks that differ from it, draws only those again, and sets the
+   * document's CSS to its CSS.
+   * @param {string} markdown
+   * @param {number} caret
+   */
+  async showFromHistory(markdown, caret) {
+    if (this.viewMode === `source2`) {
+      this.sourceRendererV2.showContent(markdown, caret);
       this.setUnsavedChanges(true);
+      return;
     }
+    const tree = await parser.parseDocument(markdown);
+    if (tree.children.length === 0) {
+      tree.appendChild(new SyntaxNode(`paragraph`, ``));
+    }
+    const current = this.syntaxTree;
+    if (!current) return;
+    const hints = current.replaceChangedChildren(tree);
+    this.setDocumentStyle(tree.style.attributes.rawContent ?? ``);
+    current.treeCursor = this.cursorAtOffset(caret);
+    this.renderNodesAndPlaceCursor(hints);
+    this.setUnsavedChanges(true);
   }
 
   /**
