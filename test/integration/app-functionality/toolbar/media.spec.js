@@ -15,6 +15,7 @@
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
+  MOD,
   MOD_LABEL,
   clickInEditor,
   closeApp,
@@ -69,7 +70,7 @@ for (const [kind, name, key] of [
   test(`Ctrl+Shift+${key} opens the ${kind} modal, and the ${kind} button's tooltip shows it`, async () => {
     await load(`some text`);
     await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
-    await page.keyboard.press(`Control+Shift+${key}`);
+    await page.keyboard.press(`${MOD}+Shift+${key}`);
 
     await expect(page.locator(`.${kind}-dialog[open]`)).toBeVisible();
     await page.locator(`.${kind}-btn--cancel`).click();
