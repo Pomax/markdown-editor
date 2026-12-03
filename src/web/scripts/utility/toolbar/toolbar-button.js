@@ -1,7 +1,7 @@
 import { icons } from './icons.js';
 import { ToolbarButtonData } from '../../editor/types.js';
 
-const isMac = navigator.platform.toUpperCase().includes(`MAC`);
+export const isMac = navigator.platform.toUpperCase().includes(`MAC`);
 
 /**
  * Resolves a platform-agnostic shortcut string for display.

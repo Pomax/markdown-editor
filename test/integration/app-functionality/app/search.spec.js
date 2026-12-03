@@ -243,6 +243,49 @@ test(`Shift+Enter navigates to previous match`, async () => {
   await page.keyboard.press(`Escape`);
 });
 
+test(`Enter, Shift+Enter and Escape do nothing with another modifier held`, async () => {
+  await loadContent(page, FIXTURE);
+  await setSource2View(page);
+  await page.keyboard.press(`${MOD}+f`);
+  await page.locator(`.search-input`).fill(`cake`);
+  const bar = page.locator(`.search-bar`);
+  const matchCount = page.locator(`.search-match-count`);
+  await expect(matchCount).toContainText(`1 of`);
+
+  for (const modifier of [`Alt`, `Control`, `Meta`]) {
+    for (const key of [`Enter`, `Shift+Enter`, `Escape`, `Shift+Escape`]) {
+      await page.keyboard.press(`${modifier}+${key}`);
+      await page.waitForTimeout(50);
+      expect(await matchCount.textContent()).toContain(`1 of`);
+      expect(await bar.isVisible()).toBe(true);
+    }
+  }
+  await page.keyboard.press(`Enter`);
+  await expect(matchCount).toContainText(`2 of`);
+
+  await page.keyboard.press(`Shift+Escape`);
+  await page.waitForTimeout(50);
+  expect(await bar.isVisible()).toBe(true);
+  await page.keyboard.press(`Escape`);
+  await expect(bar).toBeHidden();
+});
+
+test(`Escape in the editor closes the search bar only with no modifier held`, async () => {
+  await loadContent(page, FIXTURE);
+  await page.keyboard.press(`${MOD}+f`);
+  const bar = page.locator(`.search-bar`);
+  await expect(bar).toBeVisible();
+  await page.locator(`#editor`).focus();
+
+  for (const modifier of [`Alt`, `Control`, `Meta`, `Shift`]) {
+    await page.keyboard.press(`${modifier}+Escape`);
+    await page.waitForTimeout(50);
+    expect(await bar.isVisible()).toBe(true);
+  }
+  await page.keyboard.press(`Escape`);
+  await expect(bar).toBeHidden();
+});
+
 test(`next/prev buttons navigate matches`, async () => {
   await loadContent(page, FIXTURE);
   await setSource2View(page);

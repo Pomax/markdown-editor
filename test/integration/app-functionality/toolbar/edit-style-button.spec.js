@@ -9,11 +9,14 @@ import { expect, test } from '@playwright/test';
 import {
   END,
   MOD,
+  REDO_SETTINGS,
   clickInEditor,
   closeApp,
   defocusEditor,
+  expectUndoAndRedo,
   launchApp,
   loadContent,
+  pressLetterInOtherCase,
   projectRoot,
   setSource2View,
   setWritingView,
@@ -85,8 +88,16 @@ async function expectPanelClosed() {
   await page.evaluate(() => true);
 }
 
-/** The key that redoes in the CSS editor. */
-const REDO = process.platform === `darwin` ? `Meta+Shift+z` : `Control+y`;
+/**
+ * Stores the redo setting: Shift+Z, or Y.
+ * @param {boolean} withShiftZ
+ */
+async function chooseRedoKey(withShiftZ) {
+  await page.evaluate(
+    (value) => window.pageToBackendBridge?.setSetting(`redoWithShiftZ`, value),
+    withShiftZ,
+  );
+}
 
 /** The key that moves the caret to the end of the CSS in the CSS editor. */
 const CSS_END = process.platform === `darwin` ? `Meta+ArrowDown` : `Control+End`;
@@ -347,38 +358,95 @@ test(`the element in view keeps its position on screen while typing changes the 
   expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
 });
 
-test(`undo and redo work inside the panel`, async () => {
+for (const setting of REDO_SETTINGS) {
+  test(`with the redo setting ${setting.state}, in the panel ${setting.rule}`, async () => {
+    const formatted = `h1 {\n  color: rgb(255, 0, 0);\n}`;
+    await chooseRedoKey(setting.withShiftZ);
+    try {
+      await loadContent(page, `# Title\n\nText`);
+      await openPanel();
+      await panelPage.keyboard.type(`h1 { color: rgb(255, 0, 0); }`);
+      await expect.poll(cssText).toBe(formatted);
+      await panelPage.keyboard.press(`${MOD}+z`);
+      await expect.poll(cssText).not.toBe(formatted);
+      await expect.poll(documentStyle).toBe(await cssText());
+      await cssEditor(`redo`);
+      await expect.poll(cssText).toBe(formatted);
+      await expectUndoAndRedo(panelPage, cssText, setting);
+      await expect.poll(documentStyle).toBe(formatted);
+    } finally {
+      await chooseRedoKey(true);
+    }
+  });
+
+  test(`with the redo setting ${setting.state}, the Edit menu's Undo and Redo act on the panel while it has focus`, async () => {
+    const formatted = `h1 {\n  color: rgb(255, 0, 0);\n}`;
+    await chooseRedoKey(setting.withShiftZ);
+    try {
+      await loadContent(page, `# Title\n\nText`);
+      await clickInEditor(page, page.locator(`#editor p`, { hasText: `Text` }));
+      await page.keyboard.press(END);
+      await page.keyboard.type(` more`);
+      await openPanel();
+      await panelPage.keyboard.type(`h1 { color: rgb(255, 0, 0); }`);
+      await expect.poll(cssText).toBe(formatted);
+
+      await app.menu.click([`Edit`, `Undo`]);
+      await expect.poll(cssText).not.toBe(formatted);
+      expect(await markdown()).toContain(`Text more`);
+
+      await app.menu.click([`Edit`, `Redo`]);
+      await expect.poll(cssText).toBe(formatted);
+      expect(await markdown()).toContain(`Text more`);
+      await expect.poll(documentStyle).toBe(formatted);
+    } finally {
+      await chooseRedoKey(true);
+    }
+  });
+}
+
+test(`an open panel follows the redo setting from on to off and back to on`, async () => {
+  const [on, off] = REDO_SETTINGS;
   const formatted = `h1 {\n  color: rgb(255, 0, 0);\n}`;
   await loadContent(page, `# Title\n\nText`);
   await openPanel();
   await panelPage.keyboard.type(`h1 { color: rgb(255, 0, 0); }`);
   await expect.poll(cssText).toBe(formatted);
-  await panelPage.keyboard.press(`${MOD}+z`);
-  await expect.poll(cssText).not.toBe(formatted);
-  await expect.poll(documentStyle).toBe(await cssText());
-  await panelPage.keyboard.press(REDO);
-  await expect.poll(cssText).toBe(formatted);
-  await expect.poll(documentStyle).toBe(formatted);
+  try {
+    for (const setting of [on, off, on]) {
+      await chooseRedoKey(setting.withShiftZ);
+      await expectUndoAndRedo(panelPage, cssText, setting);
+    }
+  } finally {
+    await chooseRedoKey(true);
+  }
 });
 
-test(`the Edit menu's Undo and Redo act on the panel while it has focus`, async () => {
-  const formatted = `h1 {\n  color: rgb(255, 0, 0);\n}`;
-  await loadContent(page, `# Title\n\nText`);
-  await clickInEditor(page, page.locator(`#editor p`, { hasText: `Text` }));
-  await page.keyboard.press(END);
-  await page.keyboard.type(` more`);
+test(`the panel's letter shortcuts go by the letter, whatever its case`, async () => {
+  const css = `h1 {\n  color: red;\n}`;
+  await loadContent(page, `# Title\n\n<style>\n${css}\n</style>\n\nText`);
   await openPanel();
-  await panelPage.keyboard.type(`h1 { color: rgb(255, 0, 0); }`);
-  await expect.poll(cssText).toBe(formatted);
+  await expect.poll(cssText).toBe(css);
+  await pressLetterInOtherCase(panelPage, { letter: `A`, shift: false });
+  await expect.poll(() => cssEditor(`selection`)).toEqual([0, css.length]);
+  await moveToCssEnd();
+  await expect.poll(() => cssEditor(`selection`)).toEqual([css.length, css.length]);
+  await pressLetterInOtherCase(panelPage, { letter: `A`, shift: true });
+  await panelPage.waitForTimeout(200);
+  expect(await cssEditor(`selection`)).toEqual([css.length, css.length]);
+});
 
-  await app.menu.click([`Edit`, `Undo`]);
-  await expect.poll(cssText).not.toBe(formatted);
-  expect(await markdown()).toContain(`Text more`);
-
-  await app.menu.click([`Edit`, `Redo`]);
-  await expect.poll(cssText).toBe(formatted);
-  expect(await markdown()).toContain(`Text more`);
-  await expect.poll(documentStyle).toBe(formatted);
+test(`the panel's symbol shortcuts go by the symbol the layout gives the key, wherever the key is`, async () => {
+  const css = `h1 {\n  color: red;\n}`;
+  await loadContent(page, `# Title\n\n<style>\n${css}\n</style>\n\nText`);
+  await openPanel();
+  await expect.poll(cssText).toBe(css);
+  await panelPage.evaluate((mac) => {
+    const held = { ctrlKey: !mac, metaKey: mac };
+    const init = { key: `/`, code: `Comma`, keyCode: 188, bubbles: true, cancelable: true };
+    document.activeElement?.dispatchEvent(new KeyboardEvent(`keydown`, { ...init, ...held }));
+  }, process.platform === `darwin`);
+  await expect.poll(cssText).toBe(`/* h1 { */\n  color: red;\n}`);
 });
 
 test(`the panel numbers its lines`, async () => {

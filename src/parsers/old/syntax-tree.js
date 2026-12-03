@@ -984,4 +984,35 @@ export class SyntaxTree {
       this.children = result;
     }
   }
+
+  /**
+   * Puts the children of a newly parsed tree in place of this tree's
+   * children from the first one that differs to the last one that differs,
+   * keeping this tree's children before and after those, and returns the
+   * ids of the children taken out and put in. Does not touch `treeCursor`.
+   *
+   * @param {SyntaxTree} newTree
+   * @returns {{ removed: string[], added: string[] }}
+   */
+  replaceChangedChildren(newTree) {
+    const old = this.children;
+    const fresh = newTree.children;
+    const shorter = Math.min(old.length, fresh.length);
+    let start = 0;
+    while (start < shorter && old[start].equals(fresh[start])) start++;
+    let end = 0;
+    while (
+      end < shorter - start &&
+      old[old.length - 1 - end].equals(fresh[fresh.length - 1 - end])
+    ) {
+      end++;
+    }
+    for (let i = 0; i < start; i++) updateMatchedNode(old[i], fresh[i]);
+    for (let i = 1; i <= end; i++) updateMatchedNode(old[old.length - i], fresh[fresh.length - i]);
+    const removed = old.slice(start, old.length - end);
+    const added = fresh.slice(start, fresh.length - end);
+    for (const node of added) node.parent = undefined;
+    this.children = [...old.slice(0, start), ...added, ...old.slice(old.length - end)];
+    return { removed: removed.map((node) => node.id), added: added.map((node) => node.id) };
+  }
 }

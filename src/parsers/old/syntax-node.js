@@ -728,4 +728,19 @@ export class SyntaxNode {
 
     return cloned;
   }
+
+  /**
+   * Whether this node is the same as another: the same type and markdown, at
+   * the same indent, and both with or both without a blank line before them.
+   * @param {SyntaxNode} other
+   * @returns {boolean}
+   */
+  equals(other) {
+    return (
+      this.type === other.type &&
+      this.noBlankLineBefore === other.noBlankLineBefore &&
+      this.lineIndent === other.lineIndent &&
+      this.toMarkdown() === other.toMarkdown()
+    );
+  }
 }

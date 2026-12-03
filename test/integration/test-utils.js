@@ -60,6 +60,109 @@ const isMac = process.platform === `darwin`;
 export const MOD = isMac ? `Meta` : `Control`;
 
 /**
+ * A letter key, pressed with {@link MOD} held, and with Shift or not.
+ * @typedef {{ letter: string, shift: boolean }} LetterKey
+ */
+
+/**
+ * The redo setting in each of its two states, with the key that redoes in
+ * it and the key that does nothing.
+ * @type {{ state: string, withShiftZ: boolean, redo: LetterKey, refused: LetterKey, rule: string }[]}
+ */
+export const REDO_SETTINGS = [
+  {
+    state: `on`,
+    withShiftZ: true,
+    redo: { letter: `Z`, shift: true },
+    refused: { letter: `Y`, shift: false },
+    rule: `Ctrl+Z undoes, Ctrl+Shift+Z redoes and Ctrl+Y does nothing`,
+  },
+  {
+    state: `off`,
+    withShiftZ: false,
+    redo: { letter: `Y`, shift: false },
+    refused: { letter: `Z`, shift: true },
+    rule: `Ctrl+Z undoes, Ctrl+Y redoes and Ctrl+Shift+Z does nothing`,
+  },
+];
+
+/**
+ * Presses a letter key with {@link MOD} held.
+ * @param {import('@playwright/test').Page} page
+ * @param {LetterKey} key
+ */
+async function pressLetter(page, { letter, shift }) {
+  await page.keyboard.press(`${MOD}+${shift ? `Shift+` : ``}${letter.toLowerCase()}`);
+}
+
+/**
+ * Expects that a letter key does nothing when a modifier is held beside
+ * {@link MOD} and Shift.
+ * @param {import('@playwright/test').Page} page
+ * @param {() => Promise<string>} read - Reads what the key would change.
+ * @param {LetterKey} key
+ */
+async function expectNothingWithAnotherModifier(page, read, { letter, shift }) {
+  const before = await read();
+  for (const other of [`Alt`, isMac ? `Control` : `Meta`]) {
+    await page.keyboard.press(`${other}+${MOD}+${shift ? `Shift+` : ``}${letter.toLowerCase()}`);
+    await page.waitForTimeout(50);
+    expect(await read()).toBe(before);
+  }
+}
+
+/**
+ * Sends the focused element the press of a letter key with {@link MOD}
+ * held, as an event that has the letter in the case that Shift does not
+ * give it, and no codes.
+ * @param {import('@playwright/test').Page} page
+ * @param {LetterKey} key
+ */
+export async function pressLetterInOtherCase(page, { letter, shift }) {
+  await page.evaluate(
+    ({ key, shift, mac }) => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent(`keydown`, {
+          key,
+          ctrlKey: !mac,
+          metaKey: mac,
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    },
+    { key: shift ? letter.toLowerCase() : letter.toUpperCase(), shift, mac: isMac },
+  );
+}
+
+/**
+ * Expects that, after an edit, undo works, the key that a state of the redo
+ * setting refuses does nothing, and the key that it chooses redoes, by the
+ * letters that are pressed, whatever their case, and with exactly the
+ * modifiers that they have.
+ * @param {import('@playwright/test').Page} page
+ * @param {() => Promise<string>} read - Reads what was edited.
+ * @param {{ redo: LetterKey, refused: LetterKey }} setting
+ */
+export async function expectUndoAndRedo(page, read, { redo, refused }) {
+  const undo = { letter: `Z`, shift: false };
+  const edited = await read();
+  await expectNothingWithAnotherModifier(page, read, undo);
+  for (const press of [pressLetter, pressLetterInOtherCase]) {
+    await press(page, undo);
+    await expect.poll(read).not.toBe(edited);
+    const undone = await read();
+    await press(page, refused);
+    await page.waitForTimeout(200);
+    expect(await read()).toBe(undone);
+    await expectNothingWithAnotherModifier(page, read, redo);
+    await press(page, redo);
+    await expect.poll(read).toBe(edited);
+  }
+}
+
+/**
  * Platform-aware modifier label for tooltip assertions.
  * Matches the display text produced by `formatShortcut()` in the renderer.
  */

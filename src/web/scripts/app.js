@@ -262,6 +262,14 @@ class App extends AppData {
       }
     });
 
+    // Listen for undo settings changes from the preferences modal
+    document.addEventListener(`undo:settingsChanged`, (e) => {
+      const detail = /** @type {CustomEvent} */ (e).detail;
+      if (this.editor && detail) {
+        this.editor.redoWithShiftZ = !!detail.redoWithShiftZ;
+      }
+    });
+
     // Expose API for main process queries
     this.exposeEditorAPI();
 
@@ -983,6 +991,17 @@ class App extends AppData {
       }
     } catch {
       // Default is false (open)
+    }
+
+    try {
+      const result = await window.pageToBackendBridge.getSetting(`redoWithShiftZ`);
+      if (result.success && result.value !== undefined) {
+        if (this.editor) {
+          this.editor.redoWithShiftZ = !!result.value;
+        }
+      }
+    } catch {
+      // Default is true (Shift+Z)
     }
   }
 

@@ -48,6 +48,7 @@ These mandatory rules describe actions that MUST BE FOLLOWED AT EVERY STEP BY TH
 - The test runner must be `scripts/test.sh` on all other operating systems
 - Any task involving tests MUST have all tests pass, and CANNOT be claimed complete until a successful build has been run.
 - All commands must run in the foreground, in a terminal the user can see.
+- All commands must FUCKING RUN IN THE GODDAMN FOREGROUND, FUCKING SHOW YOUR GODDAMN TERMINAL TO THE FUCKING USER!
 - All commands must run in the same terminal, you may not create new terminals unless you have no working terminal
 - On windows, powershell may not be used except to run commands via `cmd` invocations.
 - Ask questions one by one until each has been fully answered.

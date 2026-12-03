@@ -9,6 +9,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
+  MOD,
   clickInEditor,
   closeApp,
   launchApp,
@@ -128,7 +129,7 @@ test.describe(`Math blocks in the writing view`, () => {
 
     const editor = page.locator(`#editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`));
-    await page.keyboard.press(`Control+Shift+M`);
+    await page.keyboard.press(`${MOD}+Shift+M`);
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))

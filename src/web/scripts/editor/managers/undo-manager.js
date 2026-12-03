@@ -1,3 +1,4 @@
+import { isShortcut } from '../handlers/keyboard-handler.js';
 import { UndoManagerData } from '../types.js';
 
 /**
@@ -36,6 +37,27 @@ export function caretAfterRedo(change) {
     end++;
   }
   return after.length - end;
+}
+
+/**
+ * Whether a key press undoes: Ctrl+Z, or Cmd+Z on macOS.
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+export function isUndoKey(event) {
+  return isShortcut(event, `z`, { ctrl: true });
+}
+
+/**
+ * Whether a key press redoes: Ctrl+Shift+Z or Ctrl+Y, with Cmd for Ctrl on
+ * macOS, the one that the redo setting chose.
+ * @param {KeyboardEvent} event
+ * @param {boolean} withShiftZ - Whether the setting chose Shift+Z.
+ * @returns {boolean}
+ */
+export function isRedoKey(event, withShiftZ) {
+  if (withShiftZ) return isShortcut(event, `z`, { ctrl: true, shift: true });
+  return isShortcut(event, `y`, { ctrl: true });
 }
 
 /**

@@ -106,6 +106,17 @@ test.describe(`Table cell editing`, () => {
     expect(markdown).toContain(`XAge`);
   });
 
+  test(`tab moves from cell to cell`, async () => {
+    const getMarkdown = () => page.evaluate(() => window.editorAPI?.getContent() ?? ``);
+    const headerCell = page.locator(`[data-node-id].md-table th`).first();
+    await clickInEditor(page, headerCell);
+
+    await page.keyboard.press(`Tab`);
+    await page.keyboard.press(Home);
+    await page.keyboard.type(`X`);
+    expect(await getMarkdown()).toContain(`XAge`);
+  });
+
   test(`tab wraps to the first cell of the next row`, async () => {
     // Click into the header cell "Age" (second column)
     const headerCells = page.locator(`[data-node-id].md-table th`);

@@ -37,8 +37,9 @@ const REPOSITORY_URL: &str = "https://github.com/Pomax/Pomax-s-Markdown-Editor";
 /// The Edit shortcuts the page handles itself. On Windows and Linux the
 /// page sees a key before the menu, so these are not registered there,
 /// or they would fire twice or bypass the editor.
-const PAGE_HANDLED: [&str; 6] = [
+const PAGE_HANDLED: [&str; 7] = [
     "CmdOrCtrl+Z",
+    "CmdOrCtrl+Shift+Z",
     "CmdOrCtrl+Y",
     "CmdOrCtrl+X",
     "CmdOrCtrl+C",
@@ -122,10 +123,11 @@ pub fn build_menu(
     current_file_path: Option<&str>,
     recent_files: &[String],
     open_files: &[OpenFile],
+    redo_with_shift_z: bool,
 ) -> Value {
     json!([
         build_file_menu(current_file_path, recent_files),
-        build_edit_menu(),
+        build_edit_menu(redo_with_shift_z),
         build_view_menu(open_files),
         build_help_menu(),
     ])
@@ -171,13 +173,18 @@ pub const PREFERENCES_LABEL: &str = if cfg!(target_os = "macos") {
     "Preferences"
 };
 
-/// The Edit menu template.
-pub fn build_edit_menu() -> Value {
+/// The Edit menu template, with Shift+Z or Y as Redo's shortcut.
+pub fn build_edit_menu(redo_with_shift_z: bool) -> Value {
+    let redo = if redo_with_shift_z {
+        "CmdOrCtrl+Shift+Z"
+    } else {
+        "CmdOrCtrl+Y"
+    };
     json!({
         "label": "&Edit",
         "submenu": [
             item("Undo", "CmdOrCtrl+Z", "edit:undo"),
-            item("Redo", "CmdOrCtrl+Y", "edit:redo"),
+            item("Redo", redo, "edit:redo"),
             separator(),
             role_item("Cut", "CmdOrCtrl+X", "cut"),
             role_item("Copy", "CmdOrCtrl+C", "copy"),
@@ -425,6 +432,7 @@ pub fn install_menu(app: &AppHandle) {
 /// template, or, when there is no menu yet or the menu does not match the
 /// last template, by building and setting a new one.
 fn apply_menu(app: &AppHandle) {
+    let redo_with_shift_z = crate::ipc_handler::redo_with_shift_z(app);
     let (old, new) = {
         let file_manager = app.state::<FileManagerState>();
         let file_manager = file_manager.lock().expect("file manager lock");
@@ -434,6 +442,7 @@ fn apply_menu(app: &AppHandle) {
             file_manager.current_file_path.as_deref(),
             &file_manager.recent_files,
             &menu_state.open_files,
+            redo_with_shift_z,
         );
         menu_state.items.clear();
         record_items(&new, &mut menu_state.items);
@@ -1750,7 +1759,7 @@ mod tests {
 
     #[test]
     fn menu_builder_edit_menu_items_and_roles() {
-        let menu = build_edit_menu();
+        let menu = build_edit_menu(true);
         assert_eq!(menu["label"], "&Edit");
         assert_eq!(
             labels(&menu),
@@ -1777,6 +1786,17 @@ mod tests {
         assert_eq!(submenu[9]["submenu"][0]["label"], "Gather");
         assert_eq!(submenu[9]["submenu"][0]["action"], "edit:gatherImages");
         assert_eq!(submenu[11]["accelerator"], "CmdOrCtrl+,");
+    }
+
+    #[test]
+    fn menu_builder_edit_menu_redoes_with_shift_z_or_y() {
+        let with_shift_z = build_edit_menu(true);
+        assert_eq!(
+            with_shift_z["submenu"][1]["accelerator"],
+            "CmdOrCtrl+Shift+Z"
+        );
+        let with_y = build_edit_menu(false);
+        assert_eq!(with_y["submenu"][1]["accelerator"], "CmdOrCtrl+Y");
     }
 
     #[test]
@@ -2130,7 +2150,7 @@ mod tests {
 
     #[test]
     fn menu_builder_marks_an_access_letter_in_each_top_level_menu() {
-        let menu = build_menu(None, &[], &[]);
+        let menu = build_menu(None, &[], &[], true);
         let top: Vec<&str> = menu
             .as_array()
             .unwrap()
@@ -2143,7 +2163,7 @@ mod tests {
     #[test]
     fn menu_builder_reads_the_access_letter_of_each_top_level_menu() {
         assert_eq!(
-            top_level_letters(&build_menu(None, &[], &[])),
+            top_level_letters(&build_menu(None, &[], &[], true)),
             vec!['f', 'e', 'v', 'h']
         );
     }
@@ -2159,7 +2179,7 @@ mod tests {
     #[test]
     fn menu_builder_finds_the_item_registered_for_a_shortcut() {
         let mut items = HashMap::new();
-        record_items(&build_menu(None, &[], &[]), &mut items);
+        record_items(&build_menu(None, &[], &[], true), &mut items);
         assert_eq!(
             find_registered(&items, "CmdOrCtrl+N").as_deref(),
             Some("file:new")
@@ -2184,6 +2204,7 @@ mod tests {
             Some("C:\\docs\\a.md"),
             &["C:\\docs\\a.md".to_string()],
             &[open_file("t1", "a.md", true)],
+            true,
         );
         record_items(&template, &mut items);
         let named: Vec<String> = (0..256u32)
@@ -2194,6 +2215,7 @@ mod tests {
                         mods & 1 != 0,
                         mods & 2 != 0,
                         mods & 4 != 0,
+                        false,
                     )
                 })
             })

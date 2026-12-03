@@ -65,6 +65,42 @@ async function wordCentre(word) {
   }, word);
 }
 
+/**
+ * The colour the document's level 1 heading is drawn in.
+ * @returns {Promise<string>}
+ */
+async function headingColour() {
+  return page.evaluate(
+    () => getComputedStyle(/** @type {Element} */ (document.querySelector(`#editor h1`))).color,
+  );
+}
+
+/**
+ * Remembers the element of every block in the document, so that
+ * {@link keptBlocks} can tell which of them are still the same elements.
+ */
+async function rememberBlocks() {
+  await page.evaluate(() => {
+    /** @type {any} */ (window).rememberedBlocks = new Set(
+      document.querySelectorAll(`#editor > [data-node-id]`),
+    );
+  });
+}
+
+/**
+ * The text of each block whose element is one that {@link rememberBlocks}
+ * remembered, in document order.
+ * @returns {Promise<string[]>}
+ */
+async function keptBlocks() {
+  return page.evaluate(() => {
+    const remembered = /** @type {Set<Element>} */ (/** @type {any} */ (window).rememberedBlocks);
+    return [...document.querySelectorAll(`#editor > [data-node-id]`)]
+      .filter((element) => remembered.has(element))
+      .map((element) => element.textContent ?? ``);
+  });
+}
+
 test.describe(`Application Launch`, () => {
   test(`should create a window`, async () => {
     const windowCount = await app.windowCount();
@@ -97,7 +133,7 @@ test.describe(`Keyboard Shortcuts`, () => {
 });
 
 test.describe(`Undo`, () => {
-  test(`after undo, redo, more typing and undo, the caret stays at the end of the remaining text`, async () => {
+  test(`with the redo setting on, after undo, redo, more typing and undo, the caret stays at the end of the remaining text`, async () => {
     await loadContent(page, `it`);
     await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
     await page.keyboard.press(END);
@@ -106,7 +142,7 @@ test.describe(`Undo`, () => {
     await page.waitForTimeout(UNDO_BATCH_GAP);
     await page.keyboard.press(`${MOD}+z`);
     await expect.poll(getEditorContent).toBe(`it`);
-    await page.keyboard.press(`${MOD}+y`);
+    await page.keyboard.press(`${MOD}+Shift+z`);
     await expect.poll(getEditorContent).toBe(`it blah`);
     await page.keyboard.type(` blah`);
     await expect.poll(getEditorContent).toBe(`it blah blah`);
@@ -115,6 +151,59 @@ test.describe(`Undo`, () => {
     await page.keyboard.type(`X`);
 
     await expect.poll(getEditorContent).toBe(`it blahX`);
+  });
+
+  test(`with the redo setting on, undo and redo draw again only the paragraph they change, and keep the elements of the others`, async () => {
+    await loadContent(page, `one\n\ntwo\n\nthree\n\nfour\n\nfive`);
+    const before = await getEditorContent();
+    await clickInEditor(page, page.locator(`#editor > [data-node-id]`, { hasText: `three` }));
+    await page.keyboard.press(END);
+    await page.keyboard.type(` more`);
+    await expect.poll(getEditorContent).toContain(`three more`);
+    const after = await getEditorContent();
+
+    await rememberBlocks();
+    await page.keyboard.press(`${MOD}+z`);
+    await expect.poll(getEditorContent).toBe(before);
+    expect(await keptBlocks()).toEqual([`one`, `two`, `four`, `five`]);
+
+    await rememberBlocks();
+    await page.keyboard.press(`${MOD}+Shift+z`);
+    await expect.poll(getEditorContent).toBe(after);
+    expect(await keptBlocks()).toEqual([`one`, `two`, `four`, `five`]);
+  });
+
+  test(`with the redo setting on, undo and redo of a change to the document's CSS change its CSS, and keep the elements of the blocks`, async () => {
+    await setWritingView(page);
+    await loadContent(
+      page,
+      `# Title\n\n<style>\nh1 { color: rgb(255, 0, 0); }\n</style>\n\none\n\ntwo\n\nthree`,
+    );
+    const before = await getEditorContent();
+    await setSource2View(page);
+    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    await textarea.focus();
+    await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
+      const at = el.value.indexOf(`255, 0, 0`);
+      el.setSelectionRange(at, at + `255, 0, 0`.length);
+    });
+    await page.keyboard.type(`0, 0, 255`);
+    await setWritingView(page);
+    const after = await getEditorContent();
+    expect(after).toContain(`0, 0, 255`);
+    await clickInEditor(page, page.locator(`#editor > [data-node-id]`, { hasText: `one` }));
+
+    await rememberBlocks();
+    await page.keyboard.press(`${MOD}+z`);
+    await expect.poll(getEditorContent).toBe(before);
+    await expect.poll(headingColour).toBe(`rgb(255, 0, 0)`);
+    expect(await keptBlocks()).toEqual(expect.arrayContaining([`two`, `three`]));
+
+    await rememberBlocks();
+    await page.keyboard.press(`${MOD}+Shift+z`);
+    await expect.poll(getEditorContent).toBe(after);
+    await expect.poll(headingColour).toBe(`rgb(0, 0, 255)`);
+    expect(await keptBlocks()).toEqual(expect.arrayContaining([`two`, `three`]));
   });
 });
 

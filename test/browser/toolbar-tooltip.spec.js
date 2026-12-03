@@ -105,12 +105,14 @@ function decodePng(png) {
 }
 
 /**
- * A screenshot of the page once it has stopped changing: the second of two
- * in a row that are the same.
+ * A screenshot of the page once it has stopped changing: once every
+ * animation and transition on it has finished, the second of two in a row
+ * that are the same.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<Buffer>}
  */
 async function settledScreenshot(page) {
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
   let last = await page.screenshot({ scale: `css` });
   await expect
     .poll(async () => {

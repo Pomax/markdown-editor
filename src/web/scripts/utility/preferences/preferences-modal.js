@@ -84,7 +84,20 @@ const DEFAULT_HIGHLIGHT_ACTIVE_ELEMENT = true;
  */
 const DEFAULT_DETAILS_CLOSED = false;
 
+/**
+ * Default setting for whether Shift+Z redoes, rather than Y.
+ * @type {boolean}
+ */
+const DEFAULT_REDO_WITH_SHIFT_Z = true;
+
 import { PreferencesModalData } from '../../editor/types.js';
+import { isMac } from '../toolbar/toolbar-button.js';
+
+/**
+ * The modifier key of shortcuts, as the Undo section names it.
+ * @type {string}
+ */
+const MOD_KEY = isMac ? `cmd` : `ctrl`;
 
 /**
  * A modal dialog for editing application preferences.
@@ -114,18 +127,79 @@ export class PreferencesModal extends PreferencesModalData {
                 <div class="preferences-layout">
                     <nav class="preferences-nav">
                         <ul class="preferences-nav-list">
-                            <li><a href="" class="preferences-nav-link active" data-section="pref-default-view">Default View</a></li>
-                            <li><a href="" class="preferences-nav-link" data-section="pref-page-width">Page Width</a></li>
-                            <li><a href="" class="preferences-nav-link" data-section="pref-margins">Margins</a></li>
-                            <li><a href="" class="preferences-nav-link" data-section="pref-colors">Colors</a></li>
-                            <li><a href="" class="preferences-nav-link" data-section="pref-toc">Table of Contents</a></li>
-                            <li><a href="" class="preferences-nav-link" data-section="pref-toolbar">Content Button Bar</a></li>
-                            <li><a href="" class="preferences-nav-link" data-section="pref-images">Image Handling</a></li>
+                            <li><a href="" class="preferences-nav-link active" data-section="pref-colors">Colors</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-content">Content</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-toolbar">Content Button Bar</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-default-view">Default View</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-images">Image Handling</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-margins">Margins</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-page-width">Page Width</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-toc">Table of Contents</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-undo">Undo</a></li>
                         </ul>
                     </nav>
                     <div class="preferences-body">
-                        <fieldset class="preferences-fieldset" id="pref-default-view">
+                    <fieldset class="preferences-fieldset" id="pref-colors">
+                        <legend>Colors</legend>
+                        <div class="colors-grid">
+                            <div class="color-field">
+                                <label for="color-page-bg">Page background</label>
+                                <div class="color-input-group">
+                                    <input type="color" id="color-page-bg" name="colorPageBg">
+                                    <input type="text" id="color-page-bg-hex" class="color-hex-input" maxlength="7" placeholder="#ffffff">
+                                </div>
+                            </div>
+                            <div class="color-field">
+                                <label for="color-page-text">Text</label>
+                                <div class="color-input-group">
+                                    <input type="color" id="color-page-text" name="colorPageText">
+                                    <input type="text" id="color-page-text-hex" class="color-hex-input" maxlength="7" placeholder="#212529">
+                                </div>
+                            </div>
+                        </div>
+                    </fieldset>
+                    <fieldset class="preferences-fieldset" id="pref-content">
+                        <legend>Content</legend>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="highlight-active-element">
+                                <span>Highlight active element</span>
+                            </label>
+                            <p class="preferences-hint">When enabled, the block element that the cursor is in gets highlighted as a visual aid. When disabled, no special styling is applied.</p>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="details-closed">
+                                <span>Load &lt;details&gt; closed</span>
+                            </label>
+                            <p class="preferences-hint">When enabled, &lt;details&gt; blocks are initially collapsed in writing view. Click the disclosure triangle to expand or collapse them.</p>
+                        </div>
+                    </fieldset>
+                    <fieldset class="preferences-fieldset" id="pref-toolbar">
+                        <legend>Content Button Bar</legend>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="toolbar-visible" checked>
+                                <span>Show content button bar</span>
+                            </label>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="toolbar-docked">
+                                <span>Dock bar to edge</span>
+                            </label>
+                        </div>
+                        <div class="toolbar-position-row">
+                            <label for="toolbar-position-select">Bar position</label>
+                            <select id="toolbar-position-select" name="toolbarPosition">
+                                <option value="top">Top</option>
+                                <option value="right">Right</option>
+                                <option value="bottom">Bottom</option>
+                                <option value="left">Left</option>
+                            </select>
+                        </div>
+                    </fieldset>
+                    <fieldset class="preferences-fieldset" id="pref-default-view">
                             <legend>Default View</legend>
                         <div class="default-view-row">
                             <label for="default-view-select">View mode on startup</label>
@@ -135,23 +209,14 @@ export class PreferencesModal extends PreferencesModalData {
                             </select>
                         </div>
                     </fieldset>
-                    <fieldset class="preferences-fieldset" id="pref-page-width">
-                        <legend>Page Width</legend>
-                        <div class="page-width-row">
-                            <label class="page-width-toggle">
-                                <input type="checkbox" id="page-width-fixed" checked>
-                                <span>Use fixed width (A4 – 210 mm)</span>
+                    <fieldset class="preferences-fieldset" id="pref-images">
+                        <legend>Image Handling</legend>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="ensure-local-paths">
+                                <span>Ensure local paths</span>
                             </label>
-                        </div>
-                        <div class="page-width-custom" id="page-width-custom">
-                            <label for="page-width-value">Width</label>
-                            <div class="page-width-input-group">
-                                <input type="number" id="page-width-value" name="pageWidthValue" min="100" max="2000" step="1">
-                                <select id="page-width-unit" name="pageWidthUnit">
-                                    <option value="mm">mm</option>
-                                    <option value="px">px</option>
-                                </select>
-                            </div>
+                            <p class="preferences-hint">When enabled, absolute image paths that point to files inside the document's folder are automatically rewritten to relative paths.</p>
                         </div>
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-margins">
@@ -201,29 +266,29 @@ export class PreferencesModal extends PreferencesModalData {
                             </label>
                         </div>
                     </fieldset>
-                    <fieldset class="preferences-fieldset" id="pref-colors">
-                        <legend>Colors</legend>
-                        <div class="colors-grid">
-                            <div class="color-field">
-                                <label for="color-page-bg">Page background</label>
-                                <div class="color-input-group">
-                                    <input type="color" id="color-page-bg" name="colorPageBg">
-                                    <input type="text" id="color-page-bg-hex" class="color-hex-input" maxlength="7" placeholder="#ffffff">
-                                </div>
-                            </div>
-                            <div class="color-field">
-                                <label for="color-page-text">Text</label>
-                                <div class="color-input-group">
-                                    <input type="color" id="color-page-text" name="colorPageText">
-                                    <input type="text" id="color-page-text-hex" class="color-hex-input" maxlength="7" placeholder="#212529">
-                                </div>
+                    <fieldset class="preferences-fieldset" id="pref-page-width">
+                        <legend>Page Width</legend>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="page-width-fixed" checked>
+                                <span>Use fixed width (A4 – 210 mm)</span>
+                            </label>
+                        </div>
+                        <div class="page-width-custom" id="page-width-custom">
+                            <label for="page-width-value">Width</label>
+                            <div class="page-width-input-group">
+                                <input type="number" id="page-width-value" name="pageWidthValue" min="100" max="2000" step="1">
+                                <select id="page-width-unit" name="pageWidthUnit">
+                                    <option value="mm">mm</option>
+                                    <option value="px">px</option>
+                                </select>
                             </div>
                         </div>
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-toc">
                         <legend>Table of Contents</legend>
-                        <div class="toc-settings-row">
-                            <label class="toc-visible-toggle">
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
                                 <input type="checkbox" id="toc-visible" checked>
                                 <span>Show table of contents</span>
                             </label>
@@ -236,55 +301,13 @@ export class PreferencesModal extends PreferencesModalData {
                             </select>
                         </div>
                     </fieldset>
-                    <fieldset class="preferences-fieldset" id="pref-toolbar">
-                        <legend>Content Button Bar</legend>
-                        <div class="toolbar-settings-row">
-                            <label class="toolbar-visible-toggle">
-                                <input type="checkbox" id="toolbar-visible" checked>
-                                <span>Show content button bar</span>
+                    <fieldset class="preferences-fieldset" id="pref-undo">
+                        <legend>Undo</legend>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="redo-with-shift-z">
+                                <span>use ${MOD_KEY}+shift+Z instead of ${MOD_KEY}+Y for redo</span>
                             </label>
-                        </div>
-                        <div class="toolbar-settings-row">
-                            <label class="toolbar-docked-toggle">
-                                <input type="checkbox" id="toolbar-docked">
-                                <span>Dock bar to edge</span>
-                            </label>
-                        </div>
-                        <div class="toolbar-position-row">
-                            <label for="toolbar-position-select">Bar position</label>
-                            <select id="toolbar-position-select" name="toolbarPosition">
-                                <option value="top">Top</option>
-                                <option value="right">Right</option>
-                                <option value="bottom">Bottom</option>
-                                <option value="left">Left</option>
-                            </select>
-                        </div>
-                    </fieldset>
-                    <fieldset class="preferences-fieldset" id="pref-images">
-                        <legend>Image Handling</legend>
-                        <div class="image-handling-row">
-                            <label class="image-handling-toggle">
-                                <input type="checkbox" id="ensure-local-paths">
-                                <span>Ensure local paths</span>
-                            </label>
-                            <p class="preferences-hint">When enabled, absolute image paths that point to files inside the document's folder are automatically rewritten to relative paths.</p>
-                        </div>
-                    </fieldset>
-                    <fieldset class="preferences-fieldset" id="pref-content">
-                        <legend>Content</legend>
-                        <div class="content-settings-row">
-                            <label class="content-toggle">
-                                <input type="checkbox" id="highlight-active-element">
-                                <span>Highlight active element</span>
-                            </label>
-                            <p class="preferences-hint">When enabled, the block element that the cursor is in gets highlighted as a visual aid. When disabled, no special styling is applied.</p>
-                        </div>
-                        <div class="content-settings-row">
-                            <label class="content-toggle">
-                                <input type="checkbox" id="details-closed">
-                                <span>Load &lt;details&gt; closed</span>
-                            </label>
-                            <p class="preferences-hint">When enabled, &lt;details&gt; blocks are initially collapsed in writing view. Click the disclosure triangle to expand or collapse them.</p>
                         </div>
                     </fieldset>
                     </div>
@@ -711,6 +734,9 @@ export class PreferencesModal extends PreferencesModalData {
     );
     detailsClosedCb.checked = detailsClosed;
 
+    // Load undo settings
+    this.getInput(this.dialog, `redo-with-shift-z`).checked = await this.loadRedoWithShiftZ();
+
     this.dialog.showModal();
   }
 
@@ -963,6 +989,25 @@ export class PreferencesModal extends PreferencesModalData {
   }
 
   /**
+   * Loads the redo key setting from the settings database.
+   * @returns {Promise<boolean>}
+   */
+  async loadRedoWithShiftZ() {
+    if (!window.pageToBackendBridge) return DEFAULT_REDO_WITH_SHIFT_Z;
+
+    try {
+      const result = await window.pageToBackendBridge.getSetting(`redoWithShiftZ`);
+      if (result.success && result.value !== undefined) {
+        return !!result.value;
+      }
+    } catch {
+      // Fall through to default
+    }
+
+    return DEFAULT_REDO_WITH_SHIFT_Z;
+  }
+
+  /**
    * Saves the current form values to the settings store and applies them.
    */
   async save() {
@@ -1037,6 +1082,8 @@ export class PreferencesModal extends PreferencesModalData {
     );
     const detailsClosed = detailsClosedCb.checked;
 
+    const redoWithShiftZ = this.getInput(this.dialog, `redo-with-shift-z`).checked;
+
     // Persist to database
     if (window.pageToBackendBridge) {
       await window.pageToBackendBridge.setSetting(`defaultView`, defaultView);
@@ -1051,6 +1098,7 @@ export class PreferencesModal extends PreferencesModalData {
       await window.pageToBackendBridge.setSetting(`ensureLocalPaths`, ensureLocalPaths);
       await window.pageToBackendBridge.setSetting(`highlightActiveElement`, highlightActiveElement);
       await window.pageToBackendBridge.setSetting(`detailsClosed`, detailsClosed);
+      await window.pageToBackendBridge.setSetting(`redoWithShiftZ`, redoWithShiftZ);
     }
 
     // Apply to CSS immediately
@@ -1088,6 +1136,13 @@ export class PreferencesModal extends PreferencesModalData {
     document.dispatchEvent(
       new CustomEvent(`content:settingsChanged`, {
         detail: { detailsClosed },
+      }),
+    );
+
+    // Notify listeners about undo settings
+    document.dispatchEvent(
+      new CustomEvent(`undo:settingsChanged`, {
+        detail: { redoWithShiftZ },
       }),
     );
 

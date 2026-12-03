@@ -14,6 +14,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { expect, test } from '@playwright/test';
 import {
+  REDO_SETTINGS,
   clickInEditor,
   closeApp,
   launchApp,
@@ -32,7 +33,7 @@ const readmePath = path.join(projectRoot, `README.md`);
  */
 const PAGE_HANDLED = [
   `CmdOrCtrl+Z`,
-  `CmdOrCtrl+Y`,
+  `CmdOrCtrl+Shift+Z`,
   `CmdOrCtrl+X`,
   `CmdOrCtrl+C`,
   `CmdOrCtrl+V`,
@@ -127,7 +128,7 @@ function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
     ]),
     submenu(`Edit`, [
       item(`Undo`, `CmdOrCtrl+Z`),
-      item(`Redo`, `CmdOrCtrl+Y`),
+      item(`Redo`, `CmdOrCtrl+Shift+Z`),
       SEPARATOR,
       item(`Cut`, `CmdOrCtrl+X`),
       item(`Copy`, `CmdOrCtrl+C`),
@@ -323,6 +324,28 @@ async function expectMenuToMatch(filePath, files) {
   }).toPass({ timeout: 5_000 });
 }
 
+/**
+ * Stores the redo setting: Shift+Z, or Y.
+ * @param {boolean} withShiftZ
+ */
+async function chooseRedoKey(withShiftZ) {
+  await page.evaluate(
+    (value) => window.pageToBackendBridge?.setSetting(`redoWithShiftZ`, value),
+    withShiftZ,
+  );
+}
+
+/**
+ * The label and the accelerator of the Edit menu's first two items.
+ * @returns {Promise<string[]>}
+ */
+async function editItems() {
+  /** @type {MenuEntry[]} */
+  const items = await app.menu.items();
+  const edit = items.find((entry) => entry.label === `Edit`)?.submenu ?? [];
+  return edit.slice(0, 2).map((entry) => `${entry.label} ${entry.accelerator}`);
+}
+
 test(`the menu matches the expected template with no file open`, async () => {
   await expectMenuToMatch(undefined, []);
 });
@@ -337,6 +360,17 @@ test(`only the six page-handled Edit shortcuts are left unregistered`, async () 
   expect(accelerators.filter((entry) => entry.registered).length).toBe(
     accelerators.length - expected.length,
   );
+});
+
+test(`the Redo item shows Ctrl+Y with the redo setting off and Ctrl+Shift+Z with it on, in place`, async () => {
+  await chooseRedoKey(false);
+  try {
+    await expect.poll(editItems).toEqual([`Undo CmdOrCtrl+Z`, `Redo CmdOrCtrl+Y`]);
+  } finally {
+    await chooseRedoKey(true);
+  }
+  await expect.poll(editItems).toEqual([`Undo CmdOrCtrl+Z`, `Redo CmdOrCtrl+Shift+Z`]);
+  await expectMenuToMatch(undefined, []);
 });
 
 test(`New adds a tab and Close removes it`, async () => {
@@ -376,20 +410,27 @@ test(`Restructure Headings renumbers the headings`, async () => {
   expect(await editorContent()).toMatch(/^## Third$/m);
 });
 
-test(`Undo and Redo undo and redo an edit`, async () => {
-  await loadContent(page, `Start`);
-  await setWritingView(page);
-  await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
-  await page.keyboard.press(`End`);
-  await page.keyboard.type(` more`);
-  await expect.poll(() => editorContent()).toContain(`Start more`);
-  const edited = await editorContent();
+for (const { state, withShiftZ } of REDO_SETTINGS) {
+  test(`with the redo setting ${state}, Undo and Redo undo and redo an edit`, async () => {
+    await chooseRedoKey(withShiftZ);
+    try {
+      await loadContent(page, `Start`);
+      await setWritingView(page);
+      await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+      await page.keyboard.press(`End`);
+      await page.keyboard.type(` more`);
+      await expect.poll(() => editorContent()).toContain(`Start more`);
+      const edited = await editorContent();
 
-  await app.menu.click([`Edit`, `Undo`]);
-  await expect.poll(() => editorContent()).not.toBe(edited);
-  await app.menu.click([`Edit`, `Redo`]);
-  await expect.poll(() => editorContent()).toBe(edited);
-});
+      await app.menu.click([`Edit`, `Undo`]);
+      await expect.poll(() => editorContent()).not.toBe(edited);
+      await app.menu.click([`Edit`, `Redo`]);
+      await expect.poll(() => editorContent()).toBe(edited);
+    } finally {
+      await chooseRedoKey(true);
+    }
+  });
+}
 
 test(`Select All selects the editor's content`, async () => {
   await loadContent(page, `Alpha beta gamma`);

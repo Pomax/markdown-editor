@@ -80,8 +80,8 @@ function listItemSpacing() {
 
 test(`the Content section starts with Highlight active element, ticked, with its description`, async () => {
   await openContentPreferences();
-  const row = page.locator(`#pref-content .content-settings-row`).first();
-  const first = row.locator(`.content-toggle`);
+  const row = page.locator(`#pref-content .preferences-row`).first();
+  const first = row.locator(`.preferences-checkbox`);
   await expect(first).toHaveText(`Highlight active element`);
   await expect(first.locator(`input[type="checkbox"]`)).toBeChecked();
   await expect(row.locator(`.preferences-hint`)).toHaveText(
