@@ -53,7 +53,7 @@ export function isUndoKey(event) {
  * macOS, the one that the redo setting chose.
  * @param {KeyboardEvent} event
  * @param {boolean} withShiftZ - Whether the setting chose Shift+Z.
- * @returns {boolean | undefined} false for the one it did not choose, undefined for any other key
+ * @returns {boolean}
  */
 export function isRedoKey(event, withShiftZ) {
   if (withShiftZ) return isShortcut(event, `z`, { ctrl: true, shift: true });

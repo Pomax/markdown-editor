@@ -224,10 +224,9 @@ export class InputHandler extends InputHandlerData {
       await this.editor.undo();
       return true;
     }
-    const redoes = isRedoKey(event, this.editor.redoWithShiftZ);
-    if (redoes === undefined) return false;
+    if (!isRedoKey(event, this.editor.redoWithShiftZ)) return false;
     event.preventDefault();
-    if (redoes) await this.editor.redo();
+    await this.editor.redo();
     return true;
   }
 }
