@@ -1,5 +1,9 @@
 # Release Log
 
+## v3.4.2
+
+- Fixed the undo/redo key bindings
+
 ## v3.4.1
 
 - Some styling fixes for the button bar and math blocks.
