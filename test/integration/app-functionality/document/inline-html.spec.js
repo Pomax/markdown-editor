@@ -12,7 +12,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -112,7 +112,7 @@ test(`cursor offset is correct after view-mode switch with inline HTML`, async (
   await page.waitForTimeout(100);
 
   // Switch to source view via toolbar toggle
-  await setSource2View(page);
+  await setSourceView(page);
   await page.waitForTimeout(200);
 
   // Raw offset should point at "text." (index 60)

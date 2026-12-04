@@ -24,7 +24,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -59,7 +59,7 @@ test(`clicking bullet list button converts paragraph to unordered list item`, as
   await page.waitForTimeout(200);
 
   // Switch to source view to verify the markdown
-  await setSource2View(page);
+  await setSourceView(page);
 
   // The first line should now be a list item
   const text = await getSourceLineText(page, 0);
@@ -80,7 +80,7 @@ test(`clicking numbered list button converts paragraph to ordered list item`, as
   await page.waitForTimeout(200);
 
   // Switch to source view to verify
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toMatch(/^1\. First paragraph/);
@@ -98,7 +98,7 @@ test(`clicking bullet list button on bullet list item toggles back to paragraph`
   await page.locator(`.toolbar-button[data-button-id="unordered-list"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toBe(`Existing bullet item`);
@@ -116,7 +116,7 @@ test(`clicking numbered list button on bullet list item switches to ordered`, as
   await page.locator(`.toolbar-button[data-button-id="ordered-list"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toMatch(/^1\. Bullet item/);
@@ -139,7 +139,7 @@ test(`Enter key in a list item creates a new list item`, async () => {
   await page.keyboard.type(`Second item`);
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const first = await getSourceLineText(page, 0);
   const second = await getSourceLineText(page, 1);
@@ -160,7 +160,7 @@ test(`Enter on empty list item exits the list to a paragraph`, async () => {
   await page.keyboard.press(`Enter`);
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   // The second line should now be a plain (empty) paragraph, not a list item
   const text = await getSourceLineText(page, 1);
@@ -180,7 +180,7 @@ test(`heading button on list item converts to heading`, async () => {
   await page.locator(`.toolbar-button[data-button-id="heading2"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const first = await getSourceLineText(page, 0);
   const second = await getSourceLineText(page, 2);
@@ -244,7 +244,7 @@ test(`Enter in ordered list creates an item, and every item is written as 1.`, a
   await page.keyboard.type(`Inserted`);
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const first = await getSourceLineText(page, 0);
   const second = await getSourceLineText(page, 1);
@@ -268,7 +268,7 @@ test(`toggling off a list item converts the entire contiguous list to paragraphs
   await page.locator(`.toolbar-button[data-button-id="unordered-list"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const first = await getSourceLineText(page, 0);
   const second = await getSourceLineText(page, 2);
@@ -291,7 +291,7 @@ test(`switching list type converts the entire contiguous list`, async () => {
   await page.locator(`.toolbar-button[data-button-id="ordered-list"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const first = await getSourceLineText(page, 0);
   const second = await getSourceLineText(page, 1);
@@ -315,7 +315,7 @@ test(`removing a middle ordered item leaves the remaining items written as 1.`, 
   await page.keyboard.press(`Backspace`);
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const first = await getSourceLineText(page, 0);
   const second = await getSourceLineText(page, 1);
@@ -364,7 +364,7 @@ test(`Backspace at the start of a list item with text above it joins its text to
 test(`pasting multi-line markdown with list items creates correct nodes`, async () => {
   // Start with an empty paragraph — the user's exact scenario
   await loadContent(page, `\n`);
-  await setSource2View(page);
+  await setSourceView(page);
 
   // Focus the textarea
   const textarea = page.locator(`#editor textarea`);
@@ -386,7 +386,7 @@ test(`pasting multi-line markdown with list items creates correct nodes`, async 
 
 test(`pasting multi-line markdown with CRLF line endings parses correctly`, async () => {
   await loadContent(page, `\n`);
-  await setSource2View(page);
+  await setSourceView(page);
 
   const textarea = page.locator(`#editor textarea`);
   await textarea.click();

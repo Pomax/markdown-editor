@@ -16,7 +16,7 @@
     "allow-document-undo",
     "allow-document-redo",
     "allow-view-writing",
-    "allow-view-source2",
+    "allow-view-source",
     "allow-element-change-type",
     "allow-element-format",
     "allow-file-new",

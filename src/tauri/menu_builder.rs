@@ -203,7 +203,7 @@ pub fn build_edit_menu(redo_with_shift_z: bool) -> Value {
 pub fn build_view_menu(open_files: &[OpenFile]) -> Value {
     let mut items = vec![
         item("Writing View", "CmdOrCtrl+1", "view:writing"),
-        item("Source View", "CmdOrCtrl+2", "view:source2"),
+        item("Source View", "CmdOrCtrl+2", "view:source"),
     ];
     if !open_files.is_empty() {
         items.push(separator());

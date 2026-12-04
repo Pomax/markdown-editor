@@ -385,7 +385,7 @@ test(`New adds a tab and Close removes it`, async () => {
 test(`Writing View and Source View switch the view mode`, async () => {
   const editor = page.locator(`#editor`);
   await app.menu.click([`View`, `Source View`]);
-  await expect(editor).toHaveAttribute(`data-view-mode`, `source2`);
+  await expect(editor).toHaveAttribute(`data-view-mode`, `source`);
   await app.menu.click([`View`, `Writing View`]);
   await expect(editor).toHaveAttribute(`data-view-mode`, `writing`);
 });

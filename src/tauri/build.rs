@@ -15,7 +15,7 @@ fn main() {
             "document_undo",
             "document_redo",
             "view_writing",
-            "view_source2",
+            "view_source",
             "element_change_type",
             "element_format",
             "file_new",

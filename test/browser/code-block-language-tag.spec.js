@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test';
 import {
   loadContent,
   openServedPage,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../integration/test-utils.js';
 
@@ -73,9 +73,9 @@ test.describe(`Writing-view code-block language tag spans`, () => {
     expect(topStyle.cursor).toBe(`pointer`);
   });
 
-  test(`source2 view does not render language tag spans`, async () => {
+  test(`source view does not render language tag spans`, async () => {
     await loadContent(page, `\`\`\`js\ncode\n\`\`\``);
-    await setSource2View(page);
+    await setSourceView(page);
     const tags = page.locator(`#editor .md-code-block [data-lang]`);
     await expect(tags).toHaveCount(0);
   });

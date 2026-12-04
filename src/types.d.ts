@@ -5,7 +5,7 @@
 /**
  * View mode of the editor.
  */
-type ViewMode = 'source2' | 'writing';
+type ViewMode = 'source' | 'writing';
 
 /**
  * Tree-based cursor position mapped to syntax tree coordinates.
@@ -21,10 +21,10 @@ interface TreeCursor {
      *  relative to the block, not the inline). */
     offset: number;
     /** If set, cursor is on an html-block container's opening or closing tag
-     *  line (source2 view only). */
+     *  line (source view only). */
     tagPart?: 'opening' | 'closing';
     /** Character offset within the syntax prefix (e.g. `- [ ] `, `## `).
-     *  Used for source2↔writing view cursor conversion.
+     *  Used for source↔writing view cursor conversion.
      *  When set, `offset` is 0. */
     prefixOffset?: number;
     /** Row index for table cell editing (0 = header). */
@@ -570,9 +570,9 @@ interface Formatter {
     insertOrUpdateLink?(text: string, url: string): void;
     /** Returns prefill data for the link modal (selected text or word under cursor). */
     getLinkPrefill?(): Partial<LinkData>;
-    /** Saves the textarea cursor position before a modal steals focus (source2 only). */
+    /** Saves the textarea cursor position before a modal steals focus (source only). */
     saveCursorPosition?(): void;
-    /** Restores the previously saved cursor position (source2 only). */
+    /** Restores the previously saved cursor position (source only). */
     restoreCursorPosition?(): void;
 }
 

@@ -9,7 +9,7 @@
 /// <reference path="../../../../types.d.ts" />
 
 import { isMac } from '../../utility/toolbar/toolbar-button.js';
-import { applyTextareaEdit } from '../formatters/source2-formatter.js';
+import { applyTextareaEdit } from '../formatters/source-formatter.js';
 import { isRedoKey, isUndoKey } from '../managers/undo-manager.js';
 import { InputHandlerData } from '../types.js';
 import { holdsExactly, isShortcut } from './keyboard-handler.js';
@@ -34,7 +34,7 @@ export class InputHandler extends InputHandlerData {
    * @param {InputEvent} event
    */
   async handleBeforeInput(event) {
-    if (this.editor.viewMode === `source2`) return;
+    if (this.editor.viewMode === `source`) return;
 
     if (this.editor.isRendering) {
       event.preventDefault();
@@ -92,7 +92,7 @@ export class InputHandler extends InputHandlerData {
     const isTab = event.key === `Tab` || event.code === `Tab`;
     const isPlainTab = isTab && (holdsExactly(event) || holdsExactly(event, { shift: true }));
 
-    if (this.editor.viewMode === `source2`) {
+    if (this.editor.viewMode === `source`) {
       // In the source view Tab types a tab character, and Shift+Tab does nothing.
       if (isPlainTab) {
         event.preventDefault();

@@ -50,7 +50,7 @@ const EXPECTED_MEMBERS = [
   `undo`,
   `redo`,
   `setWritingView`,
-  `setSource2View`,
+  `setSourceView`,
   `notifyOpenFiles`,
   `confirmDialog`,
   `reload`,

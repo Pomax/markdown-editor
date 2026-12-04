@@ -169,7 +169,7 @@ export class EventHandler extends EventHandlerData {
    * @param {MouseEvent} event
    */
   handleMouseDown(event) {
-    if (this.editor.viewMode === `source2`) return;
+    if (this.editor.viewMode === `source`) return;
 
     // Signal that the next selectionchange was caused by an
     // in-editor interaction, so treeRange may be cleared.
@@ -195,7 +195,7 @@ export class EventHandler extends EventHandlerData {
    * @param {MouseEvent} event
    */
   async handleClick(event) {
-    if (this.editor.viewMode === `source2`) return;
+    if (this.editor.viewMode === `source`) return;
 
     this.editor.rangeOperations.resetSelectAllLevel();
 
@@ -327,7 +327,7 @@ export class EventHandler extends EventHandlerData {
    * selection, in either view, so that the selection is the word alone.
    */
   handleDoubleClick() {
-    if (this.editor.viewMode === `source2`) {
+    if (this.editor.viewMode === `source`) {
       const textarea = this.editor.sourceRendererV2.textarea;
       if (!textarea) return;
       const { selectionStart, selectionEnd, value } = textarea;
@@ -390,7 +390,7 @@ export class EventHandler extends EventHandlerData {
    * @param {DragEvent} event
    */
   async handleDrop(event) {
-    if (this.editor.viewMode === `source2`) return;
+    if (this.editor.viewMode === `source`) return;
 
     if (!event.dataTransfer?.files?.length || !this.editor.syntaxTree) return;
 
@@ -541,7 +541,7 @@ export class EventHandler extends EventHandlerData {
 
   /** Handles selection change events. */
   async handleSelectionChange() {
-    if (this.editor.viewMode === `source2`) return;
+    if (this.editor.viewMode === `source`) return;
     if (this.editor.isRendering) return;
     if (document.activeElement === this.editor.container) {
       // If the selection is inside the phantom paragraph (no tree

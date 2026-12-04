@@ -20,7 +20,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -119,7 +119,7 @@ test.describe(`bold first word, toggle off`, () => {
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickBoldButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`**text1** text1 text1`);
   });
@@ -140,7 +140,7 @@ test.describe(`bold first word, toggle off`, () => {
     await dblclickWord(page, firstLineAgain, `text1`, `first`);
     await clickBoldButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 text1 text1`);
   });
@@ -155,7 +155,7 @@ test.describe(`bold middle word, paragraph 1`, () => {
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickBoldButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 **text1** text1`);
   });
@@ -174,7 +174,7 @@ test.describe(`bold middle word, paragraph 1`, () => {
     await dblclickWord(page, firstLineAgain, `text1`, `middle`);
     await clickBoldButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 text1 text1`);
   });
@@ -190,7 +190,7 @@ test.describe(`bold first word, paragraph 2`, () => {
     await dblclickWord(page, secondLine, `text2`, `first`);
     await clickBoldButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     // First paragraph must be untouched.
     const line0 = await getSourceLineText(page, 0);
     expect(line0).toBe(`text1 text1 text1`);
@@ -209,7 +209,7 @@ test.describe(`bold middle word, paragraph 2`, () => {
     await dblclickWord(page, secondLine, `text2`, `middle`);
     await clickBoldButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     // First paragraph must be untouched.
     const line0 = await getSourceLineText(page, 0);
     expect(line0).toBe(`text1 text1 text1`);
@@ -361,7 +361,7 @@ test.describe(`Collapsed cursor — bold word under caret`, () => {
     await clickBoldButton(page);
 
     // Switch to source view and verify.
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 **text1** text1`);
   });
@@ -380,7 +380,7 @@ test.describe(`Collapsed cursor — bold word under caret`, () => {
     await clickBoldButton(page);
 
     // Switch to source view and verify bold markers removed.
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 text1 text1`);
   });

@@ -1,7 +1,7 @@
 /**
  * @fileoverview Browser tests for the source view v2 textarea styling.
  *
- * Verifies that when switching to source2 mode, the textarea has the
+ * Verifies that when switching to source mode, the textarea has the
  * correct computed styles: monospace font, no visible border, no resize
  * handle, fills the editor area, and uses the correct colours and font
  * sizing from CSS variables.
@@ -14,7 +14,7 @@ import {
   loadContent,
   openServedPage,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../integration/test-utils.js';
 
@@ -37,15 +37,15 @@ test.afterAll(async () => {
   await close();
 });
 
-test(`source2 textarea exists when in source2 mode`, async () => {
-  await setSource2View(page);
+test(`source textarea exists when in source mode`, async () => {
+  await setSourceView(page);
   const textarea = page.locator(`#editor.source-view-v2 textarea`);
   await expect(textarea).toBeAttached();
   await setWritingView(page);
 });
 
-test(`source2 textarea uses monospace font`, async () => {
-  await setSource2View(page);
+test(`source textarea uses monospace font`, async () => {
+  await setSourceView(page);
   const fontFamily = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).fontFamily;
   });
@@ -53,8 +53,8 @@ test(`source2 textarea uses monospace font`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea has no visible border`, async () => {
-  await setSource2View(page);
+test(`source textarea has no visible border`, async () => {
+  await setSourceView(page);
   const styles = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     const s = getComputedStyle(el);
     return {
@@ -71,8 +71,8 @@ test(`source2 textarea has no visible border`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea has no outline when focused`, async () => {
-  await setSource2View(page);
+test(`source textarea has no outline when focused`, async () => {
+  await setSourceView(page);
   const textarea = page.locator(`#editor.source-view-v2 textarea`);
   await textarea.focus();
   const outlineStyle = await textarea.evaluate((el) => {
@@ -82,8 +82,8 @@ test(`source2 textarea has no outline when focused`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea is not resizable`, async () => {
-  await setSource2View(page);
+test(`source textarea is not resizable`, async () => {
+  await setSourceView(page);
   const resize = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).resize;
   });
@@ -91,8 +91,8 @@ test(`source2 textarea is not resizable`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea fills the editor width`, async () => {
-  await setSource2View(page);
+test(`source textarea fills the editor width`, async () => {
+  await setSourceView(page);
   const widths = await page.evaluate(() => {
     const editor = document.querySelector(`#editor`);
     const textarea = editor?.querySelector(`textarea`);
@@ -113,8 +113,8 @@ test(`source2 textarea fills the editor width`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea fills the editor height`, async () => {
-  await setSource2View(page);
+test(`source textarea fills the editor height`, async () => {
+  await setSourceView(page);
   const heights = await page.evaluate(() => {
     const editor = document.querySelector(`#editor`);
     const textarea = editor?.querySelector(`textarea`);
@@ -134,8 +134,8 @@ test(`source2 textarea fills the editor height`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea uses the editor font size`, async () => {
-  await setSource2View(page);
+test(`source textarea uses the editor font size`, async () => {
+  await setSourceView(page);
   const fontSize = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).fontSize;
   });
@@ -143,8 +143,8 @@ test(`source2 textarea uses the editor font size`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea uses the editor line height`, async () => {
-  await setSource2View(page);
+test(`source textarea uses the editor line height`, async () => {
+  await setSourceView(page);
   const lineHeight = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).lineHeight;
   });
@@ -154,8 +154,8 @@ test(`source2 textarea uses the editor line height`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea uses the page text colour`, async () => {
-  await setSource2View(page);
+test(`source textarea uses the page text colour`, async () => {
+  await setSourceView(page);
   const color = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).color;
   });
@@ -163,8 +163,8 @@ test(`source2 textarea uses the page text colour`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea has transparent background`, async () => {
-  await setSource2View(page);
+test(`source textarea has transparent background`, async () => {
+  await setSourceView(page);
   const bg = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).backgroundColor;
   });
@@ -173,8 +173,8 @@ test(`source2 textarea has transparent background`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea does not have its own scrollbar`, async () => {
-  await setSource2View(page);
+test(`source textarea does not have its own scrollbar`, async () => {
+  await setSourceView(page);
   const overflow = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).overflow;
   });
@@ -182,9 +182,9 @@ test(`source2 textarea does not have its own scrollbar`, async () => {
   await setWritingView(page);
 });
 
-test(`source2 textarea shows all content without clipping`, async () => {
+test(`source textarea shows all content without clipping`, async () => {
   await loadContent(page, loremContent);
-  await setSource2View(page);
+  await setSourceView(page);
   const heights = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
     return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
   });

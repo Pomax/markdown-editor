@@ -1,10 +1,10 @@
 /**
- * @fileoverview Integration tests for toolbar button clicks in source2 mode.
+ * @fileoverview Integration tests for toolbar button clicks in source mode.
  *
  * Verifies that clicking toolbar buttons (bold, italic, strikethrough,
  * heading, blockquote, list, code, code-block) correctly modifies the
- * textarea content when the editor is in source2 mode. This exercises
- * the button-click → getFormatter() → source2-formatter code path.
+ * textarea content when the editor is in source mode. This exercises
+ * the button-click → getFormatter() → source-formatter code path.
  *
  * Uses the project README.md as the base fixture.
  */
@@ -16,7 +16,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -43,7 +43,7 @@ test.beforeEach(async () => {
 });
 
 /**
- * Returns the current textarea value in source2 mode.
+ * Returns the current textarea value in source mode.
  * @param {import('@playwright/test').Page} pg
  * @returns {Promise<string>}
  */
@@ -61,10 +61,10 @@ async function clickToolbarButton(pg, buttonId) {
   await pg.waitForTimeout(200);
 }
 
-test.describe(`Source2 toolbar — inline formatting via button click`, () => {
+test.describe(`Source toolbar — inline formatting via button click`, () => {
   test(`bold button wraps selected text with ** delimiters`, async () => {
     await loadContent(page, readmeContent);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -81,7 +81,7 @@ test.describe(`Source2 toolbar — inline formatting via button click`, () => {
 
   test(`italic button wraps selected text with * delimiters`, async () => {
     await loadContent(page, `make this italic`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -95,7 +95,7 @@ test.describe(`Source2 toolbar — inline formatting via button click`, () => {
 
   test(`strikethrough button wraps selected text with ~~ delimiters`, async () => {
     await loadContent(page, `strike this out`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -109,7 +109,7 @@ test.describe(`Source2 toolbar — inline formatting via button click`, () => {
 
   test(`code button wraps selected text with backtick delimiters`, async () => {
     await loadContent(page, `make this code`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -123,7 +123,7 @@ test.describe(`Source2 toolbar — inline formatting via button click`, () => {
 
   test(`subscript button wraps selected text with <sub> tags`, async () => {
     await loadContent(page, `H2O`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -137,7 +137,7 @@ test.describe(`Source2 toolbar — inline formatting via button click`, () => {
 
   test(`superscript button wraps selected text with <sup> tags`, async () => {
     await loadContent(page, `x2`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -150,10 +150,10 @@ test.describe(`Source2 toolbar — inline formatting via button click`, () => {
   });
 });
 
-test.describe(`Source2 toolbar — block formatting via button click`, () => {
+test.describe(`Source toolbar — block formatting via button click`, () => {
   test(`heading1 button adds # prefix to the current line`, async () => {
     await loadContent(page, `plain paragraph`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -167,7 +167,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`heading2 button adds ## prefix to the current line`, async () => {
     await loadContent(page, `plain paragraph`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -181,7 +181,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`heading3 button adds ### prefix to the current line`, async () => {
     await loadContent(page, `plain paragraph`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -195,7 +195,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`heading4 button adds #### prefix to the current line`, async () => {
     await loadContent(page, `plain paragraph`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -209,7 +209,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`paragraph button removes heading prefix`, async () => {
     await loadContent(page, `## a heading`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -223,7 +223,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`blockquote button adds > prefix to the current line`, async () => {
     await loadContent(page, `a quote`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -237,7 +237,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`blockquote button on a quoted line takes one quote level off`, async () => {
     await loadContent(page, `> > a quote`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -250,7 +250,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`heading button on a quoted line keeps the quote marker`, async () => {
     await loadContent(page, `> a heading`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -263,7 +263,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`paragraph button on a quoted heading keeps the quote marker`, async () => {
     await loadContent(page, `> # a heading`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -276,7 +276,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`unordered-list button adds - prefix to the current line`, async () => {
     await loadContent(page, `a list item`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -290,7 +290,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`ordered-list button adds 1. prefix to the current line`, async () => {
     await loadContent(page, `a numbered item`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -304,7 +304,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`checklist button adds - [ ] prefix to the current line`, async () => {
     await loadContent(page, `a task`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -318,7 +318,7 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
 
   test(`code-block button wraps content with triple-backtick fences`, async () => {
     await loadContent(page, `some code`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -331,10 +331,10 @@ test.describe(`Source2 toolbar — block formatting via button click`, () => {
   });
 });
 
-test.describe(`Source2 toolbar — collapsed cursor formatting`, () => {
+test.describe(`Source toolbar — collapsed cursor formatting`, () => {
   test(`bold button with collapsed cursor bolds the word under the caret`, async () => {
     await loadContent(page, `bold this word`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -348,7 +348,7 @@ test.describe(`Source2 toolbar — collapsed cursor formatting`, () => {
 
   test(`italic button with collapsed cursor italicizes the word under the caret`, async () => {
     await loadContent(page, `italic this word`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -361,10 +361,10 @@ test.describe(`Source2 toolbar — collapsed cursor formatting`, () => {
   });
 });
 
-test.describe(`Source2 toolbar — README.md content`, () => {
+test.describe(`Source toolbar — README.md content`, () => {
   test(`toolbar bold on README content modifies textarea correctly`, async () => {
     await loadContent(page, readmeContent);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();

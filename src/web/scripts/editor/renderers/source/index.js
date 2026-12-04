@@ -180,7 +180,7 @@ export class SourceRendererV2 extends SourceRendererV2Data {
 
   /**
    * Capture caret position and reparse textarea content so that edits
-   * made in source2 mode are reflected in the syntax tree.
+   * made in source mode are reflected in the syntax tree.
    * @returns {Promise<ViewSwitchData>}
    */
   async leaveView() {
@@ -200,7 +200,7 @@ export class SourceRendererV2 extends SourceRendererV2Data {
     }
 
     // Reparse the textarea content into a fresh syntax tree so that
-    // edits made in source2 mode are reflected in writing view.
+    // edits made in source mode are reflected in writing view.
     // Skip reparse when nothing changed.
     if (editor.syntaxTree) {
       const selectionStart = this.textarea?.selectionStart ?? 0;
@@ -241,7 +241,7 @@ export class SourceRendererV2 extends SourceRendererV2Data {
   }
 
   /**
-   * Activate source2 view: remove contenteditable, render, place the
+   * Activate source view: remove contenteditable, render, place the
    * textarea caret, and scroll-preserve.
    * @param {ViewSwitchData} data
    */
@@ -253,8 +253,8 @@ export class SourceRendererV2 extends SourceRendererV2Data {
     // Remove contenteditable so the textarea can own focus and input.
     editor.container.removeAttribute(`contenteditable`);
 
-    editor.viewMode = `source2`;
-    editor.container.dataset.viewMode = `source2`;
+    editor.viewMode = `source`;
+    editor.container.dataset.viewMode = `source`;
     editor.fullRenderAndPlaceCursor();
 
     // Place the textarea caret at the previously computed offset.

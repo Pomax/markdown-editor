@@ -88,7 +88,7 @@ fn main() {
             ipc_handler::document_undo,
             ipc_handler::document_redo,
             ipc_handler::view_writing,
-            ipc_handler::view_source2,
+            ipc_handler::view_source,
             ipc_handler::element_change_type,
             ipc_handler::element_format,
             ipc_handler::file_new,

@@ -18,7 +18,7 @@ import {
   loadContent,
   pressLetterInOtherCase,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
   styleEditorPage,
 } from '../../test-utils.js';
@@ -208,7 +208,7 @@ test(`the Edit Style button sits to the left of the view mode toggle`, async () 
 
 test(`the Edit Style button is enabled in writing view and disabled in source view`, async () => {
   await expect(editStyleButton()).toBeEnabled();
-  await setSource2View(page);
+  await setSourceView(page);
   await expect(editStyleButton()).toBeDisabled();
   await setWritingView(page);
   await expect(editStyleButton()).toBeEnabled();
@@ -544,13 +544,13 @@ test(`switching to source view closes the panel`, async () => {
   await loadContent(page, `# Title\n\nText`);
   await openPanel();
   await page.locator(`.toolbar-view-mode-toggle`).click();
-  await page.locator(`#editor[data-view-mode="source2"]`).waitFor();
+  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
   await expectPanelClosed();
 });
 
 test(`source view shows the style block between the title and the rest of the document`, async () => {
   await loadContent(page, `# Title\n\nText\n\n<style>\na { b: c; }\n</style>`);
-  await setSource2View(page);
+  await setSourceView(page);
   await expect(page.locator(`#editor textarea`)).toHaveValue(
     `# Title\n\n<style>\na { b: c; }\n</style>\n\nText`,
   );

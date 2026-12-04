@@ -19,7 +19,7 @@ import {
   getSourceLineText,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -48,7 +48,7 @@ test(`clicking checklist button converts paragraph to checklist item`, async () 
   await page.locator(`.toolbar-button[data-button-id="checklist"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toMatch(/^- \[ \] A simple paragraph/);
@@ -65,7 +65,7 @@ test(`clicking checklist button on checklist item toggles back to paragraph`, as
   await page.locator(`.toolbar-button[data-button-id="checklist"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toBe(`Task item`);
@@ -82,7 +82,7 @@ test(`clicking bullet button on checklist item switches to bullet list`, async (
   await page.locator(`.toolbar-button[data-button-id="unordered-list"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toMatch(/^- Checklist item/);
@@ -101,7 +101,7 @@ test(`clicking ordered button on checklist item switches to ordered list`, async
   await page.locator(`.toolbar-button[data-button-id="ordered-list"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toMatch(/^1\. Checklist item/);
@@ -118,7 +118,7 @@ test(`clicking checklist button on bullet list switches to checklist`, async () 
   await page.locator(`.toolbar-button[data-button-id="checklist"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toMatch(/^- \[ \] Bullet item/);
@@ -135,7 +135,7 @@ test(`clicking checklist button on ordered list switches to checklist`, async ()
   await page.locator(`.toolbar-button[data-button-id="checklist"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const text = await getSourceLineText(page, 0);
   expect(text).toMatch(/^- \[ \] Ordered item/);
@@ -168,7 +168,7 @@ test(`clicking checkbox in writing view toggles checked state`, async () => {
   await expect(checkboxAfter).toBeChecked();
 
   // Verify markdown roundtrip
-  await setSource2View(page);
+  await setSourceView(page);
   const text = await getSourceLineText(page, 0);
   expect(text).toMatch(/^- \[x\] Toggle me/);
 });
@@ -189,7 +189,7 @@ test(`Enter key in checklist item creates new unchecked checklist item`, async (
   await page.keyboard.type(`Second task`, { delay: 30 });
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const firstText = await getSourceLineText(page, 0);
   const secondText = await getSourceLineText(page, 1);
@@ -209,7 +209,7 @@ test(`Enter on empty checklist item exits to paragraph`, async () => {
   await page.keyboard.press(`Enter`);
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const firstText = await getSourceLineText(page, 0);
   const secondText = await getSourceLineText(page, 1);
@@ -229,7 +229,7 @@ test(`switching entire contiguous checklist run to bullet via toolbar`, async ()
   await page.locator(`.toolbar-button[data-button-id="unordered-list"]`).click();
   await page.waitForTimeout(200);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   for (let i = 0; i < 3; i++) {
     const text = await getSourceLineText(page, i);
@@ -345,7 +345,7 @@ test(`multi-select across html-block converts all nodes to checklist after confi
   await page.waitForTimeout(300);
 
   // Switch to source view to verify
-  await setSource2View(page);
+  await setSourceView(page);
 
   const value = await page.locator(`#editor textarea`).inputValue();
   const allLines = value.split(`\n`);
@@ -387,7 +387,7 @@ test(`multi-select across html-block aborts on cancel`, async () => {
   await page.waitForTimeout(300);
 
   // Switch to source view — nothing should have changed
-  await setSource2View(page);
+  await setSourceView(page);
 
   const value = await page.locator(`#editor textarea`).inputValue();
   const allText = value.split(`\n`);
@@ -398,7 +398,7 @@ test(`multi-select across html-block aborts on cancel`, async () => {
   }
 });
 
-test(`typing x into checkbox brackets in source2 view checks the item`, async () => {
+test(`typing x into checkbox brackets in source view checks the item`, async () => {
   await loadContent(page, ``);
   await setWritingView(page);
 
@@ -409,7 +409,7 @@ test(`typing x into checkbox brackets in source2 view checks the item`, async ()
   await page.keyboard.press(`Enter`);
   await page.keyboard.press(`Enter`);
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   for (let i = 0; i < 9; i++) {
     await page.keyboard.press(`ArrowLeft`);

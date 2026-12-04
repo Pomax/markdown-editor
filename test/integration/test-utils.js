@@ -617,11 +617,11 @@ export async function loadContent(page, fixtureContent) {
     await window.editorAPI?.setContent(content);
   }, fixtureContent);
   // Wait for the editor to settle — the selector depends on the active view.
-  const isSource2 = await page
+  const isSource = await page
     .locator(`#editor textarea`)
     .isVisible()
     .catch(() => false);
-  if (isSource2) {
+  if (isSource) {
     await page.locator(`#editor textarea`).waitFor({ state: `visible` });
   } else {
     await page.waitForSelector(`#editor [data-node-id]`);
@@ -803,21 +803,21 @@ async function renderingSettled(page) {
 }
 
 /**
- * Switch the editor to source2 view via the editor API.
- * If already in source2 view, this is a no-op.
+ * Switch the editor to source view via the editor API.
+ * If already in source view, this is a no-op.
  *
  * @param {import('@playwright/test').Page} page
  */
-export async function setSource2View(page) {
+export async function setSourceView(page) {
   const current = await page.locator(`#editor`).getAttribute(`data-view-mode`);
-  if (current === `source2`) return;
-  await page.evaluate(() => window.editorAPI?.setViewMode(`source2`));
-  await page.locator(`#editor[data-view-mode="source2"]`).waitFor();
+  if (current === `source`) return;
+  await page.evaluate(() => window.editorAPI?.setViewMode(`source`));
+  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
   await renderingSettled(page);
 }
 
 /**
- * Returns the raw markdown text of a specific line in source2 view.
+ * Returns the raw markdown text of a specific line in source view.
  * @param {import('@playwright/test').Page} pg
  * @param {number} index - 0-based line index.
  * @returns {Promise<string>}

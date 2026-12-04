@@ -4,7 +4,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openServedPage, setSource2View, setWritingView } from '../integration/test-utils.js';
+import { openServedPage, setSourceView, setWritingView } from '../integration/test-utils.js';
 
 /** @type {import('@playwright/test').Page} */
 let page;
@@ -28,8 +28,8 @@ test(`resize handles are visible in writing mode`, async () => {
   await expect(right).toBeAttached();
 });
 
-test(`resize handles are visible in source2 mode`, async () => {
-  await setSource2View(page);
+test(`resize handles are visible in source mode`, async () => {
+  await setSourceView(page);
   const left = page.locator(`.editor-resize-handle--left`);
   const right = page.locator(`.editor-resize-handle--right`);
   await expect(left).toBeAttached();

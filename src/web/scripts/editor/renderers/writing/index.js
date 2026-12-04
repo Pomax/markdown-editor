@@ -1580,7 +1580,7 @@ export class WritingRenderer extends WritingRendererData {
     const editor = this.editor;
 
     // Compute the absolute cursor offset so we can place the textarea
-    // caret in the same position when entering source2.
+    // caret in the same position when entering source.
     let absoluteCursorOffset;
     if (editor.syntaxTree?.treeCursor) {
       absoluteCursorOffset = cursorToAbsoluteOffset(
@@ -1671,8 +1671,8 @@ export class WritingRenderer extends WritingRendererData {
     // Restore scroll so the anchor node sits at the same viewport offset.
     this.restoreViewportAnchor({ anchorNodeId, savedOffsetFromTop });
 
-    // Scroll-preserve for source2 → writing: match the writing-mode
-    // caret position to where it was in the source2 textarea.
+    // Scroll-preserve for source → writing: match the writing-mode
+    // caret position to where it was in the source textarea.
     if (savedCaretTop !== undefined && scrollContainer) {
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0) {

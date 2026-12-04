@@ -217,7 +217,7 @@
     undo: () => invoke(`document_undo`),
     redo: () => invoke(`document_redo`),
     setWritingView: () => invoke(`view_writing`),
-    setSource2View: () => invoke(`view_source2`),
+    setSourceView: () => invoke(`view_source`),
     notifyOpenFiles: (/** @type {unknown} */ files) => invoke(`view_open_files_changed`, { files }),
     confirmDialog: (/** @type {unknown} */ options) => invoke(`dialog_confirm`, { options }),
     reload: () => invoke(`app_reload`),

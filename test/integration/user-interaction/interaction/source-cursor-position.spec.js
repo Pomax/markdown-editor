@@ -1,5 +1,5 @@
 /**
- * @fileoverview Integration tests for the caret's place across source2
+ * @fileoverview Integration tests for the caret's place across source
  * and writing view switches, in a normal markdown document: a caret put
  * after a word with a click in one view is after that word in the other
  * view, in every kind of block, from the top of the document to the
@@ -15,7 +15,7 @@ import {
   FIXTURE_DOCUMENT,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
   sourceViewTextAroundCaret,
   writingViewTextAroundCaret,
@@ -89,7 +89,7 @@ for (const [place, around] of CARETS) {
         timeout: 2_000,
       })
       .toEqual(expected);
-    await setSource2View(page);
+    await setSourceView(page);
     await expect
       .poll(() => sourceViewTextAroundCaret(page, before.length, after.length), {
         timeout: 2_000,
@@ -98,7 +98,7 @@ for (const [place, around] of CARETS) {
   });
 
   test(`a caret put after "${before}" in ${place} in the source view is there in the writing view`, async () => {
-    await setSource2View(page);
+    await setSourceView(page);
     await clickSourceViewBetween(page, before, after);
     await expect
       .poll(() => sourceViewTextAroundCaret(page, before.length, after.length), {

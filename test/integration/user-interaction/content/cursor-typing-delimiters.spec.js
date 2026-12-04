@@ -11,7 +11,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -166,7 +166,7 @@ test(`typing after closing ** produces plain text, not bold`, async () => {
   }
   await page.waitForTimeout(100);
 
-  await setSource2View(page);
+  await setSourceView(page);
   const srcText = await page.locator(`#editor textarea`).inputValue();
   expect(srcText).toMatch(/\*\*bold\*\* after/);
 });

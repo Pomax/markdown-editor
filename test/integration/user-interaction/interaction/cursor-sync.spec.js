@@ -20,7 +20,7 @@ import {
   HOME,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
   sourceViewTextAroundCaret,
   treeCursorTextAround,
@@ -198,7 +198,7 @@ for (const [edit, around, makeEdit, type, cursor] of SOURCE_VIEW_EDITS) {
   const [cursorBefore, cursorAfter] = cursor.split(`|`);
 
   test(`after ${edit} in the source view, the tree cursor in the writing view is where the edit left the caret`, async () => {
-    await setSource2View(page);
+    await setSourceView(page);
     await clickSourceViewBetween(page, before, after);
     await expect
       .poll(() => sourceViewTextAroundCaret(page, before.length, after.length), {
@@ -235,7 +235,7 @@ for (const [edit, around, makeEdit, caret] of WRITING_VIEW_EDITS) {
       })
       .toMatchObject({ before, after });
     await makeEdit();
-    await setSource2View(page);
+    await setSourceView(page);
     await expect
       .poll(() => sourceViewTextAroundCaret(page, caretBefore.length, caretAfter.length), {
         timeout: 2_000,
@@ -260,7 +260,7 @@ test(`the tree cursor stays where a click put it when the editor loses the focus
 
 test(`a caret inside inline html is in the same place after source → writing → source`, async () => {
   const expected = { before: `<kbd>Ct`, after: `rl</kbd>`, focused: true };
-  await setSource2View(page);
+  await setSourceView(page);
   await clickSourceViewBetween(page, `<kbd>Ct`, `rl</kbd>`);
   await expect
     .poll(() => sourceViewTextAroundCaret(page, `<kbd>Ct`.length, `rl</kbd>`.length), {
@@ -269,7 +269,7 @@ test(`a caret inside inline html is in the same place after source → writing �
     })
     .toEqual(expected);
   await setWritingView(page);
-  await setSource2View(page);
+  await setSourceView(page);
   await expect
     .poll(() => sourceViewTextAroundCaret(page, `<kbd>Ct`.length, `rl</kbd>`.length), {
       timeout: 2_000,

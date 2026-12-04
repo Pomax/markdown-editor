@@ -369,14 +369,14 @@ export class Toolbar extends ToolbarData {
    */
   static VIEW_MODE_LABELS = {
     writing: `Writing View`,
-    source2: `Source View`,
+    source: `Source View`,
   };
 
   /**
    * The order in which modes cycle when the toggle button is clicked.
    * @type {ViewMode[]}
    */
-  static VIEW_MODE_CYCLE = [`writing`, `source2`];
+  static VIEW_MODE_CYCLE = [`writing`, `source`];
 
   /**
    * The mode the toggle button switches to from a mode.
@@ -682,8 +682,8 @@ export class Toolbar extends ToolbarData {
    * @param {SyntaxNode | undefined} node - The current node
    */
   updateButtonStates(node) {
-    // In source2 mode there is no syntax tree — enable all buttons.
-    if (this.editor.viewMode === `source2`) {
+    // In source mode there is no syntax tree — enable all buttons.
+    if (this.editor.viewMode === `source`) {
       for (const button of this.buttons) {
         button.setEnabled(true);
         button.setActive(false);

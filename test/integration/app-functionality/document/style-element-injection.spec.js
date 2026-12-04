@@ -12,7 +12,7 @@ import {
   defocusEditor,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -49,7 +49,7 @@ test.describe(`style element injection`, () => {
   });
 
   test(`editing the style block replaces the old rules`, async () => {
-    await setSource2View(page);
+    await setSourceView(page);
     await page
       .locator(`#editor textarea`)
       .fill(STYLE_FIXTURE.replace(`rgb(255, 0, 0)`, `rgb(0, 0, 255)`));
@@ -71,7 +71,7 @@ test.describe(`style element injection`, () => {
 
   test(`typing a new rule in source view and toggling back replaces the old rule`, async () => {
     await page.locator(`.toolbar-view-mode-toggle`).click();
-    await page.locator(`#editor[data-view-mode="source2"]`).waitFor();
+    await page.locator(`#editor[data-view-mode="source"]`).waitFor();
     const textarea = page.locator(`#editor textarea`);
     await textarea.click();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
@@ -103,7 +103,7 @@ test.describe(`style element injection`, () => {
     const markdown = [`# Styled Document`, ...blocks, `Some body text.`].join(`\n\n`);
     await loadContent(page, markdown);
 
-    await setSource2View(page);
+    await setSourceView(page);
     await page.locator(`#editor textarea`).fill(markdown.replace(`old4`, `new4`));
     await setWritingView(page);
     await page.waitForTimeout(300);

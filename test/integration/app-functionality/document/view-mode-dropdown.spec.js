@@ -1,7 +1,7 @@
 /**
  * @fileoverview Integration tests for the view-mode toggle button in the toolbar.
  * Verifies the toggle cycles through
- * writing → source → source2 → writing, and stays in sync when the
+ * writing → source → source → writing, and stays in sync when the
  * view mode is changed externally via the menu/IPC. The toggle names the
  * view it switches to.
  */
@@ -37,14 +37,14 @@ test.afterAll(async () => {
   await closeApp(app);
 });
 
-test(`clicking toggle from source2 switches back to writing mode`, async () => {
-  // Set up: ensure we are in source2 mode.
+test(`clicking toggle from source switches back to writing mode`, async () => {
+  // Set up: ensure we are in source mode.
   await loadContent(page, readmeContent);
   const toggle = page.locator(`.toolbar-view-mode-toggle`);
-  await page.evaluate(() => window.editorAPI?.setViewMode(`source2`));
-  await page.locator(`#editor[data-view-mode="source2"]`).waitFor();
+  await page.evaluate(() => window.editorAPI?.setViewMode(`source`));
+  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
 
-  // Click to advance from source2 to writing.
+  // Click to advance from source to writing.
   await clickQuerySelector(page, `.toolbar-view-mode-toggle`);
 
   await expect(toggle).toHaveText(`Source View`);
@@ -71,9 +71,9 @@ test(`toggle stays in sync when view mode changes via menu`, async () => {
   await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
   await expect(toggle).toHaveText(`Source View`);
 
-  // Switch to source2 programmatically (simulating a menu action).
-  await page.evaluate(() => window.editorAPI?.setViewMode(`source2`));
-  await page.locator(`#editor[data-view-mode="source2"]`).waitFor();
+  // Switch to source programmatically (simulating a menu action).
+  await page.evaluate(() => window.editorAPI?.setViewMode(`source`));
+  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
 
   await expect(toggle).toHaveText(`Writing View`);
 
@@ -93,7 +93,7 @@ test(`Ctrl+/ toggles from writing view to source view and back`, async () => {
   await page.locator(`#editor [data-node-id]`).first().click();
 
   await page.keyboard.press(`${MOD}+/`);
-  await expect(editor).toHaveAttribute(`data-view-mode`, `source2`);
+  await expect(editor).toHaveAttribute(`data-view-mode`, `source`);
   await expect(toggle).toHaveText(`Writing View`);
 
   await page.keyboard.press(`${MOD}+/`);

@@ -1,7 +1,7 @@
 /**
- * @fileoverview Integration tests for source2 round-trip and tree identity.
+ * @fileoverview Integration tests for source round-trip and tree identity.
  *
- * Verifies that switching to source2 mode shows the correct markdown,
+ * Verifies that switching to source mode shows the correct markdown,
  * that edits in the textarea are reflected after switching back to
  * writing view, and that node IDs are preserved for unchanged nodes
  * across the round-trip.
@@ -16,7 +16,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -43,7 +43,7 @@ test.beforeEach(async () => {
 });
 
 /**
- * Returns the current textarea value in source2 mode.
+ * Returns the current textarea value in source mode.
  * @param {import('@playwright/test').Page} pg
  * @returns {Promise<string>}
  */
@@ -72,10 +72,10 @@ async function getEditorMarkdown(pg) {
   return pg.evaluate(() => window.editorAPI?.getContent() ?? ``);
 }
 
-test.describe(`Source2 textarea content`, () => {
-  test(`switching to source2 shows a textarea with the document markdown`, async () => {
+test.describe(`Source textarea content`, () => {
+  test(`switching to source shows a textarea with the document markdown`, async () => {
     await loadContent(page, readmeContent);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await expect(textarea).toBeAttached();
@@ -92,7 +92,7 @@ test.describe(`Source2 textarea content`, () => {
 
   test(`typing in the textarea modifies its value`, async () => {
     await loadContent(page, `hello world`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -108,14 +108,14 @@ test.describe(`Source2 textarea content`, () => {
   });
 });
 
-test.describe(`Source2 round-trip without edits`, () => {
-  test(`writing → source2 → writing preserves the document unchanged`, async () => {
+test.describe(`Source round-trip without edits`, () => {
+  test(`writing → source → writing preserves the document unchanged`, async () => {
     await loadContent(page, readmeContent);
 
     // Capture the markdown before the round-trip.
     const markdownBefore = await getEditorMarkdown(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     // Do not edit anything.
     await setWritingView(page);
 
@@ -128,10 +128,10 @@ test.describe(`Source2 round-trip without edits`, () => {
   });
 });
 
-test.describe(`Source2 round-trip with edits`, () => {
-  test(`editing in source2 and switching back to writing reflects the change`, async () => {
+test.describe(`Source round-trip with edits`, () => {
+  test(`editing in source and switching back to writing reflects the change`, async () => {
     await loadContent(page, `hello world`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -146,9 +146,9 @@ test.describe(`Source2 round-trip with edits`, () => {
     expect(text).toBe(`goodbye world`);
   });
 
-  test(`adding a new paragraph in source2 shows it in writing view`, async () => {
+  test(`adding a new paragraph in source shows it in writing view`, async () => {
     await loadContent(page, `first paragraph`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -176,9 +176,9 @@ test.describe(`Source2 round-trip with edits`, () => {
     expect(texts).toContain(`second paragraph`);
   });
 
-  test(`editing README content in source2 and switching back preserves the edit`, async () => {
+  test(`editing README content in source and switching back preserves the edit`, async () => {
     await loadContent(page, readmeContent);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -208,7 +208,7 @@ test.describe(`Source2 round-trip with edits`, () => {
   });
 });
 
-test.describe(`Source2 tree identity preservation`, () => {
+test.describe(`Source tree identity preservation`, () => {
   test(`unchanged nodes keep their data-node-id after a no-edit round-trip`, async () => {
     await loadContent(page, readmeContent);
     await page.waitForSelector(`#editor [data-node-id]`);
@@ -218,7 +218,7 @@ test.describe(`Source2 tree identity preservation`, () => {
     const idsBefore = await collectNodeIds(page);
     expect(idsBefore.length).toBeGreaterThan(0);
 
-    await setSource2View(page);
+    await setSourceView(page);
     // No edits.
     await setWritingView(page);
     await page.waitForSelector(`#editor [data-node-id]`);
@@ -240,7 +240,7 @@ test.describe(`Source2 tree identity preservation`, () => {
     const idsBefore = await collectNodeIds(page);
     expect(idsBefore.length).toBeGreaterThanOrEqual(3);
 
-    await setSource2View(page);
+    await setSourceView(page);
 
     // Edit only the second paragraph
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
@@ -277,7 +277,7 @@ test.describe(`Source2 tree identity preservation`, () => {
 
     const idsBefore = await collectNodeIds(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
 
     // Make a small edit: append text at the very end
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
