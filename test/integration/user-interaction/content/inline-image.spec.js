@@ -13,7 +13,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -73,7 +73,7 @@ test(`typing standalone ![alt](src) suppresses block-level image conversion`, as
   await expect(img).toBeVisible();
 });
 
-test(`image syntax round-trips through source2 view correctly`, async () => {
+test(`image syntax round-trips through source view correctly`, async () => {
   await setWritingView(page);
   await loadContent(page, `before ![alt](${FIXTURE_IMAGE}) after`);
 
@@ -84,7 +84,7 @@ test(`image syntax round-trips through source2 view correctly`, async () => {
   await expect(img).toBeVisible();
 
   // Switch to source view — should show raw markdown
-  await setSource2View(page);
+  await setSourceView(page);
   await expect(page.locator(`#editor textarea`)).toHaveValue(
     /!\[alt\]\(file:\/\/\S+\/image\.png\)/,
   );
@@ -95,7 +95,7 @@ test(`image syntax round-trips through source2 view correctly`, async () => {
   await expect(imgAfter).toBeVisible();
 });
 
-test(`removing ! in source2 view converts inline image to link`, async () => {
+test(`removing ! in source view converts inline image to link`, async () => {
   // Type the image syntax so it stays a paragraph (block conversion suppressed)
   await setWritingView(page);
   await loadContent(page, ``);
@@ -108,7 +108,7 @@ test(`removing ! in source2 view converts inline image to link`, async () => {
   await expect(paragraph).toBeVisible();
 
   // Switch to source view
-  await setSource2View(page);
+  await setSourceView(page);
 
   // Click on the textarea and move to beginning, then delete the '!'
   const textarea = page.locator(`#editor textarea`);

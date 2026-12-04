@@ -15,7 +15,7 @@
  * @typedef {import('./renderers/source/index.js').SourceRendererV2} SourceRendererV2
  * @typedef {import('./renderers/writing/index.js').WritingRenderer} WritingRenderer
  * @typedef {import('./formatters/tree-formatter.js').TreeFormatter} TreeFormatter
- * @typedef {import('./formatters/source2-formatter.js').Source2Formatter} Source2Formatter
+ * @typedef {import('./formatters/source-formatter.js').SourceFormatter} SourceFormatter
  * @typedef {import('./content-types/code-block/code-language/code-language-modal.js').CodeLanguageModal} CodeLanguageModal
  * @typedef {import('./content-types/link/link-modal.js').LinkModal} LinkModal
  * @typedef {import('./content-types/image/image-modal.js').ImageModal} ImageModal
@@ -47,8 +47,8 @@ export class EditorData {
   renderer;
   /** @type {TreeFormatter} */
   treeFormatter;
-  /** @type {Source2Formatter} */
-  source2Formatter;
+  /** @type {SourceFormatter} */
+  sourceFormatter;
   /** @type {UndoManager} */
   undoManager;
   /** @type {SelectionManager} */
@@ -204,7 +204,7 @@ export class TreeFormatterData {
   editor;
 }
 
-export class Source2FormatterData {
+export class SourceFormatterData {
   /** @type {SourceRendererV2} */
   renderer;
   /** @type {number} */

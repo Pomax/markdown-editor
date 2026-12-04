@@ -25,7 +25,7 @@ let page;
 let savedClipboard = null;
 
 /** The views every page and menu shortcut is pressed in. */
-const VIEWS = [`writing`, `source2`];
+const VIEWS = [`writing`, `source`];
 
 test.beforeAll(async () => {
   ({ app, page } = await launchApp([], { visible: true }));
@@ -322,7 +322,7 @@ for (const view of VIEWS) {
 test(`Ctrl+2 shows source view and Ctrl+1 writing view`, async () => {
   await start(`writing`, `views`);
   press(`Control+2`);
-  await expect(page.locator(`#editor[data-view-mode="source2"]:visible`)).toHaveCount(1);
+  await expect(page.locator(`#editor[data-view-mode="source"]:visible`)).toHaveCount(1);
   press(`Control+1`);
   await expect(page.locator(`#editor[data-view-mode="writing"]:visible`)).toHaveCount(1);
 });

@@ -1,7 +1,7 @@
 /**
  * @fileoverview Integration tests for view-mode switching behaviour.
  * Verifies scroll position, cursor preservation, and other concerns
- * that arise when switching between writing and source2 views.
+ * that arise when switching between writing and source views.
  */
 
 import { expect, test } from '@playwright/test';
@@ -10,7 +10,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
   writingViewTextAroundCaret,
 } from '../../test-utils.js';
@@ -55,7 +55,7 @@ test.afterAll(async () => {
   await closeApp(app);
 });
 
-test(`switching to source2 does not scroll a short document`, async () => {
+test(`switching to source does not scroll a short document`, async () => {
   await loadContent(page, ``);
   await setWritingView(page);
 
@@ -76,20 +76,20 @@ test(`switching to source2 does not scroll a short document`, async () => {
     return document.getElementById(`editor-container`)?.scrollTop ?? 0;
   });
 
-  await setSource2View(page);
+  await setSourceView(page);
 
   const scrollTopAfter = await page.evaluate(() => {
     return document.getElementById(`editor-container`)?.scrollTop ?? 0;
   });
 
-  expect(scrollTopAfter, `switching to source2 should not change scroll position`).toBe(
+  expect(scrollTopAfter, `switching to source should not change scroll position`).toBe(
     scrollTopBefore,
   );
 });
 
-test(`switching from source2 to writing keeps the caret in view`, async () => {
+test(`switching from source to writing keeps the caret in view`, async () => {
   await loadContent(page, longDocument);
-  await setSource2View(page);
+  await setSourceView(page);
   await clickSourceViewBetween(page, `The last`, ` paragraph.`);
   await setWritingView(page);
 
@@ -97,9 +97,9 @@ test(`switching from source2 to writing keeps the caret in view`, async () => {
   expect(await caretIsInView()).toBe(true);
 });
 
-test(`switching from source2 to writing keeps a caret in a nested quote in view`, async () => {
+test(`switching from source to writing keeps a caret in a nested quote in view`, async () => {
   await loadContent(page, longDocument);
-  await setSource2View(page);
+  await setSourceView(page);
   await clickSourceViewBetween(page, `A nested`, ` quote near`);
   await setWritingView(page);
 

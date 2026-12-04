@@ -10,7 +10,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -111,7 +111,7 @@ test.describe(`Code-block language tag dialog`, () => {
     expect(md).toContain(`\`\`\`\n`);
   });
 
-  test(`cursor offset is correct in source2 view after changing language in writing view`, async () => {
+  test(`cursor offset is correct in source view after changing language in writing view`, async () => {
     await loadContent(page, `\`\`\`js\ncode\n\`\`\``);
     // Wait for the code block to render with expected content
     await expect(page.locator(`#editor .md-code-block .md-content`)).toHaveText(`code`);
@@ -130,11 +130,11 @@ test.describe(`Code-block language tag dialog`, () => {
     await expect(page.locator(`.code-language-btn--insert`)).toBeVisible();
     await page.locator(`.code-language-btn--insert`).click({ force: true });
     await expect(page.locator(`.code-language-dialog`)).not.toBeVisible();
-    // Switch to source2 and verify the cursor mapped correctly.
+    // Switch to source and verify the cursor mapped correctly.
     // The textarea contains "```python\ncode\n```".
     // The preamble "```python\n" is 10 chars, so a content-relative
     // offset maps to selectionStart === 10 + offset.
-    await setSource2View(page);
+    await setSourceView(page);
     const cursorPos = await page
       .locator(`#editor textarea`)
       .evaluate((/** @type {HTMLTextAreaElement} */ el) => el.selectionStart);

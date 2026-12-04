@@ -81,8 +81,8 @@ export class MenuHandler extends MenuHandlerData {
       case `view:writing`:
         await this.handleViewWriting();
         break;
-      case `view:source2`:
-        await this.handleViewSource2();
+      case `view:source`:
+        await this.handleViewSource();
         break;
       case `edit:preferences`:
         this.handlePreferences();
@@ -215,11 +215,11 @@ export class MenuHandler extends MenuHandlerData {
   }
 
   /**
-   * Handles switching to Source2 view.
+   * Handles switching to Source view.
    */
-  async handleViewSource2() {
-    await this.editor.setViewMode(`source2`);
-    this.toolbar.setViewMode(`source2`);
+  async handleViewSource() {
+    await this.editor.setViewMode(`source`);
+    this.toolbar.setViewMode(`source`);
   }
 
   /**

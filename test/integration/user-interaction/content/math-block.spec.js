@@ -14,7 +14,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -139,7 +139,7 @@ test.describe(`Math blocks in the writing view`, () => {
   test(`the Math Block button puts \\[ and \\] lines around the line in source view, and takes them off again`, async () => {
     await setWritingView(page);
     await loadContent(page, `x^2`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     const button = page.locator(`[data-button-id="math-block"]`);

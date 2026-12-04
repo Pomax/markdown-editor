@@ -17,7 +17,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -110,9 +110,9 @@ test(`Ctrl+F while open selects the search text`, async () => {
   expect(selected).toBe(5);
 });
 
-test(`plain text search highlights matches in source2 view`, async () => {
+test(`plain text search highlights matches in source view`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`cake`);
@@ -135,7 +135,7 @@ test(`plain text search highlights matches in source2 view`, async () => {
 
 test(`plain text search is case insensitive by default`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`Cake`);
@@ -153,7 +153,7 @@ test(`plain text search is case insensitive by default`, async () => {
 
 test(`case sensitive toggle restricts matches`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`Cake`);
@@ -172,7 +172,7 @@ test(`case sensitive toggle restricts matches`, async () => {
 
 test(`regex search finds pattern matches`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
 
   // Enable regex mode.
@@ -193,7 +193,7 @@ test(`regex search finds pattern matches`, async () => {
 
 test(`invalid regex shows no results instead of error`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
 
   await page.locator(`.search-toggle[data-action="regex"]`).click();
@@ -209,7 +209,7 @@ test(`invalid regex shows no results instead of error`, async () => {
 
 test(`Enter navigates to next match`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`cake`);
@@ -226,7 +226,7 @@ test(`Enter navigates to next match`, async () => {
 
 test(`Shift+Enter navigates to previous match`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`cake`);
@@ -245,7 +245,7 @@ test(`Shift+Enter navigates to previous match`, async () => {
 
 test(`Enter, Shift+Enter and Escape do nothing with another modifier held`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   await page.locator(`.search-input`).fill(`cake`);
   const bar = page.locator(`.search-bar`);
@@ -288,7 +288,7 @@ test(`Escape in the editor closes the search bar only with no modifier held`, as
 
 test(`next/prev buttons navigate matches`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`cake`);
@@ -338,7 +338,7 @@ test(`writing view search does not match markdown syntax`, async () => {
 
 test(`highlights are removed when search bar closes`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`cake`);
@@ -366,7 +366,7 @@ test(`close button closes the search bar`, async () => {
 
 test(`shows "No results" for unmatched query`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`xyznonexistent`);
@@ -379,7 +379,7 @@ test(`shows "No results" for unmatched query`, async () => {
 
 test(`plain text search requires at least 2 characters`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
   const input = page.locator(`.search-input`);
   await input.fill(`c`);
@@ -396,7 +396,7 @@ test(`plain text search requires at least 2 characters`, async () => {
 
 test(`regex search still works with single character`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
   await page.keyboard.press(`${MOD}+f`);
 
   await page.locator(`.search-toggle[data-action="regex"]`).click();
@@ -413,7 +413,7 @@ test(`regex search still works with single character`, async () => {
 
 test(`initial match is closest to cursor position`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
 
   // Place cursor 5 characters into "## Another heading" (offset 60
   // in the textarea) so it sits between "## An" and "other heading".
@@ -445,7 +445,7 @@ test(`initial match is closest to cursor position`, async () => {
   await page.keyboard.press(`Escape`);
 });
 
-test(`writing view search does not highlight in source2 pre`, async () => {
+test(`writing view search does not highlight in source pre`, async () => {
   await loadContent(page, FIXTURE);
   await setWritingView(page);
   await page.keyboard.press(`${MOD}+f`);
@@ -456,7 +456,7 @@ test(`writing view search does not highlight in source2 pre`, async () => {
   const editorMarks = page.locator(`#editor mark.search-highlight`);
   expect(await editorMarks.count()).toBeGreaterThan(0);
 
-  // Source2 pre must not contain any highlights.
+  // Source pre must not contain any highlights.
   const preMarks = page.locator(`.source-v2-wrapper pre mark.search-highlight`);
   expect(await preMarks.count()).toBe(0);
 
@@ -479,9 +479,9 @@ test(`writing view search highlights inside code blocks are placed correctly`, a
   await page.keyboard.press(`Escape`);
 });
 
-test(`closing search preserves cursor position in source2 view`, async () => {
+test(`closing search preserves cursor position in source view`, async () => {
   await loadContent(page, FIXTURE);
-  await setSource2View(page);
+  await setSourceView(page);
 
   const textarea = page.locator(`#editor textarea`);
   await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el, pos) => {

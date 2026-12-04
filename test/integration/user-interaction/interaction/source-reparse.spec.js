@@ -1,7 +1,7 @@
 /**
- * @fileoverview Integration tests for reparsing when leaving source2 mode.
+ * @fileoverview Integration tests for reparsing when leaving source mode.
  *
- * Verifies that edits made in the source2 textarea are correctly parsed
+ * Verifies that edits made in the source textarea are correctly parsed
  * back into a syntax tree when switching to writing or source view (Step 7
  * of the source view migration).
  */
@@ -11,7 +11,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -33,10 +33,10 @@ test.beforeEach(async () => {
   await setWritingView(page);
 });
 
-test.describe(`Source2 reparse on view switch`, () => {
-  test(`edits in source2 are reflected when switching to writing view`, async () => {
+test.describe(`Source reparse on view switch`, () => {
+  test(`edits in source are reflected when switching to writing view`, async () => {
     await loadContent(page, `hello world`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();

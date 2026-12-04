@@ -13,7 +13,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
   writingViewTextAroundCaret,
 } from '../../test-utils.js';
@@ -229,7 +229,7 @@ for (const [place, around] of CARETS) {
       requestAnimationFrame(frame);
     });
 
-    const enteringSource = await measureCaret(page, `source2`);
+    const enteringSource = await measureCaret(page, `source`);
     console.log(`MEASURE entering source ${JSON.stringify(enteringSource)}`);
     expect
       .soft(enteringSource.focused, `the editor has the focus as the source view comes up`)
@@ -282,7 +282,7 @@ for (const [place, around] of CARETS) {
 
 for (const [mode, view] of [
   [`writing`, `writing view`],
-  [`source2`, `source view`],
+  [`source`, `source view`],
 ]) {
   test(`a caret typing line after line past the end of the document stays in view in the ${view}`, async () => {
     const last = `and then plain.`;
@@ -293,7 +293,7 @@ for (const [mode, view] of [
         timeout: 2_000,
       })
       .toEqual({ before: last, after: ``, focused: true });
-    if (mode === `source2`) await setSource2View(page);
+    if (mode === `source`) await setSourceView(page);
 
     for (let line = 1; line <= 60; line++) {
       await page.keyboard.press(`Enter`);

@@ -12,7 +12,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../integration/test-utils.js';
 import { clientPoint, runner } from './runner.js';
@@ -63,7 +63,7 @@ function textBeforeCaret() {
 }
 
 test(`the right arrow key at the end of a link moves the cursor to the next line`, async () => {
-  await setSource2View(page);
+  await setSourceView(page);
   await loadContent(page, `[test](http://example.com)\n\nnext`);
   await setWritingView(page);
   const next = await page.evaluate(() => {
@@ -88,7 +88,7 @@ test(`the right arrow key at the end of a link moves the cursor to the next line
 });
 
 test(`End and Enter on a line that is a link put an empty paragraph after the link`, async () => {
-  await setSource2View(page);
+  await setSourceView(page);
   await loadContent(page, `[test](http://example.com)\n\ntext`);
   await setWritingView(page);
   await page.evaluate(() => {

@@ -10,7 +10,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -180,7 +180,7 @@ test.describe(`Undo`, () => {
       `# Title\n\n<style>\nh1 { color: rgb(255, 0, 0); }\n</style>\n\none\n\ntwo\n\nthree`,
     );
     const before = await getEditorContent();
-    await setSource2View(page);
+    await setSourceView(page);
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
@@ -220,7 +220,7 @@ test.describe(`Double-click selection`, () => {
   test(`double-clicking a word in source view selects the word without the space after it`, async () => {
     await setWritingView(page);
     await loadContent(page, `it better work`);
-    await setSource2View(page);
+    await setSourceView(page);
     const { x, y } = await wordCentre(`better`);
     await page.mouse.dblclick(x, y);
 

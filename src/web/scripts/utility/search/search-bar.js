@@ -3,7 +3,7 @@
  *
  * Supports plain text and regex matching, case-sensitive and
  * case-insensitive modes.  Searches against `syntaxTree.toMarkdown()`
- * in source2 view and `syntaxTree.toBareText()` in writing view, then
+ * in source view and `syntaxTree.toBareText()` in writing view, then
  * maps match offsets back to individual syntax-tree nodes for DOM
  * highlighting.
  */
@@ -160,7 +160,7 @@ export class SearchBar extends SearchBarData {
     this.currentIndex = -1;
     this.updateMatchCount();
     // Return focus to the editor, preserving cursor position.
-    if (this.editor.viewMode === `source2`) {
+    if (this.editor.viewMode === `source`) {
       const textarea = this.editor.container.querySelector(`textarea`);
       textarea?.focus();
     } else {
@@ -260,7 +260,7 @@ export class SearchBar extends SearchBarData {
 
     let cursorDocOffset = 0;
 
-    if (this.editor.viewMode === `source2`) {
+    if (this.editor.viewMode === `source`) {
       /** @type {HTMLTextAreaElement | undefined} */
       const textarea = this.editor.container?.querySelector(`textarea`) ?? undefined;
       cursorDocOffset = textarea?.selectionStart ?? 0;
@@ -316,7 +316,7 @@ export class SearchBar extends SearchBarData {
       return;
     }
 
-    const isSource = this.editor.viewMode === `source2`;
+    const isSource = this.editor.viewMode === `source`;
     this.searchViewMode = this.editor.viewMode;
     /** @type {OffsetMapEntry[]} */
     const map = [];
@@ -331,12 +331,12 @@ export class SearchBar extends SearchBarData {
       let first = isFirst;
       for (const node of nodes) {
         // Containers (quotes, and html-blocks with children) are
-        // virtual: their text is produced by their children.  In source2
+        // virtual: their text is produced by their children.  In source
         // mode their markdown, with its quote markers or tag lines, is
         // handled as a unit.
         if (node.isContainer()) {
           if (isSource) {
-            // Source2 mode: the whole block is one markdown chunk.
+            // Source mode: the whole block is one markdown chunk.
             const text = node.toMarkdown();
             if (!first) {
               pos += 2; // \n\n separator
@@ -518,8 +518,8 @@ export class SearchBar extends SearchBarData {
     this.clearHighlights();
     if (!this.visible || this.matches.length === 0) return;
 
-    if (this.editor.viewMode === `source2`) {
-      this.applySource2Highlights();
+    if (this.editor.viewMode === `source`) {
+      this.applySourceHighlights();
       return;
     }
 
@@ -534,11 +534,11 @@ export class SearchBar extends SearchBarData {
   }
 
   /**
-   * Renders `<mark>` highlight elements into the source2 `<pre>`
+   * Renders `<mark>` highlight elements into the source `<pre>`
    * mirror overlay.  The matches use document-level character
    * offsets which map directly into the textarea/pre text.
    */
-  applySource2Highlights() {
+  applySourceHighlights() {
     const pre = this.editor.container.querySelector(`.source-v2-wrapper pre`);
     const textarea = /** @type {HTMLTextAreaElement} */ (
       this.editor.container.querySelector(`.source-v2-wrapper textarea`)
@@ -594,7 +594,7 @@ export class SearchBar extends SearchBarData {
    * nodes, skipping empty ones, so the accumulated visible text
    * aligns with the `toBareText()` output.
    *
-   * **Code blocks** are a special case: in source2 mode the
+   * **Code blocks** are a special case: in source mode the
    * `toMarkdown()` output includes the fence lines
    * (` ```lang ` / ` ``` `) and the code content, separated by `\n`.
    * The DOM renders these as separate child `<div>` elements

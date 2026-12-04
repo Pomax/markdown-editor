@@ -19,7 +19,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -109,7 +109,7 @@ test.describe(`Italic first word, toggle off`, () => {
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickItalicButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`*text1* text1 text1`);
   });
@@ -126,7 +126,7 @@ test.describe(`Italic first word, toggle off`, () => {
     await dblclickWord(page, firstLineAgain, `text1`, `first`);
     await clickItalicButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 text1 text1`);
   });
@@ -141,7 +141,7 @@ test.describe(`Italic middle word, paragraph 1`, () => {
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickItalicButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 *text1* text1`);
   });
@@ -158,7 +158,7 @@ test.describe(`Italic middle word, paragraph 1`, () => {
     await dblclickWord(page, firstLineAgain, `text1`, `middle`);
     await clickItalicButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 text1 text1`);
   });
@@ -173,7 +173,7 @@ test.describe(`Italic first word, paragraph 2`, () => {
     await dblclickWord(page, secondLine, `text2`, `first`);
     await clickItalicButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line0 = await getSourceLineText(page, 0);
     expect(line0).toBe(`text1 text1 text1`);
     const line1 = await getSourceLineText(page, 2);
@@ -190,7 +190,7 @@ test.describe(`Italic middle word, paragraph 2`, () => {
     await dblclickWord(page, secondLine, `text2`, `middle`);
     await clickItalicButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line0 = await getSourceLineText(page, 0);
     expect(line0).toBe(`text1 text1 text1`);
     const line1 = await getSourceLineText(page, 2);
@@ -329,7 +329,7 @@ test.describe(`Collapsed cursor — italic word under caret`, () => {
     await clickInsideWord(page, firstLine, `text1`, `middle`);
     await clickItalicButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 *text1* text1`);
   });
@@ -343,7 +343,7 @@ test.describe(`Collapsed cursor — italic word under caret`, () => {
     await clickInsideWord(page, firstLine, `text1`, `middle`);
     await clickItalicButton(page);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`text1 text1 text1`);
   });

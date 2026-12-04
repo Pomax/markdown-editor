@@ -121,10 +121,10 @@ pub fn view_writing(window: WebviewWindow, web_contents: State<'_, WebContentsSt
     json!({ "success": true })
 }
 
-/// `view:source2`: switches the renderer to source2 view.
+/// `view:source`: switches the renderer to source view.
 #[tauri::command]
-pub fn view_source2(window: WebviewWindow, web_contents: State<'_, WebContentsState>) -> Value {
-    emit_menu_action(&window, &web_contents, "view:source2", vec![]);
+pub fn view_source(window: WebviewWindow, web_contents: State<'_, WebContentsState>) -> Value {
+    emit_menu_action(&window, &web_contents, "view:source", vec![]);
     json!({ "success": true })
 }
 

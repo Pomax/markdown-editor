@@ -1,8 +1,8 @@
 /**
- * @fileoverview Integration tests for keyboard shortcuts in source2 mode.
+ * @fileoverview Integration tests for keyboard shortcuts in source mode.
  *
  * Verifies that formatting hotkeys (Ctrl+B, Ctrl+I, Ctrl+K, etc.) work
- * in the source2 textarea by triggering the same code path as toolbar
+ * in the source textarea by triggering the same code path as toolbar
  * button clicks, that Ctrl+Z undoes an edit made in either view from
  * either view, that in either view only the key chosen in the Preferences
  * dialog's Undo section redoes, and that shortcuts are exact.
@@ -23,7 +23,7 @@ import {
   loadContent,
   pressLetterInOtherCase,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -50,7 +50,7 @@ test.beforeEach(async () => {
 });
 
 /**
- * Returns the current textarea value in source2 mode.
+ * Returns the current textarea value in source mode.
  * @returns {Promise<string>}
  */
 async function getTextareaValue() {
@@ -65,10 +65,10 @@ async function getEditorContent() {
   return page.evaluate(() => window.editorAPI?.getContent() ?? ``);
 }
 
-test.describe(`Source2 hotkey formatting`, () => {
+test.describe(`Source hotkey formatting`, () => {
   test(`Ctrl+B wraps selected text with ** delimiters`, async () => {
     await loadContent(page, `make this bold`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -82,7 +82,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+I wraps selected text with * delimiters`, async () => {
     await loadContent(page, `make this italic`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -96,7 +96,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+\` wraps selected text with backtick delimiters`, async () => {
     await loadContent(page, `make this code`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -110,7 +110,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+B with collapsed cursor bolds the word under the caret`, async () => {
     await loadContent(page, `bold this word`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -124,7 +124,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Alt+1 changes line to heading 1`, async () => {
     await loadContent(page, `plain paragraph`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -138,7 +138,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Alt+0 changes heading back to paragraph`, async () => {
     await loadContent(page, `## a heading`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -152,7 +152,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+Q toggles blockquote prefix`, async () => {
     await loadContent(page, `a quote`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -166,7 +166,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Tab types a tab character at the caret`, async () => {
     await loadContent(page, `a quote`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -180,7 +180,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Shift+Tab changes nothing and keeps the focus in the textarea`, async () => {
     await loadContent(page, `a quote`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -194,7 +194,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+- wraps selected text with ~~ delimiters`, async () => {
     await loadContent(page, `strike this out`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -208,7 +208,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+ArrowDown wraps selected text with <sub> tags`, async () => {
     await loadContent(page, `H2O`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -222,7 +222,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+ArrowUp wraps selected text with <sup> tags`, async () => {
     await loadContent(page, `x2`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -236,7 +236,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+B toggles unordered list prefix`, async () => {
     await loadContent(page, `a list item`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -250,7 +250,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+N toggles ordered list prefix`, async () => {
     await loadContent(page, `a numbered item`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -264,7 +264,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+X toggles checklist prefix`, async () => {
     await loadContent(page, `a task`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -278,7 +278,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+I opens the image dialog`, async () => {
     await loadContent(page, `some text`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -294,7 +294,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+T opens the table dialog`, async () => {
     await loadContent(page, `some text`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -310,7 +310,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+K opens the link dialog`, async () => {
     await loadContent(page, `some text`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -326,7 +326,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+K with cursor on a word prefills the link text field`, async () => {
     await loadContent(page, `click here please`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -346,7 +346,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+K link dialog inserts markdown link`, async () => {
     await loadContent(page, `click here please`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -365,7 +365,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+K with selected text prefills the link text field`, async () => {
     await loadContent(page, `click here please`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -384,7 +384,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+K with no word under cursor opens dialog with empty text`, async () => {
     await loadContent(page, `hello  world`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -404,7 +404,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+K with selection inserts link replacing the selection`, async () => {
     await loadContent(page, `click here please`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -423,7 +423,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+B with collapsed cursor toggles bold off on already-bold word`, async () => {
     await loadContent(page, `some **bold** text`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -437,7 +437,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+I with collapsed cursor toggles italic off on already-italic word`, async () => {
     await loadContent(page, `some *italic* text`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -451,7 +451,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+- with collapsed cursor toggles strikethrough off`, async () => {
     await loadContent(page, `some ~~struck~~ text`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -465,7 +465,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+\` with collapsed cursor toggles code off on already-code word`, async () => {
     await loadContent(page, `some \`code\` text`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -479,7 +479,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+I with collapsed cursor does not highlight the word`, async () => {
     await loadContent(page, `italic this word`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -498,7 +498,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+ArrowUp with collapsed cursor does not highlight the word`, async () => {
     await loadContent(page, `x squared`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -517,7 +517,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+ArrowDown with collapsed cursor does not highlight the word`, async () => {
     await loadContent(page, `H2O`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -536,7 +536,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+ArrowUp with collapsed cursor toggles superscript off`, async () => {
     await loadContent(page, `x<sup>2</sup> is`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -550,7 +550,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+ArrowDown with collapsed cursor toggles subscript off`, async () => {
     await loadContent(page, `H<sub>2</sub>O`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -564,7 +564,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+ArrowUp on selected subscript text replaces sub with sup`, async () => {
     await loadContent(page, `H<sub>2</sub>O`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -578,7 +578,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+ArrowDown on selected superscript text replaces sup with sub`, async () => {
     await loadContent(page, `x<sup>2</sup>`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -592,7 +592,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+C toggles code-block prefix`, async () => {
     await loadContent(page, `some code`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -606,7 +606,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`Ctrl+Shift+C on an indented list item fences it at its own indentation`, async () => {
     await loadContent(page, `- item\n  - nested item`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -622,7 +622,7 @@ test.describe(`Source2 hotkey formatting`, () => {
 
   test(`applying same format twice with collapsed cursor toggles it off`, async () => {
     await loadContent(page, `some text`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -652,7 +652,7 @@ test.describe(`Undo across views`, () => {
     await page.keyboard.press(END);
     await page.keyboard.type(` more`);
     await expect.poll(getEditorContent).toBe(`start more`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -663,7 +663,7 @@ test.describe(`Undo across views`, () => {
 
   test(`Ctrl+Z in writing view undoes text typed in source view`, async () => {
     await loadContent(page, `start`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -681,7 +681,7 @@ test.describe(`Undo across views`, () => {
 
   test(`Ctrl+Z in source view undoes text typed in source view`, async () => {
     await loadContent(page, `start`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -695,7 +695,7 @@ test.describe(`Undo across views`, () => {
 
   test(`Ctrl+Z in source view leaves the caret where the undone typing was`, async () => {
     await loadContent(page, `one three`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
@@ -913,7 +913,7 @@ test.describe(`Undo and redo by the redo setting`, () => {
       await clickInEditor(pg, pg.locator(`#editor [data-node-id]`).first());
       await pg.keyboard.press(END);
     } else {
-      await setSource2View(pg);
+      await setSourceView(pg);
       await textarea.focus();
       await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) =>
         el.setSelectionRange(5, 5),

@@ -17,7 +17,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../integration/test-utils.js';
 import { clickElement, runner } from './runner.js';
@@ -58,7 +58,7 @@ test(`an image picked with Browse and put in with Insert is shown`, async ({}, t
 });
 
 test(`the paragraph holding an image that does not load, selected with Shift+Home, is removed by Delete`, async () => {
-  await setSource2View(page);
+  await setSourceView(page);
   await loadContent(page, `text\n\n![A screenshot of the editor](./nonsensefilename12345.png)\n\n`);
   await setWritingView(page);
   await page.evaluate(() => {

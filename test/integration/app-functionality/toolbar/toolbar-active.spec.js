@@ -20,7 +20,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -279,7 +279,7 @@ test(`strikethrough button is active when cursor is inside <s> tag`, async () =>
 
 test(`clicking bold button inside <strong> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
-  await setSource2View(page);
+  await setSourceView(page);
 
   const textarea = page.locator(`#editor textarea`);
   await textarea.click();
@@ -296,7 +296,7 @@ test(`clicking bold button inside <strong> tag strips the tag`, async () => {
 
 test(`clicking bold button inside <b> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
-  await setSource2View(page);
+  await setSourceView(page);
 
   const textarea = page.locator(`#editor textarea`);
   await textarea.click();
@@ -313,7 +313,7 @@ test(`clicking bold button inside <b> tag strips the tag`, async () => {
 
 test(`clicking italic button inside <em> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
-  await setSource2View(page);
+  await setSourceView(page);
 
   const textarea = page.locator(`#editor textarea`);
   await textarea.click();
@@ -330,7 +330,7 @@ test(`clicking italic button inside <em> tag strips the tag`, async () => {
 
 test(`clicking italic button inside <i> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
-  await setSource2View(page);
+  await setSourceView(page);
 
   const textarea = page.locator(`#editor textarea`);
   await textarea.click();
@@ -347,7 +347,7 @@ test(`clicking italic button inside <i> tag strips the tag`, async () => {
 
 test(`clicking strikethrough button inside <del> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
-  await setSource2View(page);
+  await setSourceView(page);
 
   const textarea = page.locator(`#editor textarea`);
   await textarea.click();
@@ -364,7 +364,7 @@ test(`clicking strikethrough button inside <del> tag strips the tag`, async () =
 
 test(`clicking strikethrough button inside <s> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
-  await setSource2View(page);
+  await setSourceView(page);
 
   const textarea = page.locator(`#editor textarea`);
   await textarea.click();

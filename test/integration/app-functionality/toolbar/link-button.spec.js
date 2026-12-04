@@ -13,7 +13,7 @@ import {
   getSourceLineText,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -63,7 +63,7 @@ test.describe(`Link button with a selection in writing view`, () => {
     await page.keyboard.press(`Enter`);
     await page.waitForTimeout(200);
 
-    await setSource2View(page);
+    await setSourceView(page);
     const line = await getSourceLineText(page, 0);
     expect(line).toBe(`[docs](https://example.com) are here`);
   });

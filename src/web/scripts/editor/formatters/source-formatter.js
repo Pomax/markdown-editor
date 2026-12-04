@@ -182,14 +182,14 @@ export function applyTextareaEdit(
   textarea.selectionEnd = cursorEnd;
 }
 
-import { Source2FormatterData } from '../types.js';
+import { SourceFormatterData } from '../types.js';
 
 /**
  * Formatter that operates on the textarea's text and selection directly.
- * Used for `source2` view mode.
+ * Used for `source` view mode.
  * @implements {Formatter}
  */
-export class Source2Formatter extends Source2FormatterData {
+export class SourceFormatter extends SourceFormatterData {
   /**
    * @param {import('../renderers/source/index.js').SourceRendererV2} renderer
    */

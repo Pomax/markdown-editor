@@ -205,7 +205,7 @@ export class PreferencesModal extends PreferencesModalData {
                             <label for="default-view-select">View mode on startup</label>
                             <select id="default-view-select" name="defaultView">
                                 <option value="writing">Writing</option>
-                                <option value="source2">Source</option>
+                                <option value="source">Source</option>
                             </select>
                         </div>
                     </fieldset>
@@ -759,7 +759,7 @@ export class PreferencesModal extends PreferencesModalData {
     try {
       const result = await window.pageToBackendBridge.getSetting(`defaultView`);
       if (result.success && result.value) {
-        if (result.value === `source2`) return result.value;
+        if (result.value === `source`) return result.value;
         return `writing`;
       }
     } catch {
@@ -1016,7 +1016,7 @@ export class PreferencesModal extends PreferencesModalData {
     const viewSelect = /** @type {HTMLSelectElement} */ (
       this.dialog.querySelector(`#default-view-select`)
     );
-    const defaultView = viewSelect.value === `source2` ? `source2` : `writing`;
+    const defaultView = viewSelect.value === `source` ? `source` : `writing`;
 
     const fixedCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#page-width-fixed`)

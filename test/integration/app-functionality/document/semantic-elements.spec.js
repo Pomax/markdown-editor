@@ -11,7 +11,7 @@ import {
   getSourceLineText,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -59,7 +59,7 @@ test(`typing at the end of an item with a nested list writes to that item and ke
 
   await expect(page.locator(`#editor > ul > li:first-child > ul > li`)).toHaveText(`Nested`);
 
-  await setSource2View(page);
+  await setSourceView(page);
   expect(await getSourceLineText(page, 0)).toBe(`- AlphaX`);
   expect(await getSourceLineText(page, 1)).toBe(`  - Nested`);
 });

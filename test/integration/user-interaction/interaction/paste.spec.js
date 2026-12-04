@@ -18,7 +18,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
-  setSource2View,
+  setSourceView,
   setWritingView,
 } from '../../test-utils.js';
 
@@ -55,10 +55,10 @@ async function getMarkdown() {
 // clipboard writes from other workers cannot race with ours.
 test.describe.configure({ mode: `serial` });
 
-test.describe(`Paste in source2 view`, () => {
-  test(`multi-line paste with CRLF line endings normalizes to LF in source2 view`, async () => {
+test.describe(`Paste in source view`, () => {
+  test(`multi-line paste with CRLF line endings normalizes to LF in source view`, async () => {
     await loadContent(page, `\n`);
-    await setSource2View(page);
+    await setSourceView(page);
 
     const textarea = page.locator(`#editor textarea`);
     await textarea.click();

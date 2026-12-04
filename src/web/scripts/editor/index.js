@@ -33,9 +33,9 @@ import { LinkHelper } from './content-types/link/link-helper.js';
 import { SourceRendererV2 } from './renderers/source/index.js';
 import { WritingRenderer } from './renderers/writing/index.js';
 import { TreeFormatter } from './formatters/tree-formatter.js';
-import { Source2Formatter } from './formatters/source2-formatter.js';
+import { SourceFormatter } from './formatters/source-formatter.js';
 
-const VIEW_MODES = [`writing`, `source2`];
+const VIEW_MODES = [`writing`, `source`];
 
 /**
  * Main editor class that manages the markdown editing experience.
@@ -86,7 +86,7 @@ export class Editor extends EditorData {
     this.sourceRendererV2 = new SourceRendererV2(this);
     this.renderer = /** @type {WritingRenderer|SourceRendererV2} */ (this.writingRenderer);
     this.treeFormatter = new TreeFormatter(this);
-    this.source2Formatter = new Source2Formatter(this.sourceRendererV2);
+    this.sourceFormatter = new SourceFormatter(this.sourceRendererV2);
     this.undoManager = new UndoManager();
     this.selectionManager = new SelectionManager(this);
     this.cursorManager = new CursorManager(this);
@@ -501,7 +501,7 @@ export class Editor extends EditorData {
 
     this.isRendering = true;
     try {
-      const renderer = this.viewMode === `source2` ? this.sourceRendererV2 : this.writingRenderer;
+      const renderer = this.viewMode === `source` ? this.sourceRendererV2 : this.writingRenderer;
       renderer.fullRender(this.syntaxTree, this.container);
       this.applyDocumentStyle();
     } finally {
@@ -581,7 +581,7 @@ export class Editor extends EditorData {
   renderNodes(hints) {
     if (!this.syntaxTree) return;
 
-    if (this.viewMode === `source2`) {
+    if (this.viewMode === `source`) {
       this.fullRender();
       return;
     }
@@ -846,7 +846,7 @@ export class Editor extends EditorData {
    * @returns {SourceRendererV2|WritingRenderer}
    */
   getRendererForMode(mode) {
-    return mode === `source2` ? this.sourceRendererV2 : this.writingRenderer;
+    return mode === `source` ? this.sourceRendererV2 : this.writingRenderer;
   }
 
   /**
@@ -891,7 +891,7 @@ export class Editor extends EditorData {
    * @returns {Formatter}
    */
   getFormatter() {
-    if (this.viewMode === `source2`) return this.source2Formatter;
+    if (this.viewMode === `source`) return this.sourceFormatter;
     return this.treeFormatter;
   }
 
@@ -947,7 +947,7 @@ export class Editor extends EditorData {
    * @param {number} caret
    */
   async showFromHistory(markdown, caret) {
-    if (this.viewMode === `source2`) {
+    if (this.viewMode === `source`) {
       this.sourceRendererV2.showContent(markdown, caret);
       this.setUnsavedChanges(true);
       return;
