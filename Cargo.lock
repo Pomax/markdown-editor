@@ -2272,6 +2272,7 @@ dependencies = [
  "ashpd",
  "block2",
  "chrono",
+ "dirs",
  "gtk",
  "image",
  "libc",

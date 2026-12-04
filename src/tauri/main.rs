@@ -65,8 +65,16 @@ fn discard_standard_output() {
 }
 
 fn main() {
+    let settings_path = settings_db_path();
+    let settings_dir = settings_path.parent().expect("settings directory");
+    let instance = match claim_instance(settings_dir) {
+        Claim::Handed => return,
+        Claim::Instance(lock) => Some(lock),
+        Claim::Unreachable => None,
+    };
     #[cfg(all(unix, not(debug_assertions)))]
     discard_standard_output();
+    let context = tauri::generate_context!();
     #[cfg(target_os = "macos")]
     if testing_locale() {
         webview_settings::use_testing_locale();
@@ -117,7 +125,7 @@ fn main() {
             style_editor::style_editor_ready,
             style_editor::style_editor_changed,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
             #[cfg(all(feature = "test-hooks", target_os = "macos"))]
             if std::env::var("TESTING").is_ok() {
@@ -127,7 +135,7 @@ fn main() {
             app.manage(std::sync::Mutex::new(menu_builder::MenuBuilder::default()));
             app.manage(WindowTrackerState::default());
             app.manage(style_editor::StyleEditorState::default());
-            init_settings(app);
+            init_settings(app, &settings_path);
             init_file_manager(app);
             if std::env::var("TESTING").is_err() {
                 restore_on_next_load();
@@ -136,13 +144,16 @@ fn main() {
             app.manage(std::sync::Mutex::new(cli_file_path()));
             menu_builder::install_menu(app.handle());
             fit_main_window(app.handle())?;
+            if let Some(lock) = instance {
+                listen_for_launches(app.handle().clone(), lock);
+            }
             #[cfg(all(feature = "test-hooks", target_os = "macos"))]
             mac_input::show_unseen(app.handle(), "main");
             #[cfg(feature = "test-hooks")]
             test_hooks::start(app.handle().clone());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
@@ -171,20 +182,185 @@ fn reopen_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// Opens the settings database (honouring the TESTING settings-directory
-/// override) and makes it available to the commands.
-fn init_settings(app: &tauri::App) {
-    use tauri::Manager;
+/// The app's Tauri configuration, for its identifier.
+const TAURI_CONFIG: &str = include_str!("../../tauri.conf.json");
+
+/// The settings database path: in the app's config directory, the folder
+/// named for the identifier in the user's config directory, unless the
+/// TESTING settings-directory override is set.
+fn settings_db_path() -> std::path::PathBuf {
+    let config: Value = serde_json::from_str(TAURI_CONFIG).expect("parse tauri.conf.json");
+    let identifier = config["identifier"].as_str().expect("app identifier");
     let testing = std::env::var("TESTING").is_ok();
     let testing_dir = std::env::var("TESTING_SETTINGS_DIR").ok();
-    let config_dir = app.path().app_config_dir().expect("app config directory");
-    let path = settings_manager::db_path(&config_dir, testing, testing_dir);
+    let config_dir = dirs::config_dir()
+        .expect("app config directory")
+        .join(identifier);
+    settings_manager::db_path(&config_dir, testing, testing_dir)
+}
+
+/// Opens the settings database at `path` and makes it available to the
+/// commands.
+fn init_settings(app: &tauri::App, path: &std::path::Path) {
+    use tauri::Manager;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
     let settings =
-        settings_manager::SettingsManager::open(&path).expect("open the settings database");
+        settings_manager::SettingsManager::open(path).expect("open the settings database");
     app.manage(std::sync::Mutex::new(settings));
+}
+
+/// The file whose lock the running instance holds for as long as it runs,
+/// in the settings directory.
+const INSTANCE_LOCK: &str = "instance.lock";
+
+/// The file the running instance writes its loopback port and process id
+/// to, in the settings directory.
+const INSTANCE_ADDRESS: &str = "instance.address";
+
+/// How long a launch waits for the running instance: to connect to it, for
+/// its answer, and to become the instance itself.
+const HANDOFF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The running instance's hold on its settings directory: the locked file,
+/// open for as long as the instance runs, and the loopback listener later
+/// launches hand their files to.
+struct InstanceLock {
+    _held: std::fs::File,
+    listener: std::net::TcpListener,
+}
+
+/// What a launch does with the settings directory.
+enum Claim {
+    /// Runs as the instance, holding the lock.
+    Instance(InstanceLock),
+    /// Exits: the running instance took its file.
+    Handed,
+    /// Runs without the lock: the instance holding it did not answer.
+    Unreachable,
+}
+
+/// Makes this process the one instance for the settings directory `dir`,
+/// or hands the file named on the command line to the instance that
+/// already is.
+fn claim_instance(dir: &std::path::Path) -> Claim {
+    let _ = std::fs::create_dir_all(dir);
+    let deadline = std::time::Instant::now() + HANDOFF_TIMEOUT;
+    loop {
+        if let Some(lock) = take_instance_lock(dir) {
+            return Claim::Instance(lock);
+        }
+        if hand_to_instance(dir) {
+            return Claim::Handed;
+        }
+        if std::time::Instant::now() >= deadline {
+            return Claim::Unreachable;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Locks the instance lock file in `dir`, listens on a loopback port, and
+/// writes the port and this process's id to the instance address file, or
+/// returns None when another process holds the lock.
+fn take_instance_lock(dir: &std::path::Path) -> Option<InstanceLock> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(INSTANCE_LOCK))
+        .ok()?;
+    file.try_lock().ok()?;
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).ok()?;
+    let port = listener.local_addr().ok()?.port();
+    std::fs::write(
+        dir.join(INSTANCE_ADDRESS),
+        format!("{port} {}", std::process::id()),
+    )
+    .ok()?;
+    Some(InstanceLock {
+        _held: file,
+        listener,
+    })
+}
+
+/// Hands the file named on the command line, as an absolute path, to the
+/// instance whose address is in `dir`, after letting that instance take the
+/// foreground, and returns whether the instance answered that it took it.
+fn hand_to_instance(dir: &std::path::Path) -> bool {
+    use std::io::{Read, Write};
+    let Ok(address) = std::fs::read_to_string(dir.join(INSTANCE_ADDRESS)) else {
+        return false;
+    };
+    let mut fields = address.split_whitespace();
+    let port = fields.next().and_then(|field| field.parse::<u16>().ok());
+    let pid = fields.next().and_then(|field| field.parse::<u32>().ok());
+    let (Some(port), Some(pid)) = (port, pid) else {
+        return false;
+    };
+    let address = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port));
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&address, HANDOFF_TIMEOUT) else {
+        return false;
+    };
+    // Safe: takes only a process id, and fails harmlessly for a stale one.
+    #[cfg(windows)]
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
+    #[cfg(not(windows))]
+    let _ = pid;
+    let file_path = cli_file_path()
+        .and_then(|path| std::path::absolute(path).ok())
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let _ = stream.set_read_timeout(Some(HANDOFF_TIMEOUT));
+    let mut answer = String::new();
+    stream.write_all(file_path.as_bytes()).is_ok()
+        && stream.shutdown(std::net::Shutdown::Write).is_ok()
+        && stream.read_to_string(&mut answer).is_ok()
+        && answer == "ok"
+}
+
+/// Opens the file each later launch hands over in a tab of its own, or
+/// switches to its tab, and brings the main window to the front, for as
+/// long as the app runs. A launch is answered only while the main window
+/// is open, so one that reaches an instance that is closing waits for the
+/// lock instead.
+fn listen_for_launches(app: tauri::AppHandle, lock: InstanceLock) {
+    use std::io::{Read, Write};
+    use tauri::Manager;
+    std::thread::spawn(move || {
+        let InstanceLock { _held, listener } = lock;
+        for mut stream in listener.incoming().flatten() {
+            let _ = stream.set_read_timeout(Some(HANDOFF_TIMEOUT));
+            let mut file_path = String::new();
+            if stream.read_to_string(&mut file_path).is_err()
+                || app.get_webview_window("main").is_none()
+            {
+                continue;
+            }
+            if !file_path.is_empty() {
+                open_cli_file(&app, &file_path);
+            }
+            bring_to_front(&app);
+            let _ = stream.write_all(b"ok");
+        }
+    });
+}
+
+/// Brings the main window to the front, unminimized, once it has been
+/// shown.
+fn bring_to_front(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let shown = app
+        .try_state::<WindowTrackerState>()
+        .is_some_and(|tracker| tracker.lock().expect("window tracker lock").shown);
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if shown {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
 }
 
 /// Seeds the file manager with the recent files list stored in settings.
