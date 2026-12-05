@@ -40,6 +40,7 @@ So this is that. It's a markdown editor that does what I need.
 - This editor will not get slower the larger your document is.
 - LaTeX math support (using LaTeX delimiters, not TeX delimiters).
   - (only blocks only for now, because inline math is questionable math)
+- Mermaid diagram support, for code blocks with the `mermaid` language tag.
 
 ## Running from source
 
@@ -79,6 +80,8 @@ For Windows users, run `scripts\run.bat`, for MacOS and Linux, run `./scripts/ru
 ### Testing
 
 You run the regular test suite using the `scripts\test.bat` or `./scripts/test.sh` scripts. Nice and simple. This will run linting, formatting, consistency testing, unit testing, the backend's Rust tests, integration testing, and browser testing.
+
+To run only the backend's Rust tests, pass `rust` as the first argument, followed by any test name filters, e.g. `scripts\test.bat rust mermaid_bundle` or `./scripts/test.sh rust mermaid_bundle`.
 
 To also run the real app tests, run `npm run test:real-input`. This will either hijack your real keyboard and mouse to drive the app, or it'll try to use virtual input devices and you're probably going to be told by your OS that you need to do one or more things to allow these tests to actually run correctly.
 

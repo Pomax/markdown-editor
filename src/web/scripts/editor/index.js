@@ -31,6 +31,7 @@ import { ImageHelper } from './content-types/image/image-helper.js';
 import { MediaHelper } from './content-types/media/media-helper.js';
 import { LinkHelper } from './content-types/link/link-helper.js';
 import { SourceRendererV2 } from './renderers/source/index.js';
+import { applyDocumentStyle } from './renderers/writing/document-style.js';
 import { WritingRenderer } from './renderers/writing/index.js';
 import { TreeFormatter } from './formatters/tree-formatter.js';
 import { SourceFormatter } from './formatters/source-formatter.js';
@@ -515,9 +516,7 @@ export class Editor extends EditorData {
    * shows the document, and takes it out of the head in the source view.
    */
   applyDocumentStyle() {
-    this.writingRenderer.applyDocumentStyle(
-      this.viewMode === `writing` ? this.documentStyle() : ``,
-    );
+    applyDocumentStyle(this.container, this.viewMode === `writing` ? this.documentStyle() : ``);
   }
 
   /**

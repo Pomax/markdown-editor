@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 unset CDPATH
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
+if [ "$1" = rust ]; then
+  shift
+  cd "$root" || exit 1
+  npm run test:rust -- "$@"
+  exit
+fi
 args=()
 for arg in "$@"; do
   if [ "${arg#-}" = "$arg" ]; then

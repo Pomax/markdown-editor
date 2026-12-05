@@ -15,6 +15,7 @@ import { join } from 'node:path';
 const FILES = {
   'katex/katex.min.js': `katex/dist/katex.min.js`,
   'katex/katex.min.css': `katex/dist/katex.min.css`,
+  'mermaid/mermaid.min.js': `mermaid/dist/mermaid.min.js`,
   'codemirror/index.js': `codemirror/dist/index.js`,
   '@codemirror/autocomplete/index.js': `@codemirror/autocomplete/dist/index.js`,
   '@codemirror/commands/index.js': `@codemirror/commands/dist/index.js`,
@@ -34,6 +35,12 @@ const FILES = {
   'style-mod/index.js': `style-mod/src/style-mod.js`,
   'w3c-keyname/index.js': `w3c-keyname/index.js`,
 };
+
+/**
+ * The files of FILES that the app does not embed as they are, but unpacks
+ * from `build/<name>.br`, the file brotli-compressed, as it starts.
+ */
+export const COMPRESSED_FILES = new Set([`mermaid/mermaid.min.js`]);
 
 /**
  * The folder of the fonts the KaTeX stylesheet loads, from beside it.

@@ -6,7 +6,7 @@
 
 /// <reference path="../../../../types.d.ts" />
 
-import { scopedCss } from '../../editor/renderers/writing/index.js';
+import { scopedCss } from '../../editor/renderers/writing/document-style.js';
 
 /**
  * CSS custom properties the preferences dialog sets on the root element.

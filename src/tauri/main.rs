@@ -11,6 +11,8 @@ mod ipc_handler;
 mod mac_input;
 mod media_protocol;
 mod menu_builder;
+#[cfg(any(not(dev), test))]
+mod mermaid_bundle;
 mod message_box;
 mod settings_manager;
 mod style_editor;
@@ -74,7 +76,10 @@ fn main() {
     };
     #[cfg(all(unix, not(debug_assertions)))]
     discard_standard_output();
-    let context = tauri::generate_context!();
+    #[cfg_attr(dev, allow(unused_mut))]
+    let mut context = tauri::generate_context!();
+    #[cfg(not(dev))]
+    mermaid_bundle::serve(&mut context);
     #[cfg(target_os = "macos")]
     if testing_locale() {
         webview_settings::use_testing_locale();
