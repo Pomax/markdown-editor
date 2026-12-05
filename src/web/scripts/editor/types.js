@@ -178,6 +178,8 @@ export class RangeOperationsData {
   editor;
   /** @type {number} */
   selectAllLevel = 0;
+  /** @type {SyntaxNode | undefined} */
+  selectAllNode = undefined;
 }
 
 export class TableManagerData {
