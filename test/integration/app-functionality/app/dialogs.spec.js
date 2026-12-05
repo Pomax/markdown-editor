@@ -397,11 +397,12 @@ test(`shrinking a table and choosing Cancel keeps the table`, async () => {
 const CHANGED = `Changed before closing.`;
 
 /**
- * Launches an app of its own with the given file, or a new document, and
- * changes its text without saving it.
+ * Closes the spec's app, then launches an app of its own with the given
+ * file, or a new document, and changes its text without saving it.
  * @param {string} [filePath]
  */
 async function launchUnsaved(filePath) {
+  await closeApp(app);
   const launched = await launchApp(filePath ? [filePath] : []);
   if (filePath) {
     await launched.page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
@@ -447,7 +448,9 @@ test(`closing with unsaved changes and choosing Cancel keeps the window and the 
     expect(await closing.page.evaluate(() => window.editorAPI?.getContent())).toBe(CHANGED);
     expect(fs.readFileSync(filePath, `utf-8`)).toBe(loremContent);
   } finally {
+    await closing.app.setMessageBoxResponse(1);
     await closeApp(closing.app);
+    await expect.poll(() => windowOpen(closing.app)).toBe(false);
   }
 });
 

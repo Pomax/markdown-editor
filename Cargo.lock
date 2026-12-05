@@ -2271,6 +2271,7 @@ version = "3.4.2"
 dependencies = [
  "ashpd",
  "block2",
+ "brotli-decompressor",
  "chrono",
  "dirs",
  "gtk",
