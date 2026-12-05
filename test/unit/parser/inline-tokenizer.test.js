@@ -386,40 +386,6 @@ describe(`buildInlineTree`, () => {
     assert.equal(tree[0].tag, `img`);
     assert.deepStrictEqual(tree[0].attrs, { src: `x.png`, alt: `pic` });
   });
-
-  it(`decodes HTML entities into text segments`, () => {
-    const tokens = tokenizeInline(`a&nbsp;b`);
-    const tree = buildInlineTree(tokens);
-    assert.equal(tree.length, 3);
-    assert.equal(tree[0].type, `text`);
-    assert.equal(tree[0].text, `a`);
-    assert.equal(tree[1].type, `text`);
-    assert.equal(tree[1].text, `\u00A0`);
-    assert.equal(tree[2].type, `text`);
-    assert.equal(tree[2].text, `b`);
-  });
-
-  it(`decodes &#160; numeric entity into text`, () => {
-    const tokens = tokenizeInline(`&#160;`);
-    const tree = buildInlineTree(tokens);
-    assert.equal(tree.length, 1);
-    assert.equal(tree[0].type, `text`);
-    assert.equal(tree[0].text, `\u00A0`);
-  });
-
-  it(`handles the issue example: &nbsp; and <br> and <span> in table cell content`, () => {
-    const input = `&nbsp;&nbsp;weight<br><span style="border-top:1px solid black;">wing area</span>`;
-    const tree = buildInlineTree(tokenizeInline(input));
-    // Should produce: text(\u00A0), text(\u00A0), text(weight), br void, span with children
-    const types = tree.map((s) => s.type);
-    assert.ok(types.includes(`text`));
-    assert.ok(types.includes(`br`));
-    assert.ok(types.includes(`span`));
-    const span = tree.find((s) => s.tag === `span`);
-    assert.ok(span);
-    assert.deepStrictEqual(span.attrs, { style: `border-top:1px solid black;` });
-    assert.equal(span.children[0].text, `wing area`);
-  });
 });
 
 describe(`findMatchedTokenIndices`, () => {

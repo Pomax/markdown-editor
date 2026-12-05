@@ -84,74 +84,34 @@ function parseHTMLAttributes(str) {
 // HTML entity decoding
 
 /**
- * Common named HTML entity map.
- * @type {Record<string, string>}
+ * The element whose content the webview's HTML parser decodes
+ * character references in.
+ * @type {HTMLTextAreaElement | undefined}
  */
-const NAMED_ENTITIES = {
-  amp: `&`,
-  lt: `<`,
-  gt: `>`,
-  quot: `"`,
-  apos: `'`,
-  nbsp: `\u00A0`,
-  ndash: `\u2013`,
-  mdash: `\u2014`,
-  lsquo: `\u2018`,
-  rsquo: `\u2019`,
-  ldquo: `\u201C`,
-  rdquo: `\u201D`,
-  bull: `\u2022`,
-  hellip: `\u2026`,
-  copy: `\u00A9`,
-  reg: `\u00AE`,
-  trade: `\u2122`,
-  times: `\u00D7`,
-  divide: `\u00F7`,
-  laquo: `\u00AB`,
-  raquo: `\u00BB`,
-  cent: `\u00A2`,
-  pound: `\u00A3`,
-  yen: `\u00A5`,
-  euro: `\u20AC`,
-  deg: `\u00B0`,
-  micro: `\u00B5`,
-  para: `\u00B6`,
-  middot: `\u00B7`,
-  frac14: `\u00BC`,
-  frac12: `\u00BD`,
-  frac34: `\u00BE`,
-  iexcl: `\u00A1`,
-  iquest: `\u00BF`,
-  sect: `\u00A7`,
-  uml: `\u00A8`,
-  macr: `\u00AF`,
-  acute: `\u00B4`,
-  cedil: `\u00B8`,
-  ensp: `\u2002`,
-  emsp: `\u2003`,
-  thinsp: `\u2009`,
-  zwnj: `\u200C`,
-  zwj: `\u200D`,
-  lrm: `\u200E`,
-  rlm: `\u200F`,
-};
+let referenceDecoder;
 
 /**
- * Decodes a single HTML entity reference to its character.
- * @param {string} raw - e.g. `&nbsp;`, `&#160;`, `&#x00A0;`
- * @returns {string} The decoded character, or the raw string if unrecognised.
+ * Decodes a single HTML character reference with the webview's own HTML
+ * parser.
+ * @param {string} raw - e.g. `&larr;`, `&#160;`, `&#x00A0;`
+ * @returns {string} The text the webview decodes it to.
  */
-function decodeHTMLEntity(raw) {
-  const inner = raw.slice(1, -1); // strip & and ;
-  if (inner.startsWith(`#x`) || inner.startsWith(`#X`)) {
-    const code = Number.parseInt(inner.slice(2), 16);
-    return Number.isNaN(code) ? raw : String.fromCodePoint(code);
-  }
-  if (inner.startsWith(`#`)) {
-    const code = Number.parseInt(inner.slice(1), 10);
-    return Number.isNaN(code) ? raw : String.fromCodePoint(code);
-  }
-  return NAMED_ENTITIES[inner] ?? raw;
+export function decodeHTMLEntity(raw) {
+  referenceDecoder ??= document.createElement(`textarea`);
+  referenceDecoder.innerHTML = raw;
+  return referenceDecoder.value;
+}
+
+/**
+ * Inline markdown with each character reference in it decoded, and the
+ * rest of it as written.
+ * @param {string} input
+ * @returns {string}
+ */
+export function decodeCharacterReferences(input) {
+  return tokenizeInline(input)
+    .map((token) => (token.type === `html-entity` ? decodeHTMLEntity(token.raw) : token.raw))
+    .join(``);
 }
 
 //  Tokenizer
