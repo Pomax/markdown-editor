@@ -103,8 +103,12 @@ const MOD_KEY = isMac ? `cmd` : `ctrl`;
  * A modal dialog for editing application preferences.
  */
 export class PreferencesModal extends PreferencesModalData {
-  constructor() {
+  /**
+   * @param {AppSettings} [settings] - The app's settings, shared with the rest of the page
+   */
+  constructor(settings = {}) {
     super();
+    this.settings = settings;
   }
 
   /**
@@ -633,21 +637,21 @@ export class PreferencesModal extends PreferencesModalData {
   }
 
   /**
-   * Opens the preferences modal, loading current values from the database.
+   * Opens the preferences modal, filled in from the app's settings.
    */
-  async open() {
+  open() {
     this.build();
     if (!this.dialog || this.dialog.open) return;
 
     // Load saved default view setting
-    const defaultView = await this.loadDefaultView();
+    const defaultView = this.loadDefaultView();
     const viewSelect = /** @type {HTMLSelectElement} */ (
       this.dialog.querySelector(`#default-view-select`)
     );
     viewSelect.value = defaultView;
 
     // Load saved page-width setting
-    const pageWidth = await this.loadPageWidth();
+    const pageWidth = this.loadPageWidth();
     const fixedCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#page-width-fixed`)
     );
@@ -663,7 +667,7 @@ export class PreferencesModal extends PreferencesModalData {
     }
 
     // Load saved margins (fall back to CSS defaults)
-    const margins = await this.loadMargins();
+    const margins = this.loadMargins();
 
     this.getInput(this.dialog, `margin-top`).value = String(margins.top);
     this.getInput(this.dialog, `margin-right`).value = String(margins.right);
@@ -685,20 +689,20 @@ export class PreferencesModal extends PreferencesModalData {
     this.updateDisabledState(this.dialog);
 
     // Load saved colors
-    const colors = await this.loadColors();
+    const colors = this.loadColors();
     this.getInput(this.dialog, `color-page-bg`).value = colors.pageBg;
     this.getInput(this.dialog, `color-page-bg-hex`).value = colors.pageBg;
     this.getInput(this.dialog, `color-page-text`).value = colors.pageText;
     this.getInput(this.dialog, `color-page-text-hex`).value = colors.pageText;
 
     // Load TOC settings
-    const tocVisible = await this.loadTocVisible();
+    const tocVisible = this.loadTocVisible();
     const tocVisibleCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#toc-visible`)
     );
     tocVisibleCb.checked = tocVisible;
 
-    const tocPosition = await this.loadTocPosition();
+    const tocPosition = this.loadTocPosition();
     const tocPositionSelect = /** @type {HTMLSelectElement} */ (
       this.dialog.querySelector(`#toc-position-select`)
     );
@@ -708,15 +712,15 @@ export class PreferencesModal extends PreferencesModalData {
     const toolbarVisibleCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#toolbar-visible`)
     );
-    toolbarVisibleCb.checked = await this.loadToolbarVisible();
+    toolbarVisibleCb.checked = this.loadToolbarVisible();
     const toolbarPositionSelect = /** @type {HTMLSelectElement} */ (
       this.dialog.querySelector(`#toolbar-position-select`)
     );
-    toolbarPositionSelect.value = await this.loadToolbarPosition();
-    this.getInput(this.dialog, `toolbar-docked`).checked = await this.loadToolbarDocked();
+    toolbarPositionSelect.value = this.loadToolbarPosition();
+    this.getInput(this.dialog, `toolbar-docked`).checked = this.loadToolbarDocked();
 
     // Load image handling settings
-    const ensureLocalPaths = await this.loadEnsureLocalPaths();
+    const ensureLocalPaths = this.loadEnsureLocalPaths();
     const ensureLocalPathsCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#ensure-local-paths`)
     );
@@ -726,16 +730,16 @@ export class PreferencesModal extends PreferencesModalData {
     const highlightCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#highlight-active-element`)
     );
-    highlightCb.checked = await this.loadHighlightActiveElement();
+    highlightCb.checked = this.loadHighlightActiveElement();
 
-    const detailsClosed = await this.loadDetailsClosed();
+    const detailsClosed = this.loadDetailsClosed();
     const detailsClosedCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#details-closed`)
     );
     detailsClosedCb.checked = detailsClosed;
 
     // Load undo settings
-    this.getInput(this.dialog, `redo-with-shift-z`).checked = await this.loadRedoWithShiftZ();
+    this.getInput(this.dialog, `redo-with-shift-z`).checked = this.loadRedoWithShiftZ();
 
     this.dialog.showModal();
   }
@@ -750,261 +754,140 @@ export class PreferencesModal extends PreferencesModalData {
   }
 
   /**
-   * Loads the default view mode from the settings database.
-   * @returns {Promise<ViewMode>}
+   * A boolean setting from the app's settings, or its default when it is not set.
+   * @param {string} key
+   * @param {boolean} fallback
+   * @returns {boolean}
    */
-  async loadDefaultView() {
-    if (!window.pageToBackendBridge) return DEFAULT_VIEW_MODE;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`defaultView`);
-      if (result.success && result.value) {
-        if (result.value === `source`) return result.value;
-        return `writing`;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_VIEW_MODE;
+  loadFlag(key, fallback) {
+    const value = this.settings[key];
+    return value === undefined ? fallback : !!value;
   }
 
   /**
-   * Loads the current page-width setting from the settings database.
-   * @returns {Promise<{ useFixed: boolean, width: number, unit: 'px' | 'mm' }>}
+   * The default view mode in the app's settings.
+   * @returns {ViewMode}
    */
-  async loadPageWidth() {
-    if (!window.pageToBackendBridge) return { ...DEFAULT_PAGE_WIDTH };
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`pageWidth`);
-      if (result.success && result.value) {
-        return {
-          useFixed: result.value.useFixed ?? DEFAULT_PAGE_WIDTH.useFixed,
-          width: result.value.width ?? DEFAULT_PAGE_WIDTH.width,
-          unit: result.value.unit ?? DEFAULT_PAGE_WIDTH.unit,
-        };
-      }
-    } catch {
-      // Fall through to defaults
-    }
-
-    return { ...DEFAULT_PAGE_WIDTH };
+  loadDefaultView() {
+    const value = this.settings.defaultView;
+    if (!value) return DEFAULT_VIEW_MODE;
+    return value === `source` ? `source` : `writing`;
   }
 
   /**
-   * Loads the current margin values from the settings database.
-   * @returns {Promise<{ top: number, right: number, bottom: number, left: number }>}
+   * The page-width setting in the app's settings.
+   * @returns {{ useFixed: boolean, width: number, unit: 'px' | 'mm' }}
    */
-  async loadMargins() {
-    if (!window.pageToBackendBridge) return { ...DEFAULT_MARGINS };
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`margins`);
-      if (result.success && result.value) {
-        return {
-          top: result.value.top ?? DEFAULT_MARGINS.top,
-          right: result.value.right ?? DEFAULT_MARGINS.right,
-          bottom: result.value.bottom ?? DEFAULT_MARGINS.bottom,
-          left: result.value.left ?? DEFAULT_MARGINS.left,
-        };
-      }
-    } catch {
-      // Fall through to defaults
-    }
-
-    return { ...DEFAULT_MARGINS };
+  loadPageWidth() {
+    const value = this.settings.pageWidth;
+    if (!value) return { ...DEFAULT_PAGE_WIDTH };
+    return {
+      useFixed: value.useFixed ?? DEFAULT_PAGE_WIDTH.useFixed,
+      width: value.width ?? DEFAULT_PAGE_WIDTH.width,
+      unit: value.unit ?? DEFAULT_PAGE_WIDTH.unit,
+    };
   }
 
   /**
-   * Loads the current color values from the settings database.
-   * @returns {Promise<{ pageBg: string, pageText: string }>}
+   * The margin values in the app's settings.
+   * @returns {{ top: number, right: number, bottom: number, left: number }}
    */
-  async loadColors() {
-    if (!window.pageToBackendBridge) return { ...DEFAULT_COLORS };
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`colors`);
-      if (result.success && result.value) {
-        return {
-          pageBg: result.value.pageBg ?? DEFAULT_COLORS.pageBg,
-          pageText: result.value.pageText ?? DEFAULT_COLORS.pageText,
-        };
-      }
-    } catch {
-      // Fall through to defaults
-    }
-
-    return { ...DEFAULT_COLORS };
+  loadMargins() {
+    const value = this.settings.margins;
+    if (!value) return { ...DEFAULT_MARGINS };
+    return {
+      top: value.top ?? DEFAULT_MARGINS.top,
+      right: value.right ?? DEFAULT_MARGINS.right,
+      bottom: value.bottom ?? DEFAULT_MARGINS.bottom,
+      left: value.left ?? DEFAULT_MARGINS.left,
+    };
   }
 
   /**
-   * Loads the TOC visibility setting from the settings database.
-   * @returns {Promise<boolean>}
+   * The color values in the app's settings.
+   * @returns {{ pageBg: string, pageText: string }}
    */
-  async loadTocVisible() {
-    if (!window.pageToBackendBridge) return DEFAULT_TOC_VISIBLE;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`tocVisible`);
-      if (result.success && result.value !== undefined) {
-        return !!result.value;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_TOC_VISIBLE;
+  loadColors() {
+    const value = this.settings.colors;
+    if (!value) return { ...DEFAULT_COLORS };
+    return {
+      pageBg: value.pageBg ?? DEFAULT_COLORS.pageBg,
+      pageText: value.pageText ?? DEFAULT_COLORS.pageText,
+    };
   }
 
   /**
-   * Loads the TOC position setting from the settings database.
-   * @returns {Promise<TocPosition>}
+   * The TOC visibility setting in the app's settings.
+   * @returns {boolean}
    */
-  async loadTocPosition() {
-    if (!window.pageToBackendBridge) return DEFAULT_TOC_POSITION;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`tocPosition`);
-      if (result.success && result.value) {
-        return result.value === `right` ? `right` : `left`;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_TOC_POSITION;
+  loadTocVisible() {
+    return this.loadFlag(`tocVisible`, DEFAULT_TOC_VISIBLE);
   }
 
   /**
-   * Loads the toolbar visibility setting from the settings database.
-   * @returns {Promise<boolean>}
+   * The TOC position setting in the app's settings.
+   * @returns {TocPosition}
    */
-  async loadToolbarVisible() {
-    if (!window.pageToBackendBridge) return DEFAULT_TOOLBAR_VISIBLE;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`toolbarVisible`);
-      if (result.success && result.value !== undefined) {
-        return !!result.value;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_TOOLBAR_VISIBLE;
+  loadTocPosition() {
+    const value = this.settings.tocPosition;
+    if (!value) return DEFAULT_TOC_POSITION;
+    return value === `right` ? `right` : `left`;
   }
 
   /**
-   * Loads the toolbar position setting from the settings database.
-   * @returns {Promise<ToolbarPosition>}
+   * The toolbar visibility setting in the app's settings.
+   * @returns {boolean}
    */
-  async loadToolbarPosition() {
-    if (!window.pageToBackendBridge) return DEFAULT_TOOLBAR_POSITION;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`toolbarPosition`);
-      if (result.success) return toolbarPosition(result.value);
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_TOOLBAR_POSITION;
+  loadToolbarVisible() {
+    return this.loadFlag(`toolbarVisible`, DEFAULT_TOOLBAR_VISIBLE);
   }
 
   /**
-   * Loads whether the toolbar is docked from the settings database.
-   * @returns {Promise<boolean>}
+   * The toolbar position setting in the app's settings.
+   * @returns {ToolbarPosition}
    */
-  async loadToolbarDocked() {
-    if (!window.pageToBackendBridge) return DEFAULT_TOOLBAR_DOCKED;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`toolbarDocked`);
-      if (result.success && result.value !== undefined) {
-        return !!result.value;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_TOOLBAR_DOCKED;
+  loadToolbarPosition() {
+    return toolbarPosition(this.settings.toolbarPosition);
   }
 
   /**
-   * Loads the "ensure local paths" setting from the settings database.
-   * @returns {Promise<boolean>}
+   * Whether the toolbar is docked, in the app's settings.
+   * @returns {boolean}
    */
-  async loadEnsureLocalPaths() {
-    if (!window.pageToBackendBridge) return DEFAULT_ENSURE_LOCAL_PATHS;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`ensureLocalPaths`);
-      if (result.success && result.value !== undefined) {
-        return !!result.value;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_ENSURE_LOCAL_PATHS;
+  loadToolbarDocked() {
+    return this.loadFlag(`toolbarDocked`, DEFAULT_TOOLBAR_DOCKED);
   }
 
   /**
-   * Loads the highlight-active-element setting from the settings database.
-   * @returns {Promise<boolean>}
+   * The "ensure local paths" setting in the app's settings.
+   * @returns {boolean}
    */
-  async loadHighlightActiveElement() {
-    if (!window.pageToBackendBridge) return DEFAULT_HIGHLIGHT_ACTIVE_ELEMENT;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`highlightActiveElement`);
-      if (result.success && result.value !== undefined) {
-        return !!result.value;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_HIGHLIGHT_ACTIVE_ELEMENT;
+  loadEnsureLocalPaths() {
+    return this.loadFlag(`ensureLocalPaths`, DEFAULT_ENSURE_LOCAL_PATHS);
   }
 
   /**
-   * Loads the details-closed setting from the settings database.
-   * @returns {Promise<boolean>}
+   * The highlight-active-element setting in the app's settings.
+   * @returns {boolean}
    */
-  async loadDetailsClosed() {
-    if (!window.pageToBackendBridge) return DEFAULT_DETAILS_CLOSED;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`detailsClosed`);
-      if (result.success && result.value !== undefined) {
-        return !!result.value;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_DETAILS_CLOSED;
+  loadHighlightActiveElement() {
+    return this.loadFlag(`highlightActiveElement`, DEFAULT_HIGHLIGHT_ACTIVE_ELEMENT);
   }
 
   /**
-   * Loads the redo key setting from the settings database.
-   * @returns {Promise<boolean>}
+   * The details-closed setting in the app's settings.
+   * @returns {boolean}
    */
-  async loadRedoWithShiftZ() {
-    if (!window.pageToBackendBridge) return DEFAULT_REDO_WITH_SHIFT_Z;
+  loadDetailsClosed() {
+    return this.loadFlag(`detailsClosed`, DEFAULT_DETAILS_CLOSED);
+  }
 
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`redoWithShiftZ`);
-      if (result.success && result.value !== undefined) {
-        return !!result.value;
-      }
-    } catch {
-      // Fall through to default
-    }
-
-    return DEFAULT_REDO_WITH_SHIFT_Z;
+  /**
+   * The redo key setting in the app's settings.
+   * @returns {boolean}
+   */
+  loadRedoWithShiftZ() {
+    return this.loadFlag(`redoWithShiftZ`, DEFAULT_REDO_WITH_SHIFT_Z);
   }
 
   /**
@@ -1084,67 +967,29 @@ export class PreferencesModal extends PreferencesModalData {
 
     const redoWithShiftZ = this.getInput(this.dialog, `redo-with-shift-z`).checked;
 
-    // Persist to database
+    /** @type {AppSettings} */
+    const changed = {
+      defaultView,
+      pageWidth,
+      margins,
+      colors,
+      tocVisible,
+      tocPosition,
+      toolbarVisible,
+      toolbarPosition: toolbarPositionValue,
+      toolbarDocked,
+      ensureLocalPaths,
+      highlightActiveElement,
+      detailsClosed,
+      redoWithShiftZ,
+    };
+    Object.assign(this.settings, changed);
     if (window.pageToBackendBridge) {
-      await window.pageToBackendBridge.setSetting(`defaultView`, defaultView);
-      await window.pageToBackendBridge.setSetting(`pageWidth`, pageWidth);
-      await window.pageToBackendBridge.setSetting(`margins`, margins);
-      await window.pageToBackendBridge.setSetting(`colors`, colors);
-      await window.pageToBackendBridge.setSetting(`tocVisible`, tocVisible);
-      await window.pageToBackendBridge.setSetting(`tocPosition`, tocPosition);
-      await window.pageToBackendBridge.setSetting(`toolbarVisible`, toolbarVisible);
-      await window.pageToBackendBridge.setSetting(`toolbarPosition`, toolbarPositionValue);
-      await window.pageToBackendBridge.setSetting(`toolbarDocked`, toolbarDocked);
-      await window.pageToBackendBridge.setSetting(`ensureLocalPaths`, ensureLocalPaths);
-      await window.pageToBackendBridge.setSetting(`highlightActiveElement`, highlightActiveElement);
-      await window.pageToBackendBridge.setSetting(`detailsClosed`, detailsClosed);
-      await window.pageToBackendBridge.setSetting(`redoWithShiftZ`, redoWithShiftZ);
+      for (const [key, value] of Object.entries(changed)) {
+        await window.pageToBackendBridge.setSetting(key, value);
+      }
     }
-
-    // Apply to CSS immediately
-    applyPageWidth(pageWidth);
-    applyMargins(margins);
-    applyColors(colors);
-    applyHighlightActiveElement(highlightActiveElement);
-
-    // Apply TOC settings via custom event so the App class can handle it
-    document.dispatchEvent(
-      new CustomEvent(`toc:settingsChanged`, {
-        detail: { visible: tocVisible, position: tocPosition },
-      }),
-    );
-
-    // Apply toolbar settings via custom event so the App class can handle it
-    document.dispatchEvent(
-      new CustomEvent(`toolbar:settingsChanged`, {
-        detail: {
-          visible: toolbarVisible,
-          position: toolbarPositionValue,
-          docked: toolbarDocked,
-        },
-      }),
-    );
-
-    // Notify listeners about image handling settings
-    document.dispatchEvent(
-      new CustomEvent(`imageHandling:settingsChanged`, {
-        detail: { ensureLocalPaths },
-      }),
-    );
-
-    // Notify listeners about content settings
-    document.dispatchEvent(
-      new CustomEvent(`content:settingsChanged`, {
-        detail: { detailsClosed },
-      }),
-    );
-
-    // Notify listeners about undo settings
-    document.dispatchEvent(
-      new CustomEvent(`undo:settingsChanged`, {
-        detail: { redoWithShiftZ },
-      }),
-    );
+    document.dispatchEvent(new CustomEvent(`settings:changed`));
 
     this.close();
   }

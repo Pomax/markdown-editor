@@ -243,7 +243,7 @@ export class MenuHandler extends MenuHandlerData {
    */
   handlePreferences() {
     if (!this.preferencesModal) {
-      this.preferencesModal = new PreferencesModal();
+      this.preferencesModal = new PreferencesModal(this.editor.settings);
     }
     this.preferencesModal.open();
   }

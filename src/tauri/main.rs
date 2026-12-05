@@ -19,9 +19,19 @@ mod test_hooks;
 mod web_contents;
 mod webview_settings;
 
-/// The bridge, injected before any page script on every load, with the
-/// media protocol's origin written in for `__MEDIA_ORIGIN__`.
+/// The bridge, injected before any page script on every load, as
+/// `bridge_script` writes it out.
 const BACKEND_BRIDGE: &str = include_str!("backend-bridge.js");
+
+/// The bridge script, with the media protocol's origin written in for
+/// `__MEDIA_ORIGIN__`, and the settings, as a JSON string literal, for the
+/// template literal that holds `__SETTINGS__`.
+fn bridge_script(media_origin: &str, settings: &serde_json::Map<String, Value>) -> String {
+    let settings_json = Value::Object(settings.clone()).to_string();
+    BACKEND_BRIDGE
+        .replace("__MEDIA_ORIGIN__", media_origin)
+        .replace("`__SETTINGS__`", &Value::String(settings_json).to_string())
+}
 
 /// The origin the page loads local files through: the media protocol's
 /// loopback server (see `media_protocol::serve_loopback`), started the
@@ -65,12 +75,8 @@ fn discard_standard_output() {
 }
 
 fn main() {
-    let settings_path = settings_db_path();
-    let settings_dir = settings_path.parent().expect("settings directory");
-    let instance = match claim_instance(settings_dir) {
-        Claim::Handed => return,
-        Claim::Instance(lock) => Some(lock),
-        Claim::Unreachable => None,
+    let Some(Started { instance, settings }) = start(&settings_db_path()) else {
+        return;
     };
     #[cfg(all(unix, not(debug_assertions)))]
     discard_standard_output();
@@ -135,7 +141,7 @@ fn main() {
             app.manage(std::sync::Mutex::new(menu_builder::MenuBuilder::default()));
             app.manage(WindowTrackerState::default());
             app.manage(style_editor::StyleEditorState::default());
-            init_settings(app, &settings_path);
+            app.manage(std::sync::Mutex::new(settings));
             init_file_manager(app);
             if std::env::var("TESTING").is_err() {
                 restore_on_next_load();
@@ -199,16 +205,35 @@ fn settings_db_path() -> std::path::PathBuf {
     settings_manager::db_path(&config_dir, testing, testing_dir)
 }
 
-/// Opens the settings database at `path` and makes it available to the
-/// commands.
-fn init_settings(app: &tauri::App, path: &std::path::Path) {
-    use tauri::Manager;
+/// The instance lock, when this launch holds it, and the settings, loaded
+/// from the settings database.
+struct Started {
+    instance: Option<InstanceLock>,
+    settings: settings_manager::SettingsManager,
+}
+
+/// What a launch does before anything else: claims the instance for the
+/// settings directory of `settings_path`, then loads the settings. None
+/// when the launch handed its file to the running instance.
+fn start(settings_path: &std::path::Path) -> Option<Started> {
+    let settings_dir = settings_path.parent().expect("settings directory");
+    let instance = match claim_instance(settings_dir) {
+        Claim::Handed => return None,
+        Claim::Instance(lock) => Some(lock),
+        Claim::Unreachable => None,
+    };
+    Some(Started {
+        instance,
+        settings: load_settings(settings_path),
+    })
+}
+
+/// Opens the settings database at `path`, creating its folder if needed.
+fn load_settings(path: &std::path::Path) -> settings_manager::SettingsManager {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    let settings =
-        settings_manager::SettingsManager::open(path).expect("open the settings database");
-    app.manage(std::sync::Mutex::new(settings));
+    settings_manager::SettingsManager::open(path).expect("open the settings database")
 }
 
 /// The file whose lock the running instance holds for as long as it runs,
@@ -433,6 +458,13 @@ fn load_recent_file(app: &tauri::AppHandle, file_path: &str) -> Option<Value> {
 /// CDP, and background throttling and occlusion tracking disabled so the
 /// hidden page keeps rendering.
 fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::Manager;
+    let settings = app
+        .state::<ipc_handler::Settings>()
+        .lock()
+        .expect("settings lock")
+        .get_all();
+
     #[cfg(windows)]
     if let Ok(dir) = std::env::var("TESTING_WEBVIEW_DIR") {
         // Safe: set at startup, before any other thread reads the environment.
@@ -444,7 +476,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let mut builder =
         WebviewWindowBuilder::new(app, "main", WebviewUrl::App("web/index.html".into()))
             .title("Markdown Editor")
-            .initialization_script(&BACKEND_BRIDGE.replace("__MEDIA_ORIGIN__", &media_origin()?))
+            .initialization_script(&bridge_script(&media_origin()?, &settings))
             .visible(false);
 
     let app_handle = app.clone();
@@ -1309,6 +1341,34 @@ mod tests {
     fn startup_timing_is_written_as_hours_minutes_seconds_and_milliseconds() {
         let time = chrono::NaiveTime::from_hms_milli_opt(9, 5, 7, 42).expect("a valid time");
         assert_eq!(startup_timing_text(time), "09:05:07.042");
+    }
+
+    #[test]
+    fn a_launch_loads_the_settings_right_after_claiming_the_instance() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("start-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the settings directory");
+        let path = dir.join("settings.db");
+        settings_manager::SettingsManager::open(&path)
+            .expect("the settings database")
+            .set("defaultView", &json!("source"));
+        let started = start(&path).expect("the launch claims the instance");
+        assert!(started.instance.is_some());
+        assert_eq!(started.settings.get("defaultView"), Some(json!("source")));
+        drop(started);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_bridge_script_carries_the_loaded_settings() {
+        let mut settings = serde_json::Map::new();
+        settings.insert("toolbarPosition".into(), json!("top"));
+        let script = bridge_script("http://media.localhost", &settings);
+        let carried = serde_json::to_string(r#"{"toolbarPosition":"top"}"#).expect("a string");
+        assert!(script.contains(&carried));
+        assert!(!script.contains("__SETTINGS__"));
     }
 
     #[test]

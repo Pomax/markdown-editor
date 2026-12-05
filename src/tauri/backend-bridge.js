@@ -12,7 +12,10 @@
  * media protocol URLs and back, and toFolderUrl, which turns a local file's
  * path into the media protocol URL of its folder. It also mirrors `document.title` into the
  * window title, shows the app's context menu on a right-click, and turns
- * files dropped on the window into a DOM drop event.
+ * files dropped on the window into a DOM drop event. It also holds the
+ * app's settings, which the backend writes in, as the one settings object
+ * the page draws with, and keeps a setting the page sets in it for the
+ * page's next load.
  */
 
 (() => {
@@ -83,6 +86,17 @@
    * backend when it injects the bridge.
    */
   const mediaOrigin = `__MEDIA_ORIGIN__`;
+
+  /** The sessionStorage key the settings are kept under for the next load of the page. */
+  const SETTINGS_KEY = `appSettings`;
+
+  /**
+   * The app's settings, one object shared by everything on the page: the
+   * ones kept from the page's last load, or else the ones the backend
+   * loaded, written in by the backend when it injects the bridge.
+   * @type {Record<string, unknown>}
+   */
+  const settings = JSON.parse(window.sessionStorage.getItem(SETTINGS_KEY) ?? `__SETTINGS__`);
 
   /**
    * The original of each display URL made, so it can be turned back.
@@ -224,8 +238,12 @@
     getRecentFiles: () => invoke(`file_get_recent_files`),
     getSettings: () => invoke(`settings_get_all`),
     getSetting: (/** @type {string} */ key) => invoke(`settings_get`, { key }),
-    setSetting: (/** @type {string} */ key, /** @type {unknown} */ value) =>
-      invoke(`settings_set`, { key, value }),
+    setSetting: (/** @type {string} */ key, /** @type {unknown} */ value) => {
+      settings[key] = value;
+      window.sessionStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      return invoke(`settings_set`, { key, value });
+    },
+    settings,
     browseForImage: () => invoke(`image_browse`),
     browseForMedia: (/** @type {'video' | 'audio'} */ kind) => invoke(`media_browse`, { kind }),
     getPathForFile: (/** @type {File} */ file) => droppedPaths.get(file) ?? ``,

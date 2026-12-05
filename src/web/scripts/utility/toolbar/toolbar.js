@@ -6,6 +6,7 @@
 import { LinkModal } from '../../editor/content-types/link/link-modal.js';
 import { mediaData } from '../../editor/content-types/media/media-helper.js';
 import { TableModal } from '../../editor/content-types/table/table-modal.js';
+import { toolbarPosition } from '../preferences/preferences-modal.js';
 import { StyleEditorWindow } from '../style-editor/style-editor-window.js';
 import { ToolbarButton } from './toolbar-button.js';
 import { ToolbarData } from '../../editor/types.js';
@@ -18,13 +19,26 @@ export class Toolbar extends ToolbarData {
    * @param {HTMLElement} container - The toolbar container element
    * @param {HTMLElement} documentArea - The document area the toolbar is in
    * @param {Editor} editor - The editor instance
+   * @param {AppSettings} [settings] - The app's settings, shared with the rest of the page
    */
-  constructor(container, documentArea, editor) {
+  constructor(container, documentArea, editor, settings = {}) {
     super();
     this.container = container;
     this.documentArea = documentArea;
     this.editor = editor;
+    this.settings = settings;
     this.buttonConfigs = this.getButtonConfigs();
+  }
+
+  /**
+   * Puts the toolbar where the app's settings say: at its edge of the
+   * document area, docked or floating, shown or hidden.
+   */
+  update() {
+    this.setPosition(toolbarPosition(this.settings.toolbarPosition));
+    this.setDocked(this.settings.toolbarDocked === true);
+    if (this.settings.toolbarVisible === false) this.hide();
+    else this.show();
   }
 
   /**
@@ -332,7 +346,7 @@ export class Toolbar extends ToolbarData {
     this.toolbarElement.className = `toolbar`;
     this.toolbarElement.setAttribute(`role`, `toolbar`);
     this.toolbarElement.setAttribute(`aria-label`, `Formatting toolbar`);
-    this.setPosition(`bottom`);
+    this.update();
 
     // Create buttons
     for (const config of this.buttonConfigs) {

@@ -164,10 +164,17 @@ interface EditorAPI {
 }
 
 /**
+ * The app's settings by name, one object shared by the bridge and every
+ * component that draws with them.
+ */
+type AppSettings = Record<string, any>;
+
+/**
  * The page-to-backend bridge that src/tauri/backend-bridge.js defines on
  * window.pageToBackendBridge.
  */
 interface PageToBackendBridge {
+    settings: AppSettings;
     toDisplayUrl(url: string): string;
     fromDisplayUrl(url: string): string;
     toFolderUrl(filePath: string): string | null;

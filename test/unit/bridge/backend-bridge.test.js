@@ -7,7 +7,9 @@
  * command's rejection through to its caller, and turn Tauri's drag-drop
  * event into a DOM drop event at the drop point, carrying files whose
  * paths getPathForFile returns (an empty string for any other file), and
- * turn local file references into media protocol URLs and back.
+ * turn local file references into media protocol URLs and back, and hold
+ * the settings the backend wrote in, updated by setSetting and kept for the
+ * page's next load.
  */
 
 import assert from 'node:assert';
@@ -71,7 +73,30 @@ const EXPECTED_MEMBERS = [
   `openStyleEditor`,
   `loadStyleEditor`,
   `closeStyleEditor`,
+  `settings`,
 ];
+
+/** A stand-in for the page's sessionStorage, which outlives a load of the page. */
+class FakeStorage {
+  /** @type {Map<string, string>} */
+  #items = new Map();
+
+  /**
+   * @param {string} key
+   * @returns {string | null}
+   */
+  getItem(key) {
+    return this.#items.get(key) ?? null;
+  }
+
+  /**
+   * @param {string} key
+   * @param {string} value
+   */
+  setItem(key, value) {
+    this.#items.set(key, String(value));
+  }
+}
 
 /** A stand-in for the page's File: a name and no content. */
 class FakeFile {
@@ -111,9 +136,17 @@ class FakeDragEvent {
  * @param {string} origin
  * @param {(command: string, args: unknown) => Promise<unknown>} [invoke]
  * @param {number} [devicePixelRatio]
+ * @param {Record<string, unknown>} [settings] - The settings the backend writes into the bridge.
+ * @param {FakeStorage} [sessionStorage]
  * @returns {{ window: any, invokeCalls: { command: string, args: any }[], callbacks: Function[], points: { x: number, y: number }[], dispatched: any[] }}
  */
-function runBridge(origin, invoke, devicePixelRatio = 1) {
+function runBridge(
+  origin,
+  invoke,
+  devicePixelRatio = 1,
+  settings = {},
+  sessionStorage = new FakeStorage(),
+) {
   /** @type {{ command: string, args: any }[]} */
   const invokeCalls = [];
   /** @type {Function[]} */
@@ -131,6 +164,7 @@ function runBridge(origin, invoke, devicePixelRatio = 1) {
   const window = {
     location: { origin },
     devicePixelRatio,
+    sessionStorage,
     addEventListener() {},
     removeEventListener() {},
     __TAURI_INTERNALS__: {
@@ -162,7 +196,12 @@ function runBridge(origin, invoke, devicePixelRatio = 1) {
   };
   context.globalThis = context;
   createContext(context);
-  runInContext(source.replace(`__MEDIA_ORIGIN__`, MEDIA_ORIGIN), context);
+  runInContext(
+    source
+      .replace(`__MEDIA_ORIGIN__`, MEDIA_ORIGIN)
+      .replace(`\`__SETTINGS__\``, JSON.stringify(JSON.stringify(settings))),
+    context,
+  );
   return { window, invokeCalls, callbacks, points, dispatched };
 }
 
@@ -190,6 +229,33 @@ const DROP = {
 };
 
 describe(`Tauri bridge`, () => {
+  it(`holds the settings the backend loaded`, () => {
+    const { window } = runBridge(APP_ORIGIN, undefined, 1, { toolbarPosition: `top` });
+    assert.strictEqual(
+      JSON.stringify(window.pageToBackendBridge.settings),
+      JSON.stringify({ toolbarPosition: `top` }),
+    );
+  });
+
+  it(`updates its settings when a setting is set`, async () => {
+    const { window } = runBridge(APP_ORIGIN, undefined, 1, { toolbarPosition: `top` });
+    await window.pageToBackendBridge.setSetting(`toolbarPosition`, `left`);
+    assert.strictEqual(window.pageToBackendBridge.settings.toolbarPosition, `left`);
+  });
+
+  it(`keeps a setting that was set for the next load of the page`, async () => {
+    const sessionStorage = new FakeStorage();
+    const first = runBridge(APP_ORIGIN, undefined, 1, { toolbarPosition: `top` }, sessionStorage);
+    await first.window.pageToBackendBridge.setSetting(`toolbarPosition`, `left`);
+    const reloaded = runBridge(
+      APP_ORIGIN,
+      undefined,
+      1,
+      { toolbarPosition: `top` },
+      sessionStorage,
+    );
+    assert.strictEqual(reloaded.window.pageToBackendBridge.settings.toolbarPosition, `left`);
+  });
   it(`turns a file URL into a media URL of its decoded path`, () => {
     const { window } = runBridge(APP_ORIGIN);
     const { toDisplayUrl } = window.pageToBackendBridge;

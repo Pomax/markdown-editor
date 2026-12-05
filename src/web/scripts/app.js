@@ -11,7 +11,6 @@ import {
   applyHighlightActiveElement,
   applyMargins,
   applyPageWidth,
-  toolbarPosition,
 } from './utility/preferences/preferences-modal.js';
 import { SearchBar } from './utility/search/search-bar.js';
 import { TabBar, getDisambiguatedLabels } from './utility/tab-bar/tab-bar.js';
@@ -26,6 +25,8 @@ import { AppData } from './editor/types.js';
 class App extends AppData {
   constructor() {
     super();
+    /** @type {AppSettings} */
+    this.settings = {};
   }
 
   /**
@@ -39,6 +40,9 @@ class App extends AppData {
       `data-audio-play-button`,
       navigator.platform.startsWith(`Win`),
     );
+
+    this.settings = window.pageToBackendBridge?.settings ?? this.settings;
+    this.applyPageSettings();
 
     // Get container elements
     const editorContainer = document.getElementById(`editor`);
@@ -56,7 +60,7 @@ class App extends AppData {
     this.scrollContainer = /** @type {HTMLElement} */ (editorContainer.parentElement);
 
     // Initialize editor with the original contenteditable div
-    this.editor = new Editor(editorContainer);
+    this.editor = new Editor(editorContainer, this.settings);
     await this.editor.initialize();
 
     // Initialize page resize handles (writing mode only).
@@ -64,7 +68,7 @@ class App extends AppData {
     this.retargetResizeHandles = initPageResizeHandles(editorContainer);
 
     // Initialize toolbar
-    this.toolbar = new Toolbar(toolbarContainer, documentArea, this.editor);
+    this.toolbar = new Toolbar(toolbarContainer, documentArea, this.editor, this.settings);
     this.toolbar.initialize();
 
     // Initialize handlers
@@ -87,11 +91,11 @@ class App extends AppData {
 
     // Initialize Table of Contents sidebar
     if (tocContainer) {
-      this.toc = new TableOfContents(tocContainer, this.editor);
-      this.toc.initialize();
+      this.toc = new TableOfContents(tocContainer, this.editor, this.settings);
       const toc = this.toc;
       const toolbar = this.toolbar;
       if (toolbar) toc.widthLimit = () => toc.getWidth() + toolbar.spareWidth();
+      this.toc.initialize();
     }
 
     this.trackWindowMinimum(documentArea, toolbarContainer);
@@ -209,66 +213,7 @@ class App extends AppData {
       }
     });
 
-    // Listen for TOC settings changes from the preferences modal
-    document.addEventListener(`toc:settingsChanged`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      if (this.toc && detail) {
-        this.toc.setVisible(detail.visible);
-        this.toc.setPosition(detail.position);
-      }
-    });
-
-    // Listen for toolbar settings changes from the preferences modal
-    document.addEventListener(`toolbar:settingsChanged`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      if (this.toolbar && detail) {
-        this.applyToolbarSettings(detail.visible, detail.position, detail.docked);
-      }
-    });
-
-    // Listen for image handling settings changes from the preferences modal
-    document.addEventListener(`imageHandling:settingsChanged`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      if (this.editor && detail) {
-        this.editor.ensureLocalPaths = !!detail.ensureLocalPaths;
-        if (this.editor.ensureLocalPaths) {
-          this.editor.rewriteImagePaths().then((changedIds) => {
-            if (this.editor && changedIds && changedIds.length > 0) {
-              this.editor.renderNodesAndPlaceCursor({ updated: changedIds });
-            }
-          });
-        }
-      }
-    });
-
-    // Listen for content settings changes from the preferences modal
-    document.addEventListener(`content:settingsChanged`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      if (this.editor && detail) {
-        this.editor.detailsClosed = !!detail.detailsClosed;
-
-        // Only re-render <details> html-block nodes.
-        const detailsIds = [];
-        if (this.editor.syntaxTree) {
-          for (const node of this.editor.syntaxTree.children) {
-            if (node.type === `html-block` && node.attributes.tagName === `details`) {
-              detailsIds.push(node.id);
-            }
-          }
-        }
-        if (detailsIds.length > 0) {
-          this.editor.renderNodesAndPlaceCursor({ updated: detailsIds });
-        }
-      }
-    });
-
-    // Listen for undo settings changes from the preferences modal
-    document.addEventListener(`undo:settingsChanged`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      if (this.editor && detail) {
-        this.editor.redoWithShiftZ = !!detail.redoWithShiftZ;
-      }
-    });
+    document.addEventListener(`settings:changed`, () => this.update());
 
     // Expose API for main process queries
     this.exposeEditorAPI();
@@ -277,8 +222,6 @@ class App extends AppData {
     // line, are delivered as soon as the handler registers, so it
     // registers once every listener they reach exists.
     this.menuHandler.initialize();
-
-    await this.loadSettings();
   }
 
   /**
@@ -319,18 +262,27 @@ class App extends AppData {
   }
 
   /**
-   * Shows or hides the toolbar, and puts it at an edge of the document area,
-   * docked to that edge or floating beside it.
-   * @param {boolean} visible
-   * @param {ToolbarPosition} position
-   * @param {boolean} docked
+   * Gives the page the page width, margins, colors and highlight of the
+   * active element that the app's settings ask for.
    */
-  applyToolbarSettings(visible, position, docked) {
-    if (!this.toolbar) return;
-    this.toolbar.setPosition(position);
-    this.toolbar.setDocked(docked);
-    if (visible) this.toolbar.show();
-    else this.toolbar.hide();
+  applyPageSettings() {
+    const { pageWidth, margins, colors, highlightActiveElement } = this.settings;
+    if (pageWidth) applyPageWidth(pageWidth);
+    if (margins) applyMargins(margins);
+    if (colors) applyColors(colors);
+    if (highlightActiveElement !== undefined) {
+      applyHighlightActiveElement(!!highlightActiveElement);
+    }
+  }
+
+  /**
+   * Draws the page again with the app's settings after they change.
+   */
+  update() {
+    this.applyPageSettings();
+    this.editor?.update();
+    this.toc?.update();
+    this.toolbar?.update();
     if (this.editor) this.retargetResizeHandles?.(this.editor.container);
   }
 
@@ -877,132 +829,6 @@ class App extends AppData {
     });
 
     return window.pageToBackendBridge.notifyOpenFiles(files);
-  }
-
-  /**
-   * Loads persisted settings from the database and applies them.
-   */
-  async loadSettings() {
-    if (!window.pageToBackendBridge) return;
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`defaultView`);
-      if (result.success && result.value) {
-        await this.editor?.setViewMode(result.value);
-        this.toolbar?.setViewMode(result.value);
-      }
-    } catch {
-      // Use hardcoded default (writing)
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`pageWidth`);
-      if (result.success && result.value) {
-        applyPageWidth(result.value);
-      }
-    } catch {
-      // Use CSS defaults
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`margins`);
-      if (result.success && result.value) {
-        applyMargins(result.value);
-      }
-    } catch {
-      // Use CSS defaults
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`colors`);
-      if (result.success && result.value) {
-        applyColors(result.value);
-      }
-    } catch {
-      // Use CSS defaults
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`highlightActiveElement`);
-      if (result.success && result.value !== undefined) {
-        applyHighlightActiveElement(!!result.value);
-      }
-    } catch {
-      // Default is highlighted, from the body's class in index.html
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`tocVisible`);
-      if (result.success && result.value !== undefined) {
-        this.toc?.setVisible(!!result.value);
-      }
-    } catch {
-      // Default is visible
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`tocPosition`);
-      if (result.success && result.value) {
-        this.toc?.setPosition(result.value === `right` ? `right` : `left`);
-      }
-    } catch {
-      // Default is left
-    }
-
-    try {
-      const visible = await window.pageToBackendBridge.getSetting(`toolbarVisible`);
-      const position = await window.pageToBackendBridge.getSetting(`toolbarPosition`);
-      const docked = await window.pageToBackendBridge.getSetting(`toolbarDocked`);
-      this.applyToolbarSettings(
-        !(visible.success && visible.value === false),
-        toolbarPosition(position.success ? position.value : undefined),
-        docked.success && docked.value === true,
-      );
-    } catch {
-      // Default is shown, floating at the bottom
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`tocWidth`);
-      if (result.success && result.value) {
-        this.toc?.setWidth(Number(result.value));
-      }
-    } catch {
-      // Default width from CSS
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`ensureLocalPaths`);
-      if (result.success && result.value !== undefined) {
-        if (this.editor) {
-          this.editor.ensureLocalPaths = !!result.value;
-        }
-      }
-    } catch {
-      // Default is false
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`detailsClosed`);
-      if (result.success && result.value !== undefined) {
-        if (this.editor) {
-          this.editor.detailsClosed = !!result.value;
-        }
-      }
-    } catch {
-      // Default is false (open)
-    }
-
-    try {
-      const result = await window.pageToBackendBridge.getSetting(`redoWithShiftZ`);
-      if (result.success && result.value !== undefined) {
-        if (this.editor) {
-          this.editor.redoWithShiftZ = !!result.value;
-        }
-      }
-    } catch {
-      // Default is true (Shift+Z)
-    }
   }
 
   /**

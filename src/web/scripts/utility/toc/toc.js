@@ -15,11 +15,23 @@ export class TableOfContents extends TableOfContentsData {
   /**
    * @param {HTMLElement} container - The TOC sidebar container element
    * @param {Editor} editor - The editor instance
+   * @param {AppSettings} [settings] - The app's settings, shared with the rest of the page
    */
-  constructor(container, editor) {
+  constructor(container, editor, settings = {}) {
     super();
     this.container = container;
     this.editor = editor;
+    this.settings = settings;
+  }
+
+  /**
+   * Shows or hides the table of contents, puts it on its side of the
+   * editor and gives it its width, as the app's settings say.
+   */
+  update() {
+    this.setVisible(this.settings.tocVisible !== false);
+    this.setPosition(this.settings.tocPosition === `right` ? `right` : `left`);
+    if (this.settings.tocWidth) this.setWidth(Number(this.settings.tocWidth));
   }
 
   /**
@@ -27,6 +39,7 @@ export class TableOfContents extends TableOfContentsData {
    * whenever the editor re-renders.
    */
   initialize() {
+    this.update();
     this.container.innerHTML =
       `<div class="toc-resize-handle"></div>` +
       `<h3 class="toc-title">Table of Contents</h3><nav class="toc-nav"></nav>`;

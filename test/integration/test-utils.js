@@ -53,6 +53,24 @@ export const FIXTURE_IMAGE = pathToFileURL(
 export const VIEWPORT = { width: 1920, height: 1280 };
 
 /**
+ * A script that records, in `window.firstDraw`, the toolbar's position, the
+ * editor's view and whether the table of contents shows, as each is first
+ * drawn, on a page it runs in before the page's own scripts.
+ */
+export const RECORD_FIRST_DRAW = `
+  window.firstDraw = {};
+  new MutationObserver(() => {
+    const drawn = window.firstDraw;
+    const toolbar = document.querySelector('.toolbar');
+    if (toolbar && !('toolbar' in drawn)) drawn.toolbar = toolbar.dataset.position;
+    const editor = document.getElementById('editor');
+    if (editor?.firstElementChild && !('view' in drawn)) drawn.view = editor.dataset.viewMode;
+    const toc = document.getElementById('toc-sidebar');
+    if (toc?.querySelector('.toc-nav') && !('toc' in drawn)) drawn.toc = !toc.classList.contains('hidden');
+  }).observe(document, { childList: true, subtree: true });
+`;
+
+/**
  * Platform-aware modifier key: Meta on macOS, Control everywhere else.
  * Use this for shortcuts like copy/paste/undo (Ctrl+C on Windows → Meta+C on macOS).
  */
