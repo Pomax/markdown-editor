@@ -397,20 +397,21 @@ test(`shrinking a table and choosing Cancel keeps the table`, async () => {
 const CHANGED = `Changed before closing.`;
 
 /**
- * Launches an app of its own with the given file, or a new document, and
- * changes its text without saving it.
+ * Closes the spec's app and launches one in its place with the given file,
+ * or a new document, and changes its text without saving it.
  * @param {string} [filePath]
  */
 async function launchUnsaved(filePath) {
-  const launched = await launchApp(filePath ? [filePath] : []);
+  await closeApp(app);
+  ({ app, page } = await launchApp(filePath ? [filePath] : []));
   if (filePath) {
-    await launched.page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
+    await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
   }
-  await launched.page.evaluate(async (text) => {
+  await page.evaluate(async (text) => {
     await window.editorAPI?.setContent(text);
     /** @type {any} */ (window).__editor?.setUnsavedChanges(true);
   }, CHANGED);
-  return launched;
+  return { app, page };
 }
 
 /**
@@ -436,19 +437,18 @@ test(`closing with unsaved changes and choosing Cancel keeps the window and the 
   const filePath = testInfo.outputPath(`kept.md`);
   fs.writeFileSync(filePath, loremContent);
   const closing = await launchUnsaved(filePath);
-  try {
-    await closing.app.setMessageBoxResponse(2);
-    await closing.app.requestClose({ testing: false });
-    await expect.poll(async () => (await closing.app.messageBoxes()).length).toBe(1);
-    const box = (await closing.app.messageBoxes())[0];
-    expect(box.title).toBe(`Unsaved Changes`);
-    expect(box.buttons).toEqual([`Save`, `Discard`, `Cancel`]);
-    expect(await windowOpen(closing.app)).toBe(true);
-    expect(await closing.page.evaluate(() => window.editorAPI?.getContent())).toBe(CHANGED);
-    expect(fs.readFileSync(filePath, `utf-8`)).toBe(loremContent);
-  } finally {
-    await closeApp(closing.app);
-  }
+  await closing.app.setMessageBoxResponse(2);
+  await closing.app.requestClose({ testing: false });
+  await expect.poll(async () => (await closing.app.messageBoxes()).length).toBe(1);
+  const box = (await closing.app.messageBoxes())[0];
+  expect(box.title).toBe(`Unsaved Changes`);
+  expect(box.buttons).toEqual([`Save`, `Discard`, `Cancel`]);
+  expect(await windowOpen(closing.app)).toBe(true);
+  expect(await closing.page.evaluate(() => window.editorAPI?.getContent())).toBe(CHANGED);
+  expect(fs.readFileSync(filePath, `utf-8`)).toBe(loremContent);
+  await closing.app.setMessageBoxResponse(1);
+  await closing.app.requestClose({ testing: false });
+  await expect.poll(() => windowOpen(closing.app)).toBe(false);
 });
 
 test(`closing with unsaved changes and choosing Save writes the file and closes`, async ({}, testInfo) => {

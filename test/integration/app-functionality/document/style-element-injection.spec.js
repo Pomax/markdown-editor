@@ -285,13 +285,10 @@ test.describe(`documents opened at startup`, () => {
     const file = testInfo.outputPath(`styled.md`);
     await fs.writeFile(file, STYLE_FIXTURE);
 
-    const opened = await launchApp([file]);
-    try {
-      await opened.page.waitForSelector(`#editor .md-heading1`);
-      await expect.poll(() => headingColor(opened.page)).toBe(`rgb(255, 0, 0)`);
-    } finally {
-      await closeApp(opened.app);
-    }
+    await closeApp(app);
+    ({ app, page } = await launchApp([file]));
+    await page.waitForSelector(`#editor .md-heading1`);
+    await expect.poll(() => headingColor(page)).toBe(`rgb(255, 0, 0)`);
   });
 });
 

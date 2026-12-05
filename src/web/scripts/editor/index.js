@@ -77,14 +77,21 @@ export class Editor extends EditorData {
 
   /**
    * @param {HTMLElement} container - The editor container element
+   * @param {AppSettings} [settings] - The app's settings, shared with the rest of the page
    */
-  constructor(container) {
+  constructor(container, settings = {}) {
     super();
     this.container = container;
-    this.container.dataset.viewMode = `writing`;
+    this.settings = settings;
+    this.viewMode = /** @type {ViewMode} */ (
+      settings.defaultView === `source` ? `source` : `writing`
+    );
+    this.container.dataset.viewMode = this.viewMode;
+    if (this.viewMode === `source`) this.container.removeAttribute(`contenteditable`);
+    this.readSettings();
     this.writingRenderer = new WritingRenderer(this);
     this.sourceRendererV2 = new SourceRendererV2(this);
-    this.renderer = /** @type {WritingRenderer|SourceRendererV2} */ (this.writingRenderer);
+    this.renderer = this.getRendererForMode(this.viewMode);
     this.treeFormatter = new TreeFormatter(this);
     this.sourceFormatter = new SourceFormatter(this.sourceRendererV2);
     this.undoManager = new UndoManager();
@@ -99,6 +106,40 @@ export class Editor extends EditorData {
     this.imageHelper = new ImageHelper(this);
     this.mediaHelper = new MediaHelper(this);
     this.linkHelper = new LinkHelper(this);
+  }
+
+  /**
+   * Takes the editor's own options from the app's settings: those that
+   * are not set keep their defaults.
+   */
+  readSettings() {
+    const { ensureLocalPaths, detailsClosed, redoWithShiftZ } = this.settings;
+    if (ensureLocalPaths !== undefined) this.ensureLocalPaths = !!ensureLocalPaths;
+    if (detailsClosed !== undefined) this.detailsClosed = !!detailsClosed;
+    if (redoWithShiftZ !== undefined) this.redoWithShiftZ = !!redoWithShiftZ;
+  }
+
+  /**
+   * Draws again with the app's settings after they change: the details
+   * blocks, for their default state, and, while local paths are to be
+   * ensured, the images whose paths that rewrites.
+   */
+  update() {
+    this.readSettings();
+    if (!this.syntaxTree) return;
+    const detailsIds = this.syntaxTree.children
+      .filter((node) => node.type === `html-block` && node.attributes.tagName === `details`)
+      .map((node) => node.id);
+    if (detailsIds.length > 0) {
+      this.renderNodesAndPlaceCursor({ updated: detailsIds });
+    }
+    if (this.ensureLocalPaths) {
+      this.rewriteImagePaths().then((changedIds) => {
+        if (changedIds && changedIds.length > 0) {
+          this.renderNodesAndPlaceCursor({ updated: changedIds });
+        }
+      });
+    }
   }
 
   /**

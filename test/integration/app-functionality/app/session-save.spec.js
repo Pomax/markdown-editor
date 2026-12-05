@@ -150,6 +150,7 @@ test(`flushing open files saves the active ToC heading path`, async () => {
 
 test(`reopening the app restores cursor position and ToC heading`, async ({}, testInfo) => {
   testInfo.setTimeout(30_000);
+  await closeApp(app);
   const app1 = await launchApp([MANY_SECTIONS]);
   const page1 = app1.page;
 
@@ -271,5 +272,5 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
   const tocAfter = await page2.locator(`#toc-sidebar .toc-link.toc-active`).textContent();
   expect(tocAfter).toBe(savedHeadingText);
 
-  await closeApp(app2.app);
+  ({ app, page } = app2);
 });
