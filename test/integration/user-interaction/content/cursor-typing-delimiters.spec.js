@@ -3,16 +3,22 @@
  * delimiters in writing view.
  *
  * Typing `*`, `_`, `~~`, or `<sub>` leaves the cursor immediately after
- * the typed character.
+ * the typed character.  Typing a character reference such as `&larr;`
+ * leaves it after the character the writing view shows for it, and
+ * copying it from the writing view copies that character.
  */
 
 import { expect, test } from '@playwright/test';
 import {
+  HOME,
+  MOD,
   closeApp,
   launchApp,
   loadContent,
   setSourceView,
   setWritingView,
+  treeCursorTextAround,
+  writingViewTextAroundCaret,
 } from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
@@ -169,4 +175,39 @@ test(`typing after closing ** produces plain text, not bold`, async () => {
   await setSourceView(page);
   const srcText = await page.locator(`#editor textarea`).inputValue();
   expect(srcText).toMatch(/\*\*bold\*\* after/);
+});
+
+test(`typing "this &larr; a" shows an arrow with the caret after what was typed`, async () => {
+  await typeAndGetCursor(page, `this &larr;`);
+  expect(await writingViewTextAroundCaret(page, 20, 20)).toMatchObject({
+    before: `this ←`,
+    after: ``,
+  });
+  expect(await treeCursorTextAround(page, 20, 20)).toEqual({
+    type: `paragraph`,
+    before: `this &larr;`,
+    after: ``,
+  });
+
+  for (const ch of ` a`) {
+    await page.keyboard.press(ch);
+    await page.waitForTimeout(50);
+  }
+  expect(await writingViewTextAroundCaret(page, 20, 20)).toMatchObject({
+    before: `this ← a`,
+    after: ``,
+  });
+  expect(await treeCursorTextAround(page, 20, 20)).toEqual({
+    type: `paragraph`,
+    before: `this &larr; a`,
+    after: ``,
+  });
+
+  await page.keyboard.press(`Shift+${HOME}`);
+  await page.keyboard.press(`${MOD}+c`);
+  await expect.poll(() => app.clipboard.readText()).toBe(`this ← a`);
+
+  await setSourceView(page);
+  const srcText = await page.locator(`#editor textarea`).inputValue();
+  expect(srcText).toContain(`this &larr; a`);
 });

@@ -19,7 +19,12 @@ const HTML_OPEN_RE = /<([a-z][a-z0-9]*)\b[^>]*>/gi;
  */
 const HTML_CLOSE_RE = /<\/([a-z][a-z0-9]*)\s*>/gi;
 
-import { SyntaxNode, separatorBetween } from '../../../../parsers/old/syntax-node.js';
+import { decodeCharacterReferences } from '../../../../parsers/old/inline-tokenizer.js';
+import {
+  INLINE_CONTENT_TYPES,
+  SyntaxNode,
+  separatorBetween,
+} from '../../../../parsers/old/syntax-node.js';
 import { ClipboardHandlerData } from '../types.js';
 
 /**
@@ -65,13 +70,14 @@ export class ClipboardHandler extends ClipboardHandlerData {
   }
 
   /**
-   * Returns the raw markdown text for the current selection range.
+   * Returns the markdown text for the current selection range.
    *
    * Resolves start / end positions to the parse tree,
    * trims the first and last nodes' content to the selection boundaries,
    * repairs any HTML inline tags that were sliced open, and wraps every
    * node in its block-level markdown prefix so that the clipboard text
-   * is valid markdown.
+   * is valid markdown.  Character references in inline content and table
+   * cells are decoded, as the writing view shows them.
    *
    * @returns {string} The markdown text of the selection, or empty string.
    */
@@ -106,7 +112,10 @@ export class ClipboardHandler extends ClipboardHandlerData {
         startNode.type === `list-item`
           ? fixed
           : ClipboardHandler.nodeToPartialMarkdown(startNode, fixed);
-      return SyntaxNode.quoteMarkdown(markdown, enclosingQuotes(startNode).length);
+      return SyntaxNode.quoteMarkdown(
+        this.asShown(startNode, markdown),
+        enclosingQuotes(startNode).length,
+      );
     }
 
     // Cross-node: walk all block nodes in document order.
@@ -144,9 +153,23 @@ export class ClipboardHandler extends ClipboardHandlerData {
             : `\n${SyntaxNode.quoteMarkdown(``, sharedQuoteDepth(previous, node))}\n`,
         );
       }
-      parts.push(SyntaxNode.quoteMarkdown(markdown, enclosingQuotes(node).length));
+      parts.push(
+        SyntaxNode.quoteMarkdown(this.asShown(node, markdown), enclosingQuotes(node).length),
+      );
     }
     return parts.join(``);
+  }
+
+  /**
+   * A block's markdown with its character references decoded when the
+   * writing view shows them decoded: in inline content and table cells.
+   * @param {SyntaxNode} node
+   * @param {string} markdown
+   * @returns {string}
+   */
+  asShown(node, markdown) {
+    const decoded = INLINE_CONTENT_TYPES.has(node.type) || node.type === `table`;
+    return decoded ? decodeCharacterReferences(markdown) : markdown;
   }
 
   /**
