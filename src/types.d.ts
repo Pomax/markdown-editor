@@ -587,4 +587,8 @@ interface Window {
     editorAPI?: EditorAPI;
     pageToBackendBridge?: PageToBackendBridge;
     katex: { render(tex: string, element: HTMLElement, options?: { displayMode?: boolean }): void };
+    mermaid: {
+        initialize(config: { startOnLoad?: boolean }): void;
+        render(id: string, text: string): Promise<{ svg: string }>;
+    };
 }
