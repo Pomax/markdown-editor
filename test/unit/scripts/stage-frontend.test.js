@@ -1,16 +1,18 @@
 /**
  * @fileoverview Unit test for scripts/stage-frontend.js: it stages
  * src/web and src/parsers/old into build/frontend as siblings, dropping
- * type declarations and node_modules, and once the build is done the
- * staged copy is deleted with the build folder, which then no longer
- * exists.
+ * type declarations and node_modules, writes mermaid brotli-compressed
+ * into build beside the staged copy and not into it, and once the build
+ * is done the staged copy is deleted with the build folder, which then no
+ * longer exists.
  */
 
 import assert from 'node:assert';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { brotliDecompressSync } from 'node:zlib';
 import { stage, unstage } from '../../../scripts/stage-frontend.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`);
@@ -50,6 +52,17 @@ describe(`stage-frontend`, () => {
       !files.some((f) => f.split(/[\\/]/).includes(`node_modules`)),
       `no node_modules should be staged`,
     );
+  });
+
+  it(`writes mermaid brotli-compressed into build, unpacking to the node_modules file`, () => {
+    const packed = readFileSync(join(root, `build`, `mermaid.min.js.br`));
+    const bundle = readFileSync(join(root, `node_modules`, `mermaid`, `dist`, `mermaid.min.js`));
+    assert.ok(brotliDecompressSync(packed).equals(bundle), `the unpacked bytes are the bundle's`);
+  });
+
+  it(`stages no mermaid into the frontend's lib folder`, () => {
+    assert.ok(existsSync(join(dest, `lib`)), `build/frontend/lib`);
+    assert.ok(!existsSync(join(dest, `lib`, `mermaid`)), `no build/frontend/lib/mermaid`);
   });
 
   it(`deletes the staged copy and the build folder once the build is done`, () => {

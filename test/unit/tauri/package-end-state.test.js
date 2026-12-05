@@ -28,6 +28,7 @@ describe(`package.json end state`, () => {
       jsdom: `^28.1.0`,
       katex: `^0.19.1`,
       'lucide-static': `^0.563.0`,
+      mermaid: `^12.4.1`,
       typescript: `^5.3.0`,
     });
   });

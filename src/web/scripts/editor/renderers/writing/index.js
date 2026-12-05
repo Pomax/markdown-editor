@@ -3,32 +3,23 @@
  * Hides markdown syntax unless the cursor is on a specific element.
  */
 
-import { buildInlineTree, tokenizeInline } from '../../../../../parsers/old/inline-tokenizer.js';
 import { highlight } from '../../syntax-highlighter/index.js';
 import { cursorToAbsoluteOffset } from '../../managers/cursor-persistence.js';
 import { WritingRendererData } from '../../types.js';
-
-let styleScopeCounter = 0;
-
-/**
- * CSS whose rules apply inside the elements a selector matches only.
- * @param {string} css
- * @param {string} scope - The selector of the elements the rules apply in
- * @returns {string}
- */
-export function scopedCss(css, scope) {
-  return `@scope (${scope}) { ${css} }`;
-}
-
-/**
- * The factor the size of KaTeX's math is multiplied by.
- */
-const MATH_SCALE = 0.85;
-
-/**
- * The LaTeX of the placeholder shown for math KaTeX cannot render.
- */
-const INVALID_MATH = String.raw`\text{invalid Math LaTeX}`;
+import { ownHtmlContent, renderHtmlBlock, renderOwnHtml } from './html-blocks.js';
+import { renderInlineContent } from './inline.js';
+import {
+  isListElement,
+  isListPart,
+  listShapeUnchanged,
+  rebuildListRegions,
+  removeEmptyLists,
+  renderListItem,
+  renderListRun,
+} from './lists.js';
+import { renderedMath } from './math.js';
+import { INVALID_MERMAID, mermaidDiagram, mermaidDrawing } from './mermaid.js';
+import { renderTable } from './table.js';
 
 /**
  * Makes an element match a freshly rendered one of the same tag, in place:
@@ -79,38 +70,6 @@ function copyAttributes(target, source) {
 }
 
 /**
- * @param {Element} el
- * @returns {boolean}
- */
-export function isListElement(el) {
-  return el.tagName === `UL` || el.tagName === `OL`;
-}
-
-/**
- * @param {Element} el
- * @returns {boolean}
- */
-function isListPart(el) {
-  return isListElement(el) || el.tagName === `LI`;
-}
-
-/**
- * @param {Element} el
- * @param {Element} blockParent
- */
-function removeEmptyLists(el, blockParent) {
-  /** @type {Element | null} */
-  let current = el;
-  while (current && current !== blockParent) {
-    if (!isListElement(current) || current.querySelector(`li`)) break;
-    /** @type {Element | null} */
-    const parent = current.parentElement;
-    current.remove();
-    current = parent;
-  }
-}
-
-/**
  * Renders the syntax tree in writing mode.
  */
 export class WritingRenderer extends WritingRendererData {
@@ -120,36 +79,6 @@ export class WritingRenderer extends WritingRendererData {
   constructor(editor) {
     super();
     this.editor = editor;
-  }
-
-  /**
-   * The URL an element loads a source through: the bridge's display URL,
-   * which serves a local file through the media protocol, or the source
-   * itself where there is no bridge.
-   * @param {string} src
-   * @returns {string}
-   */
-  displaySrc(src) {
-    return window.pageToBackendBridge?.toDisplayUrl(src) ?? src;
-  }
-
-  /**
-   * Gives a `<video>` or `<audio>` element `controls`, whether or not its
-   * tag was written with them. Only the rendered element has them: the
-   * markdown keeps the tag as written, and the HTML export, which writes
-   * the rendered elements, has them. A click on it opens its edit modal
-   * (see `EventHandler.listenForMediaClicks`). A `<video>` gets a `play`
-   * event each time it starts loading, so WebKit's controls show their
-   * control bar instead of a start button over the video.
-   * @param {Element} el
-   */
-  setUpMedia(el) {
-    if (!(el instanceof HTMLMediaElement)) return;
-    el.setAttribute(`controls`, ``);
-    this.editor.eventHandler.listenForMediaClicks(el);
-    if (el instanceof HTMLVideoElement) {
-      el.addEventListener(`loadstart`, () => el.dispatchEvent(new Event(`play`)));
-    }
   }
 
   /**
@@ -206,7 +135,7 @@ export class WritingRenderer extends WritingRendererData {
           run.push(nodes[i]);
           i++;
         }
-        elements.push(...this.renderListRun(run, currentNodeId));
+        elements.push(...renderListRun(this, run, currentNodeId));
         continue;
       }
       const element = this.renderNode(nodes[i], nodes[i].id === currentNodeId);
@@ -214,104 +143,6 @@ export class WritingRenderer extends WritingRendererData {
       i++;
     }
     return elements;
-  }
-
-  /**
-   * Computes, for each item of a run of consecutive list items, how deep
-   * it nests and whether it starts a new list.  An item indented further
-   * than the previous one opens a list inside the previous item; an item
-   * indented less closes lists until the depth matches; a change between
-   * ordered and unordered at the same depth starts a sibling list.
-   *
-   * @param {SyntaxNode[]} items
-   * @returns {ListLayoutEntry[]}
-   */
-  layoutListRun(items) {
-    /** @type {{ indent: number, ordered: boolean }[]} */
-    const stack = [];
-    /** @type {ListLayoutEntry[]} */
-    const entries = [];
-    for (const node of items) {
-      const indent = node.attributes.indent || 0;
-      const ordered = !!node.attributes.ordered;
-      while (stack.length > 0 && stack[stack.length - 1].indent > indent) {
-        stack.pop();
-      }
-      const top = stack[stack.length - 1];
-      let startsList = false;
-      if (top && top.indent === indent && top.ordered !== ordered) {
-        stack.pop();
-        stack.push({ indent, ordered });
-        startsList = true;
-      } else if (!top || top.indent < indent) {
-        stack.push({ indent, ordered });
-        startsList = true;
-      }
-      entries.push({ node, depth: stack.length, ordered, startsList });
-    }
-    return entries;
-  }
-
-  /**
-   * @param {SyntaxNode[]} items
-   * @param {string | undefined} currentNodeId - The focused node's id
-   * @returns {HTMLElement[]} The top-level list elements
-   */
-  renderListRun(items, currentNodeId) {
-    /** @type {HTMLElement[]} */
-    const roots = [];
-    /** @type {HTMLElement[]} open list elements, index = depth - 1 */
-    const lists = [];
-    for (const entry of this.layoutListRun(items)) {
-      if (entry.startsList) {
-        lists.length = entry.depth - 1;
-        const list = document.createElement(entry.ordered ? `ol` : `ul`);
-        if (entry.depth === 1) {
-          roots.push(list);
-        } else {
-          const parentList = lists[entry.depth - 2];
-          (parentList.lastElementChild ?? parentList).appendChild(list);
-        }
-        lists.push(list);
-      } else {
-        lists.length = entry.depth;
-      }
-      const li = this.renderNode(entry.node, entry.node.id === currentNodeId);
-      if (li) lists[entry.depth - 1].appendChild(li);
-    }
-    return roots;
-  }
-
-  /**
-   * Counted from 1.
-   *
-   * @param {SyntaxNode[]} siblings
-   * @param {SyntaxNode} node
-   * @returns {number}
-   */
-  computeListDepth(siblings, node) {
-    const idx = siblings.indexOf(node);
-    let start = idx;
-    while (start > 0 && siblings[start - 1].type === `list-item`) start--;
-    const entries = this.layoutListRun(siblings.slice(start, idx + 1));
-    return entries[entries.length - 1].depth;
-  }
-
-  /**
-   * Counted from 1.
-   *
-   * @param {Element} li
-   * @returns {number}
-   */
-  domListDepth(li) {
-    let depth = 0;
-    /** @type {Element | null} */
-    let el = li.parentElement;
-    while (el && isListPart(el)) {
-      if (isListElement(el)) depth++;
-      el = el.parentElement;
-    }
-    return depth;
   }
 
   /**
@@ -397,7 +228,7 @@ export class WritingRenderer extends WritingRendererData {
         this.replaceNodeElement(container, tree, nodeId, nodeId === currentNodeId);
         continue;
       }
-      if (isListItem && wasListItem && this.listShapeUnchanged(tree, node, existing)) {
+      if (isListItem && wasListItem && listShapeUnchanged(tree, node, existing)) {
         const fresh = this.renderNode(node, nodeId === currentNodeId);
         if (!fresh) continue;
         const lists = [...existing.children].filter(isListElement);
@@ -446,91 +277,11 @@ export class WritingRenderer extends WritingRendererData {
     }
 
     if (listTouched.size > 0) {
-      this.rebuildListRegions(container, tree, listTouched, currentNodeId);
+      rebuildListRegions(this, container, tree, listTouched, currentNodeId);
     }
 
     // Refresh the phantom paragraph after incremental updates.
     this.ensurePhantomParagraph(container, tree);
-  }
-
-  /**
-   * @param {SyntaxTree} tree
-   * @param {SyntaxNode} node
-   * @param {Element} existing
-   * @returns {boolean}
-   */
-  listShapeUnchanged(tree, node, existing) {
-    const parentList = existing.parentElement;
-    if (!parentList || !isListElement(parentList)) return false;
-    const ordered = !!node.attributes.ordered;
-    if (parentList.tagName !== (ordered ? `OL` : `UL`)) return false;
-    const siblings = node.parent ? node.parent.children : tree.children;
-    return this.computeListDepth(siblings, node) === this.domListDepth(existing);
-  }
-
-  /**
-   * Re-renders the stretches of sibling nodes that contain the given
-   * nodes, widened to whole runs of list items on both sides.
-   *
-   * @param {HTMLElement} container
-   * @param {SyntaxTree} tree
-   * @param {Set<string>} nodeIds
-   * @param {string | undefined} currentNodeId
-   */
-  rebuildListRegions(container, tree, nodeIds, currentNodeId) {
-    /** @type {Map<SyntaxNode | undefined, SyntaxNode[]>} touched nodes per parent */
-    const groups = new Map();
-    for (const id of nodeIds) {
-      const node = tree.findNodeById(id);
-      if (!node) continue;
-      const group = groups.get(node.parent) ?? [];
-      group.push(node);
-      groups.set(node.parent, group);
-    }
-
-    for (const [parent, nodes] of groups) {
-      const siblings = parent ? parent.children : tree.children;
-      let lo = siblings.length;
-      let hi = -1;
-      for (const node of nodes) {
-        const idx = siblings.indexOf(node);
-        if (idx < lo) lo = idx;
-        if (idx > hi) hi = idx;
-      }
-      while (lo > 0 && siblings[lo - 1].type === `list-item`) lo--;
-      while (hi < siblings.length - 1 && siblings[hi + 1].type === `list-item`) hi++;
-
-      /** @type {HTMLElement | undefined} */
-      let blockParent;
-      for (let i = lo; i <= hi && !blockParent; i++) {
-        const el = this.elementOf(container, siblings[i].id);
-        if (el) blockParent = this.blockParentOf(el);
-      }
-      if (!blockParent && lo > 0) {
-        const prevEl = this.elementOf(container, siblings[lo - 1].id);
-        if (prevEl) blockParent = this.blockParentOf(prevEl);
-      }
-      if (!blockParent) {
-        if (parent?.isContainer()) {
-          this.replaceNodeElement(container, tree, parent.id, parent.id === currentNodeId);
-          continue;
-        }
-        blockParent = container;
-      }
-
-      for (let i = lo; i <= hi; i++) {
-        const el = this.elementOf(container, siblings[i].id);
-        if (el?.isConnected) this.topLevelBlockOf(el, blockParent).remove();
-      }
-
-      const fresh = this.renderBlockSequence(siblings.slice(lo, hi + 1), currentNodeId);
-      const prevEl = lo > 0 ? this.elementOf(container, siblings[lo - 1].id) : undefined;
-      if (prevEl) {
-        this.topLevelBlockOf(prevEl, blockParent).after(...fresh);
-      } else {
-        blockParent.prepend(...fresh);
-      }
-    }
   }
 
   /**
@@ -629,8 +380,8 @@ export class WritingRenderer extends WritingRendererData {
    * @returns {HTMLElement | undefined}
    */
   renderNode(node, isFocused) {
-    const ownHtml = this.ownHtmlContent(node);
-    if (ownHtml) return this.renderOwnHtml(ownHtml);
+    const ownHtml = ownHtmlContent(node);
+    if (ownHtml) return renderOwnHtml(this.editor, ownHtml);
 
     const element = document.createElement(this.blockTagName(node));
     element.className = node.type === `html-block` ? `html-element` : `md-${node.type}`;
@@ -662,61 +413,20 @@ export class WritingRenderer extends WritingRendererData {
         return this.renderMathBlock(node, element, isFocused);
 
       case `list-item`:
-        return this.renderListItem(node, element, isFocused);
+        return renderListItem(this, node, element, isFocused);
 
       case `horizontal-rule`:
         return this.renderHorizontalRule(node, element);
 
       case `table`:
-        return this.renderTable(node, element);
+        return renderTable(this.editor, node, element);
 
       case `html-block`:
-        return this.renderHtmlBlock(node, element, isFocused);
+        return renderHtmlBlock(this, node, element, isFocused);
 
       default:
         return this.renderParagraph(node, element, isFocused);
     }
-  }
-
-  /**
-   * The bare-text node holding an HTML element's own content, when `node`
-   * is that element's html-block or that node. The summary of a
-   * `<details>` is rendered by the disclosure widget instead.
-   * @param {SyntaxNode} node
-   * @returns {SyntaxNode | undefined}
-   */
-  ownHtmlContent(node) {
-    const content = node.type === `html-block` ? node.children[0] : node;
-    const block = content?.parent;
-    if (
-      content?.type !== `paragraph` ||
-      !content.attributes.bareText ||
-      block?.type !== `html-block` ||
-      block.children.length !== 1 ||
-      [`summary`, `details`].includes(block.attributes.tagName ?? ``)
-    ) {
-      return undefined;
-    }
-    return content;
-  }
-
-  /**
-   * Renders an HTML element as written, holding its own content, with the
-   * content node's id and the html-block's id.
-   * @param {SyntaxNode} content - The bare-text node holding the element's content.
-   * @returns {HTMLElement}
-   */
-  renderOwnHtml(content) {
-    const block = /** @type {SyntaxNode} */ (content.parent);
-    const attrs = /** @type {NodeAttributes} */ (block.attributes);
-    const element = document.createElement(attrs.tagName || `div`);
-    this.applyHtmlAttributes(element, attrs.openingTag || ``);
-    if (element instanceof HTMLIFrameElement) this.sandboxSameOriginFrame(element);
-    element.dataset.nodeId = content.id;
-    element.dataset.htmlBlockId = block.id;
-    if (content.id === this.editor.getFocusedNodeId()) element.dataset.hasFocus = ``;
-    if (content.content) this.renderInlineContent(content, element);
-    return element;
   }
 
   /**
@@ -738,7 +448,7 @@ export class WritingRenderer extends WritingRendererData {
    * @returns {HTMLElement}
    */
   renderHeading(node, element, isFocused) {
-    this.renderInlineContent(node, element);
+    renderInlineContent(this.editor, node, element);
     return element;
   }
 
@@ -750,7 +460,7 @@ export class WritingRenderer extends WritingRendererData {
    * @returns {HTMLElement}
    */
   renderParagraph(node, element, isFocused) {
-    this.renderInlineContent(node, element);
+    renderInlineContent(this.editor, node, element);
     return element;
   }
 
@@ -785,6 +495,7 @@ export class WritingRenderer extends WritingRendererData {
   renderCodeBlock(node, element, isFocused) {
     const attrs = /** @type {NodeAttributes} */ (node.attributes);
     const language = attrs.language || ``;
+    if (language === `mermaid` && !isFocused) return this.renderMermaidBlock(node, element);
 
     // Language tag spans are always rendered so the user can click
     // to set or change the language even when none is set yet.
@@ -811,6 +522,50 @@ export class WritingRenderer extends WritingRendererData {
     element.appendChild(tagBottom);
 
     return element;
+  }
+
+  /**
+   * Renders a mermaid code block the cursor is not on: the diagram mermaid
+   * draws of its source, not editable, or the INVALID_MERMAID placeholder
+   * for source mermaid cannot parse. Until mermaid has drawn it the diagram
+   * is empty, and once it has, the block is rendered again. A diagram that
+   * failed for any other reason stays empty, and its error has been logged.
+   * @param {SyntaxNode} node
+   * @param {HTMLElement} element
+   * @returns {HTMLElement}
+   */
+  renderMermaidBlock(node, element) {
+    const diagram = document.createElement(`div`);
+    diagram.className = `md-mermaid`;
+    diagram.contentEditable = `false`;
+    const svg = mermaidDiagram(node.content);
+    if (typeof svg === `string`) {
+      diagram.innerHTML = svg;
+    } else if (svg === null) {
+      diagram.textContent = INVALID_MERMAID;
+    } else {
+      diagram.dataset.drawing = ``;
+      mermaidDrawing(node.content).then(
+        () => this.renderDrawnMermaid(),
+        () => {},
+      );
+    }
+    element.appendChild(diagram);
+    return element;
+  }
+
+  /**
+   * Renders again the mermaid blocks whose diagrams were still being drawn.
+   */
+  renderDrawnMermaid() {
+    const waiting = this.editor.container.querySelectorAll(
+      `[data-node-id] > .md-mermaid[data-drawing]`,
+    );
+    const ids = [...waiting].flatMap((diagram) => {
+      const id = /** @type {HTMLElement} */ (diagram.parentElement).dataset.nodeId;
+      return id ? [id] : [];
+    });
+    if (ids.length > 0) this.editor.renderNodes({ updated: ids });
   }
 
   /**
@@ -854,8 +609,7 @@ export class WritingRenderer extends WritingRendererData {
 
   /**
    * Renders a math block: its LaTeX source under a `math` tag when
-   * focused, and otherwise the math KaTeX makes of it, or the
-   * INVALID_MATH placeholder for LaTeX KaTeX cannot render.
+   * focused, and otherwise the math `renderedMath` makes of it.
    * @param {SyntaxNode} node
    * @param {HTMLElement} element
    * @param {boolean} isFocused
@@ -868,81 +622,7 @@ export class WritingRenderer extends WritingRendererData {
       return element;
     }
 
-    const math = document.createElement(`div`);
-    math.className = `md-math`;
-    math.contentEditable = `false`;
-    math.style.fontSize = `${MATH_SCALE}em`;
-    try {
-      window.katex.render(node.content, math, { displayMode: true });
-    } catch {
-      window.katex.render(INVALID_MATH, math, { displayMode: true });
-    }
-    element.appendChild(math);
-    return element;
-  }
-
-  /**
-   * Renders a list item node.
-   * @param {SyntaxNode} node
-   * @param {HTMLElement} element
-   * @param {boolean} isFocused
-   * @returns {HTMLElement}
-   */
-  renderListItem(node, element, isFocused) {
-    const attrs = /** @type {NodeAttributes} */ (node.attributes);
-    const isChecklist = typeof attrs.checked === `boolean`;
-
-    /** @type {HTMLInputElement | undefined} */
-    let checkbox;
-
-    if (isChecklist) {
-      // Checklist: no bullet/number, show a checkbox
-      element.classList.add(`md-checklist-item`);
-
-      checkbox = document.createElement(`input`);
-      checkbox.type = `checkbox`;
-      if (attrs.checked) {
-        checkbox.setAttribute(`checked`, `checked`);
-      }
-
-      // mousedown guard: prevent caret movement
-      checkbox.addEventListener(`mousedown`, (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      });
-
-      checkbox.addEventListener(`click`, (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const before = this.editor.getMarkdown();
-        node.attributes.checked = !node.attributes.checked;
-        this.editor.undoManager.recordChange({
-          type: `checklistToggle`,
-          before,
-          after: this.editor.getMarkdown(),
-        });
-        // A prevented click puts the checkbox's state back once the click
-        // is done, so the toggled state is rendered after that.
-        setTimeout(() => this.editor.renderNodesAndPlaceCursor({ updated: [node.id] }));
-        this.editor.setUnsavedChanges(true);
-      });
-
-      // Append checkbox AFTER the content so the browser doesn't
-      // create a caret position before it. Absolute positioning
-      // keeps it visually to the left.
-    }
-
-    this.renderInlineContent(node, element);
-
-    // Append checkbox inside a non-editable wrapper so the browser
-    // never creates caret positions around it.
-    if (checkbox) {
-      const wrapper = document.createElement(`span`);
-      wrapper.contentEditable = `false`;
-      wrapper.appendChild(checkbox);
-      element.appendChild(wrapper);
-    }
-
+    element.appendChild(renderedMath(node.content));
     return element;
   }
 
@@ -954,573 +634,6 @@ export class WritingRenderer extends WritingRendererData {
    */
   renderHorizontalRule(node, element) {
     return element;
-  }
-
-  /**
-   * Renders a table node.
-   * @param {SyntaxNode} node
-   * @param {HTMLElement} element
-   * @returns {HTMLElement}
-   */
-  renderTable(node, element) {
-    this.parseTableToHTML(node.content, /** @type {HTMLTableElement} */ (element));
-    return element;
-  }
-
-  /**
-   * Parses markdown table content into an HTML table.
-   * @param {string} content - The table content
-   * @param {HTMLTableElement} table - The table to fill
-   * @returns {HTMLTableElement}
-   */
-  parseTableToHTML(content, table) {
-    const lines = content.split(`\n`).filter((line) => line.trim());
-
-    for (let i = 0; i < lines.length; i++) {
-      // Skip separator line (must contain at least one dash)
-      if (/^[\s|:-]+$/.test(lines[i]) && lines[i].includes(`-`)) continue;
-
-      const row = document.createElement(`tr`);
-      const cells = lines[i].split(`|`).filter((_, idx, arr) => idx > 0 && idx < arr.length - 1);
-
-      for (const cellContent of cells) {
-        const cell = document.createElement(i === 0 ? `th` : `td`);
-        this.renderInlineString(cellContent.trim(), cell);
-        row.appendChild(cell);
-      }
-
-      if (i === 0) {
-        const thead = document.createElement(`thead`);
-        thead.appendChild(row);
-        table.appendChild(thead);
-      } else {
-        let tbody = table.querySelector(`tbody`);
-        if (!tbody) {
-          tbody = document.createElement(`tbody`);
-          table.appendChild(tbody);
-        }
-        tbody.appendChild(row);
-      }
-    }
-
-    return table;
-  }
-
-  /**
-   * Renders an HTML block container node.
-   *
-   * The container's tag (e.g. `<div>`, `<section>`) is rendered as that
-   * HTML element, with the node's data attributes, and the child nodes
-   * are rendered inside it as normal markdown nodes.
-   *
-   * For `<details>` blocks the element is rendered open by default so
-   * the user can see and edit the content.  A self-closed `<summary>`
-   * child is rendered as a native `<summary>` element with editable
-   * inline content.
-   *
-   * @param {SyntaxNode} node
-   * @param {HTMLElement} element - The div rendered for the node, holding its data attributes
-   * @param {boolean} isFocused
-   * @returns {HTMLElement}
-   */
-  renderHtmlBlock(node, element, isFocused) {
-    const attrs = /** @type {NodeAttributes} */ (node.attributes);
-    const tagName = attrs.tagName || `div`;
-
-    // For <details> blocks we use a fake disclosure widget built from
-    // plain <div>s so we have full control over collapsing without any
-    // of the quirky browser behaviour of the native <details> element.
-    if (tagName === `details`) {
-      return this.renderFakeDetails(node, element, isFocused);
-    }
-
-    // HTML comments, void elements, and raw content tags have no
-    // visual representation in writing mode — hide them entirely.
-    const isComment = tagName === `!--`;
-    const isVoid = attrs.closingTag === `` && node.children.length === 0;
-    const isRawContent = attrs.rawContent !== undefined;
-
-    if (isComment || isVoid || isRawContent) {
-      element.hidden = true;
-      return element;
-    }
-
-    // Create the actual semantic element so tags like <iframe>, <section>,
-    // <nav>, etc. render with their native behaviour.
-    const container = document.createElement(tagName);
-
-    // Copy attributes from the opening tag onto the semantic element
-    this.applyHtmlAttributes(container, attrs.openingTag || ``);
-    if (container instanceof HTMLIFrameElement) this.sandboxSameOriginFrame(container);
-    Object.assign(container.dataset, element.dataset);
-
-    if (attrs.html) container.appendChild(this.literalHtml(attrs.html));
-
-    // Determine which child (if any) is focused
-    const currentNodeId = this.editor.getFocusedNodeId();
-
-    for (const childElement of this.renderBlockSequence(node.children, currentNodeId)) {
-      container.appendChild(childElement);
-    }
-
-    // If no children, add a placeholder so the element is visible
-    if (node.children.length === 0 && !attrs.html) {
-      container.appendChild(document.createElement(`br`));
-    }
-
-    return container;
-  }
-
-  /**
-   * The nodes an HTML fragment parses to, with the sources of its images
-   * and media given as the renderer gives them to the elements it makes,
-   * and each `<video>` and `<audio>` given `controls`.
-   * @param {string} html
-   * @returns {DocumentFragment}
-   */
-  literalHtml(html) {
-    const template = document.createElement(`template`);
-    template.innerHTML = html;
-    for (const img of template.content.querySelectorAll(`img[src]`)) {
-      img.setAttribute(`src`, this.displaySrc(img.getAttribute(`src`) ?? ``));
-    }
-    for (const media of template.content.querySelectorAll(`video, audio`)) {
-      this.setUpMedia(media);
-      for (const name of [`src`, `poster`]) {
-        const value = media.getAttribute(name);
-        if (value !== null) media.setAttribute(name, this.displaySrc(value));
-      }
-    }
-    for (const frame of template.content.querySelectorAll(`iframe`)) {
-      this.sandboxSameOriginFrame(frame);
-    }
-    return template.content;
-  }
-
-  /**
-   * Gives an iframe whose content would share the page's origin a
-   * `sandbox` without `allow-same-origin`, so its scripts run in an opaque
-   * origin and cannot reach the page. Such content is a `srcdoc`, no `src`
-   * (an empty document), or a `src` that is relative, `about:`, `blob:`,
-   * `javascript:` or on the page's own origin. The document's other
-   * sandbox tokens are kept; a frame without a `sandbox` gets
-   * `allow-scripts allow-forms allow-popups`. Frames on other origins are
-   * left as written. Called before the frame is in the document, so the
-   * sandbox applies to its first load.
-   * @param {HTMLIFrameElement} frame
-   */
-  sandboxSameOriginFrame(frame) {
-    const src = frame.getAttribute(`src`)?.trim() ?? ``;
-    let sameOrigin = frame.hasAttribute(`srcdoc`) || src === ``;
-    if (!sameOrigin) {
-      try {
-        const url = new URL(src, document.baseURI);
-        sameOrigin =
-          url.origin === location.origin ||
-          [`about:`, `blob:`, `javascript:`].includes(url.protocol);
-      } catch {
-        sameOrigin = true;
-      }
-    }
-    if (!sameOrigin) return;
-    const given = frame.getAttribute(`sandbox`);
-    const tokens = (given ?? ``)
-      .split(/\s+/)
-      .filter((token) => token && token.toLowerCase() !== `allow-same-origin`);
-    frame.setAttribute(
-      `sandbox`,
-      given === null ? `allow-scripts allow-forms allow-popups` : tokens.join(` `),
-    );
-  }
-
-  /**
-   * Renders a fake &lt;details&gt; disclosure widget using plain divs.
-   * The first child that is itself an html-block with tagName "summary"
-   * is rendered as the summary row (with a clickable disclosure triangle).
-   * All remaining children form the collapsible body.
-   *
-   * @param {SyntaxNode} node
-   * @param {HTMLElement} element
-   * @param {boolean} isFocused
-   * @returns {HTMLElement}
-   */
-  renderFakeDetails(node, element, isFocused) {
-    const attrs = /** @type {NodeAttributes} */ (node.attributes);
-    const defaultOpen = !this.editor.detailsClosed;
-
-    // Check runtime toggle state stored on the node; fall back to the
-    // user preference on first render.
-    if (node.attributes.detailsOpen === undefined) {
-      node.attributes.detailsOpen = defaultOpen;
-    }
-    const isOpen = !!node.attributes.detailsOpen;
-
-    element.classList.add(`html-details`);
-    if (isOpen) {
-      element.dataset.open = ``;
-    }
-
-    // Copy any extra attributes from the original opening tag
-    this.applyHtmlAttributes(element, attrs.openingTag || ``);
-
-    const currentNodeId = this.editor.getFocusedNodeId();
-
-    // Split children into summary child and body children
-    /** @type {SyntaxNode | undefined} */
-    let summaryNode;
-    /** @type {SyntaxNode[]} */
-    const bodyChildren = [];
-
-    for (const child of node.children) {
-      if (!summaryNode && child.type === `html-block` && child.attributes.tagName === `summary`) {
-        summaryNode = child;
-      } else {
-        bodyChildren.push(child);
-      }
-    }
-
-    // Summary row
-    if (summaryNode) {
-      const summaryRow = document.createElement(`div`);
-      summaryRow.className = `html-summary`;
-
-      // Disclosure triangle
-      const triangle = document.createElement(`span`);
-      triangle.className = `dropdown`;
-      triangle.textContent = isOpen ? `▼` : `▶`;
-      triangle.setAttribute(`role`, `button`);
-      triangle.setAttribute(`aria-label`, isOpen ? `Collapse` : `Expand`);
-      // Intercept mousedown to prevent the browser from moving the
-      // caret into the details body.
-      triangle.addEventListener(`mousedown`, (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      });
-      triangle.addEventListener(`click`, (e) => {
-        e.stopPropagation();
-        node.attributes.detailsOpen = !node.attributes.detailsOpen;
-        this.editor.renderNodes({ updated: [node.id] });
-        this.editor.placeCursor();
-      });
-      summaryRow.appendChild(triangle);
-
-      // Render summary content
-      const summaryContent = document.createElement(`div`);
-      const summaryFocused = summaryNode.id === currentNodeId;
-      // Render summary's own children (the bareText paragraph)
-      for (const scEl of this.renderBlockSequence(summaryNode.children, currentNodeId)) {
-        summaryContent.appendChild(scEl);
-      }
-      summaryRow.appendChild(summaryContent);
-      element.appendChild(summaryRow);
-    }
-
-    // Collapsible body
-    const body = document.createElement(`div`);
-
-    for (const childElement of this.renderBlockSequence(bodyChildren, currentNodeId)) {
-      body.appendChild(childElement);
-    }
-
-    if (bodyChildren.length === 0) {
-      body.appendChild(document.createElement(`br`));
-    }
-
-    element.appendChild(body);
-    return element;
-  }
-
-  /**
-   * Parses HTML attributes from an opening tag string and applies them
-   * to a DOM element (excluding the tag name itself). The `src` and
-   * `poster` of a `<video>` or `<audio>` go through `displaySrc`, and a
-   * `<video>` or `<audio>` gets `controls`.
-   *
-   * @param {HTMLElement} el - The element to apply attributes to
-   * @param {string} openingTag - e.g. `<div class="note">`
-   */
-  applyHtmlAttributes(el, openingTag) {
-    this.setUpMedia(el);
-    // Strip `<tagName` from the front and `>` from the end
-    const withoutBrackets = openingTag
-      .replace(/^<[a-zA-Z][a-zA-Z0-9-]*/, ``)
-      .replace(/>$/, ``)
-      .trim();
-    if (!withoutBrackets) return;
-
-    // Use a temporary element to parse attributes safely
-    const tmp = document.createElement(`div`);
-    tmp.innerHTML = `<span ${withoutBrackets}></span>`;
-    const parsed = tmp.firstElementChild;
-    if (!parsed) return;
-
-    const media = el instanceof HTMLVideoElement || el instanceof HTMLAudioElement;
-    for (const attr of parsed.attributes) {
-      const source = media && (attr.name === `src` || attr.name === `poster`);
-      el.setAttribute(attr.name, source ? this.displaySrc(attr.value) : attr.value);
-    }
-  }
-
-  /**
-   * Renders inline content from a SyntaxNode's inline children.
-   * Each formatting element gets a `data-node-id` attribute so the
-   * cursor manager can resolve the cursor to the correct inline node.
-   *
-   * @param {SyntaxNode} node - The block-level node
-   * @param {HTMLElement} container - The container element
-   */
-  renderInlineContent(node, container) {
-    if (!node.content) {
-      container.appendChild(document.createElement(`br`));
-      return;
-    }
-
-    if (node.children && node.children.length > 0) {
-      this.renderSyntaxNodeChildren(node.children, container);
-    } else {
-      // Fallback for nodes without inline children
-      this.renderInlineParts(node.content, container);
-    }
-  }
-
-  /**
-   * Renders inline content from a raw string (no SyntaxNode children
-   * available).  Used for table cells whose content is extracted from
-   * the raw table markdown.
-   *
-   * @param {string} content - The raw inline text
-   * @param {HTMLElement} container - The container element
-   */
-  renderInlineString(content, container) {
-    if (!content) {
-      container.appendChild(document.createElement(`br`));
-      return;
-    }
-    this.renderInlineParts(content, container);
-  }
-
-  /**
-   * Tokenizes inline markdown + HTML and appends rendered DOM nodes.
-   * @param {string} content - The raw inline markdown text
-   * @param {HTMLElement} container - The element to append rendered nodes to
-   */
-  renderInlineParts(content, container) {
-    const tokens = tokenizeInline(content);
-    const tree = buildInlineTree(tokens);
-    this.appendSegments(tree, container);
-  }
-
-  /**
-   * Recursively renders inline SyntaxNode children into the DOM.
-   * Formatting elements receive `data-node-id` so that cursor tracking
-   * can resolve to the correct inline node.
-   *
-   * @param {SyntaxNode[]} children
-   * @param {HTMLElement} container
-   */
-  renderSyntaxNodeChildren(children, container) {
-    for (const child of children) {
-      switch (child.type) {
-        case `text`:
-          container.appendChild(document.createTextNode(child.content));
-          break;
-        case `inline-code`: {
-          const code = document.createElement(`code`);
-          code.dataset.nodeId = child.id;
-          code.textContent = child.content;
-          container.appendChild(code);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `inline-image`: {
-          const img = document.createElement(`img`);
-          img.dataset.nodeId = child.id;
-          img.alt = child.attributes.alt ?? ``;
-          img.src = this.displaySrc(child.attributes.src ?? ``);
-          container.appendChild(img);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `bold`: {
-          const strong = document.createElement(`strong`);
-          strong.dataset.nodeId = child.id;
-          this.renderSyntaxNodeChildren(child.children, strong);
-          container.appendChild(strong);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `bold-italic`: {
-          const strong = document.createElement(`strong`);
-          strong.dataset.nodeId = child.id;
-          const em = document.createElement(`em`);
-          this.renderSyntaxNodeChildren(child.children, em);
-          strong.appendChild(em);
-          container.appendChild(strong);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `italic`: {
-          const em = document.createElement(`em`);
-          em.dataset.nodeId = child.id;
-          this.renderSyntaxNodeChildren(child.children, em);
-          container.appendChild(em);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `strikethrough`: {
-          const del = document.createElement(`del`);
-          del.dataset.nodeId = child.id;
-          this.renderSyntaxNodeChildren(child.children, del);
-          container.appendChild(del);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `link`: {
-          const a = document.createElement(`a`);
-          a.dataset.nodeId = child.id;
-          a.href = child.attributes.href ?? ``;
-          this.renderSyntaxNodeChildren(child.children, a);
-          container.appendChild(a);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        default: {
-          // HTML inline tags (sub, sup, mark, u, img, etc.)
-          if (child.attributes.tag) {
-            const el = document.createElement(child.attributes.tag);
-            this.setInlineAttributes(el, child.attributes.attrs);
-            el.dataset.nodeId = child.id;
-            this.renderSyntaxNodeChildren(child.children, el);
-            container.appendChild(el);
-            container.appendChild(document.createTextNode(``));
-          }
-          break;
-        }
-      }
-    }
-  }
-
-  /**
-   * Gives an inline HTML element the attributes its tag was written with.
-   * The `src` of an `<img>` goes through `displaySrc`, as the source of a
-   * markdown image does, and a `<video>` or `<audio>` gets `controls`.
-   * @param {HTMLElement} el
-   * @param {Record<string, string> | undefined} attrs
-   */
-  setInlineAttributes(el, attrs) {
-    this.setUpMedia(el);
-    if (!attrs) return;
-    for (const [name, value] of Object.entries(attrs)) {
-      const source = el instanceof HTMLImageElement && name === `src`;
-      el.setAttribute(name, source ? this.displaySrc(value) : value);
-    }
-  }
-
-  /**
-   * Recursively walks an InlineSegment tree and appends DOM nodes.
-   * Used as fallback when SyntaxNode children are not available.
-   * @param {InlineSegment[]} segments
-   * @param {HTMLElement} container
-   */
-  appendSegments(segments, container) {
-    for (const seg of segments) {
-      switch (seg.type) {
-        case `text`:
-          container.appendChild(document.createTextNode(seg.text ?? ``));
-          break;
-        case `code`: {
-          const code = document.createElement(`code`);
-          code.textContent = seg.content ?? ``;
-          container.appendChild(code);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `bold`: {
-          const strong = document.createElement(`strong`);
-          this.appendSegments(seg.children ?? [], strong);
-          container.appendChild(strong);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `bold-italic`: {
-          const strong = document.createElement(`strong`);
-          const em = document.createElement(`em`);
-          this.appendSegments(seg.children ?? [], em);
-          strong.appendChild(em);
-          container.appendChild(strong);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `italic`: {
-          const em = document.createElement(`em`);
-          this.appendSegments(seg.children ?? [], em);
-          container.appendChild(em);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `strikethrough`: {
-          const del = document.createElement(`del`);
-          this.appendSegments(seg.children ?? [], del);
-          container.appendChild(del);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `link`: {
-          const a = document.createElement(`a`);
-          a.href = seg.href ?? ``;
-          this.appendSegments(seg.children ?? [], a);
-          container.appendChild(a);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        case `image`: {
-          const img = document.createElement(`img`);
-          img.alt = seg.alt ?? ``;
-          img.src = this.displaySrc(seg.src ?? ``);
-          container.appendChild(img);
-          container.appendChild(document.createTextNode(``));
-          break;
-        }
-        default: {
-          // HTML inline tags (sub, sup, mark, span, br, etc.)
-          if (seg.tag) {
-            const el = document.createElement(seg.tag);
-            this.setInlineAttributes(el, seg.attrs);
-            this.appendSegments(seg.children ?? [], el);
-            container.appendChild(el);
-            container.appendChild(document.createTextNode(``));
-          }
-          break;
-        }
-      }
-    }
-  }
-
-  /**
-   * Puts CSS in a style element in the page's head, scoped to the editor
-   * container, so that its rules apply to the document the container
-   * shows only.  Without CSS there is no such element.
-   * @param {string} css
-   */
-  applyDocumentStyle(css) {
-    let style = /** @type {HTMLStyleElement | null} */ (
-      document.head.querySelector(`style[data-injected-style]`)
-    );
-    if (!css) {
-      style?.remove();
-      return;
-    }
-    if (!style) {
-      style = document.createElement(`style`);
-      style.dataset.injectedStyle = `true`;
-      document.head.appendChild(style);
-    }
-    const container = this.editor.container;
-    container.dataset.styleScope ||= `${++styleScopeCounter}`;
-    style.textContent = scopedCss(
-      css,
-      `.editor[data-style-scope="${container.dataset.styleScope}"]`,
-    );
   }
 
   /**
