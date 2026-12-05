@@ -4,7 +4,14 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { MOD, clickInEditor, closeApp, launchApp, loadContent } from '../../test-utils.js';
+import {
+  MOD,
+  clickInEditor,
+  clickWritingViewBetween,
+  closeApp,
+  launchApp,
+  loadContent,
+} from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
@@ -19,6 +26,15 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await closeApp(app);
 });
+
+/**
+ * Presses Ctrl/Cmd+A and returns the text it selected.
+ * @returns {Promise<string>}
+ */
+async function pressSelectAll() {
+  await page.keyboard.press(`${MOD}+a`);
+  return page.evaluate(() => window.getSelection()?.toString() ?? ``);
+}
 
 test.describe(`Select-All Cycling`, () => {
   test(`first Ctrl+A selects current paragraph content`, async () => {
@@ -89,6 +105,90 @@ test.describe(`Select-All Cycling`, () => {
     const selectedText = await page.evaluate(() => window.getSelection()?.toString());
     expect(selectedText).toContain(`Before`);
     expect(selectedText).toContain(`After`);
+  });
+
+  test(`repeated Ctrl+A on a nested list item climbs one indent level at a time`, async () => {
+    await loadContent(
+      page,
+      `Before\n\n- apple\n  - banana\n    - cherry\n  - damson\n- elder\n\nAfter`,
+    );
+    await clickWritingViewBetween(page, `cher`, `ry`);
+
+    expect(await pressSelectAll()).toBe(`cherry`);
+
+    let selected = await pressSelectAll();
+    expect(selected).toContain(`banana`);
+    expect(selected).toContain(`cherry`);
+    expect(selected).not.toContain(`apple`);
+    expect(selected).not.toContain(`damson`);
+
+    selected = await pressSelectAll();
+    expect(selected).toContain(`apple`);
+    expect(selected).toContain(`damson`);
+    expect(selected).not.toContain(`elder`);
+
+    selected = await pressSelectAll();
+    expect(selected).toContain(`apple`);
+    expect(selected).toContain(`elder`);
+    expect(selected).not.toContain(`Before`);
+
+    selected = await pressSelectAll();
+    expect(selected).toContain(`Before`);
+    expect(selected).toContain(`After`);
+  });
+
+  test(`repeated Ctrl+A in a nested quote climbs one quote at a time`, async () => {
+    await loadContent(page, `Before\n\n> outer\n>\n> > deep one\n> >\n> > deep two\n\nAfter`);
+    await clickWritingViewBetween(page, `deep o`, `ne`);
+
+    expect(await pressSelectAll()).toBe(`deep one`);
+
+    let selected = await pressSelectAll();
+    expect(selected).toContain(`deep one`);
+    expect(selected).toContain(`deep two`);
+    expect(selected).not.toContain(`outer`);
+
+    selected = await pressSelectAll();
+    expect(selected).toContain(`outer`);
+    expect(selected).toContain(`deep two`);
+    expect(selected).not.toContain(`Before`);
+
+    selected = await pressSelectAll();
+    expect(selected).toContain(`Before`);
+    expect(selected).toContain(`After`);
+  });
+
+  test(`first Ctrl+A in a table cell selects the cell, second selects the table`, async () => {
+    await loadContent(page, `| Name | Age |\n| --- | --- |\n| Alice | 30 |\n| Bob | 25 |`);
+    await clickWritingViewBetween(page, `Ali`, `ce`);
+
+    expect(await pressSelectAll()).toBe(`Alice`);
+
+    const selected = await pressSelectAll();
+    expect(selected).toContain(`Name`);
+    expect(selected).toContain(`Alice`);
+    expect(selected).toContain(`Bob`);
+  });
+
+  test(`Ctrl+A in a paragraph selects the paragraph, then its section, then the document`, async () => {
+    await loadContent(
+      page,
+      `# One\n\nintro\n\n## Two\n\nbefore\n\nmiddle\n\nafter\n\n# Three\n\nend`,
+    );
+    await clickWritingViewBetween(page, `mid`, `dle`);
+
+    expect(await pressSelectAll()).toBe(`middle`);
+
+    let selected = await pressSelectAll();
+    expect(selected).toContain(`Two`);
+    expect(selected).toContain(`before`);
+    expect(selected).toContain(`after`);
+    expect(selected).not.toContain(`intro`);
+    expect(selected).not.toContain(`Three`);
+
+    selected = await pressSelectAll();
+    expect(selected).toContain(`One`);
+    expect(selected).toContain(`end`);
   });
 
   test(`clicking resets the cycling level`, async () => {

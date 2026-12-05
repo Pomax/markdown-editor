@@ -27,6 +27,7 @@ export class RangeOperations extends RangeOperationsData {
    */
   resetSelectAllLevel() {
     this.selectAllLevel = 0;
+    this.selectAllNode = undefined;
   }
 
   /**
@@ -134,58 +135,105 @@ export class RangeOperations extends RangeOperationsData {
   }
 
   /**
-   * Handles Ctrl+A — cycles through increasingly broad selections:
-   *
-   * 1. First press: select the current node's content
-   * 2. Second press: if the node has a "content parent" (e.g., list run
-   *    for a list-item, html-block for its children), select that group.
-   *    If there is no content parent, jump straight to document.
-   * 3. Third press (or second if no parent): select the entire document.
+   * Handles Ctrl+A: the first press selects the current node's content,
+   * and each further press selects the next block up from that node, as
+   * listed by `selectionLevels`, ending at the entire document.
    *
    * The cycling level resets whenever the cursor moves or an edit occurs.
    */
   handleSelectAll() {
     this.editor.syncCursorFromDOM();
-    const node = this.editor.getCurrentBlockNode();
+    const node = this.selectAllNode ?? this.editor.getCurrentBlockNode();
     if (!node) return;
 
-    this.selectAllLevel++;
+    this.selectAllNode = node;
+    const levels = this.selectionLevels(node);
+    this.selectAllLevel = Math.min(this.selectAllLevel + 1, levels.length);
 
-    // Determine whether this node has a "content parent" group.
-    const hasParentGroup = this.hasContentParent(node);
-
-    // Level 1 → select the current node
     if (this.selectAllLevel === 1) {
       this.selectNode(node);
       return;
     }
-
-    // Level 2 → select parent group (if any), otherwise document
-    if (this.selectAllLevel === 2) {
-      if (hasParentGroup) {
-        this.selectContentParent(node);
-        return;
-      }
-      // No parent group — fall through to document selection
-    }
-
-    // Level 3 (or 2 when no parent) → select entire document
-    this.selectAllLevel = hasParentGroup ? 3 : 2;
-    this.selectDocument();
+    const [first, last] = levels[this.selectAllLevel - 1];
+    this.selectNodeRange(first, last);
   }
 
   /**
-   * Returns true if the node belongs to a content-parent group that
-   * should be selectable as an intermediate cycling level.
+   * Returns the selections that repeated Ctrl+A presses step through,
+   * each as its first and last node: the node itself, then for a list
+   * item each item above it at a lower indent together with its
+   * sub-items, then its whole list, then each container it sits in, then
+   * its section, from the closest heading above it down to the last block
+   * before the next heading, then the entire document.  A selection of
+   * the same nodes as the one before it is left out.  The first press in a table cell selects only
+   * that cell, so its entry holds no nodes and nothing matches it.
    * @param {SyntaxNode} node
-   * @returns {boolean}
+   * @returns {SyntaxNode[][]}
    */
-  hasContentParent(node) {
-    // List items belong to a contiguous list run
-    if (node.type === `list-item`) return true;
-    // Nodes inside a container (a quote, or an html-block such as <details>)
-    if (node.parent?.isContainer()) return true;
-    return false;
+  selectionLevels(node) {
+    /** @type {SyntaxNode[][]} */
+    const levels = [this.tableCellOf(node) ? [] : [node, node]];
+
+    /**
+     * @param {SyntaxNode} first
+     * @param {SyntaxNode} last
+     */
+    const add = (first, last) => {
+      const [previousFirst, previousLast] = levels[levels.length - 1];
+      if (first !== previousFirst || last !== previousLast) levels.push([first, last]);
+    };
+
+    if (node.type === `list-item`) {
+      const run = this.editor.getContiguousListRun(this.editor.getSiblings(node), node);
+      const indentOf = (/** @type {SyntaxNode} */ item) => item.attributes.indent || 0;
+      let index = run.indexOf(node);
+      while (index >= 0) {
+        const indent = indentOf(run[index]);
+        let end = index;
+        while (end + 1 < run.length && indentOf(run[end + 1]) > indent) end++;
+        add(run[index], run[end]);
+        while (index >= 0 && indentOf(run[index]) >= indent) index--;
+      }
+      add(run[0], run[run.length - 1]);
+    }
+
+    for (let parent = node.parent; parent?.isContainer(); parent = parent.parent) {
+      add(parent.firstLeaf(), parent.lastLeaf());
+    }
+
+    const blocks = this.editor.syntaxTree?.children ?? [];
+    if (blocks.length === 0) return levels;
+    const documentFirst = blocks[0].firstLeaf();
+    const documentLast = blocks[blocks.length - 1].lastLeaf();
+
+    const leaves = this.editor.getNodesInRange(documentFirst.id, documentLast.id);
+    const previous = levels[levels.length - 1];
+    const [first, last] = previous.length > 0 ? previous : [node, node];
+    let start = leaves.indexOf(first);
+    let end = leaves.indexOf(last);
+    if (start >= 0 && end >= 0) {
+      const isHeading = (/** @type {SyntaxNode} */ leaf) => leaf.type.startsWith(`heading`);
+      while (start > 0 && !isHeading(leaves[start])) start--;
+      while (end + 1 < leaves.length && !isHeading(leaves[end + 1])) end++;
+      add(leaves[start], leaves[end]);
+    }
+
+    add(documentFirst, documentLast);
+    return levels;
+  }
+
+  /**
+   * Returns the table cell that the first Ctrl+A press selects on its
+   * own: the cursor's cell, when the node is a table in writing view.
+   * @param {SyntaxNode} node
+   * @returns {{ row: number, col: number } | undefined}
+   */
+  tableCellOf(node) {
+    if (node.type !== `table` || this.editor.viewMode !== `writing`) return undefined;
+    const row = this.editor.syntaxTree?.treeCursor?.cellRow;
+    const col = this.editor.syntaxTree?.treeCursor?.cellCol;
+    if (row === undefined || col === undefined) return undefined;
+    return { row, col };
   }
 
   /**
@@ -194,23 +242,15 @@ export class RangeOperations extends RangeOperationsData {
    * @param {SyntaxNode} node
    */
   selectNode(node) {
-    if (
-      node.type === `table` &&
-      this.editor.viewMode === `writing` &&
-      this.editor.syntaxTree?.treeCursor?.cellRow !== undefined &&
-      this.editor.syntaxTree?.treeCursor?.cellCol !== undefined
-    ) {
-      const cellText = this.editor.tableManager.getTableCellText(
-        node,
-        this.editor.syntaxTree.treeCursor.cellRow,
-        this.editor.syntaxTree.treeCursor.cellCol,
-      );
+    const cell = this.tableCellOf(node);
+    if (cell) {
+      const cellText = this.editor.tableManager.getTableCellText(node, cell.row, cell.col);
       const nodeEl = this.editor.container.querySelector(`[data-node-id="${node.id}"]`);
       if (nodeEl) {
         this.editor.tableManager.placeTableCellCursor(
           /** @type {HTMLElement} */ (nodeEl),
-          this.editor.syntaxTree.treeCursor.cellRow,
-          this.editor.syntaxTree.treeCursor.cellCol,
+          cell.row,
+          cell.col,
           0,
         );
         const sel = window.getSelection();
@@ -245,44 +285,6 @@ export class RangeOperations extends RangeOperationsData {
     sel.addRange(domRange);
 
     this.editor.syncCursorFromDOM();
-  }
-
-  /**
-   * Selects the content-parent group of a node (level 2).
-   * - List items: selects the entire contiguous list run.
-   * - Container children: selects all children of the container parent.
-   * @param {SyntaxNode} node
-   */
-  selectContentParent(node) {
-    if (node.type === `list-item`) {
-      const siblings = this.editor.getSiblings(node);
-      const run = this.editor.getContiguousListRun(siblings, node);
-      if (run.length > 0) {
-        this.selectNodeRange(run[0], run[run.length - 1]);
-        return;
-      }
-    }
-
-    if (node.parent?.isContainer()) {
-      const children = node.parent.children;
-      if (children.length > 0) {
-        this.selectNodeRange(children[0], children[children.length - 1]);
-        return;
-      }
-    }
-  }
-
-  /**
-   * Selects the entire document content (final cycling level).
-   */
-  selectDocument() {
-    const children = this.editor.syntaxTree?.children;
-    if (!children || children.length === 0) return;
-
-    // Find the first and last leaf nodes that have DOM elements
-    const first = children[0].firstLeaf();
-    const last = children[children.length - 1].lastLeaf();
-    this.selectNodeRange(first, last);
   }
 
   /**
