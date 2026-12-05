@@ -1,7 +1,8 @@
 /**
  * @fileoverview Integration tests for switching tabs: after switching back
- * to a tab, the caret is where it was, and clicking formatted text marks
- * the toolbar's buttons for that formatting as active.
+ * to a tab, the caret is where it was, clicking formatted text marks
+ * the toolbar's buttons for that formatting as active, and closing the
+ * last tab shows the ToC of the empty document that replaces it.
  */
 
 import fs from 'node:fs';
@@ -224,4 +225,21 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
   await clickInEditor(page, italicEl);
   await expect(italicBtn).toHaveClass(/active/);
   await expect(boldBtn).not.toHaveClass(/active/);
+});
+
+test(`closing the last tab shows the ToC of the new empty document`, async () => {
+  const tabs = page.locator(`#tab-bar .tab-button`);
+  const tocLinks = page.locator(`#toc-sidebar .toc-link`);
+  for (let count = await tabs.count(); count > 1; count--) {
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
+    await expect(tabs).toHaveCount(count - 1);
+  }
+  await page.evaluate(() => window.editorAPI?.setContent(`# Alpha\n\n## Beta\n\nText`));
+  await expect(tocLinks).toHaveCount(2);
+
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
+  await expect
+    .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
+    .not.toContain(`Alpha`);
+  await expect(tocLinks).toHaveCount(0);
 });

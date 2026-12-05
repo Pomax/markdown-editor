@@ -759,6 +759,7 @@ class App extends AppData {
       }
 
       this.editor.reset();
+      this.toc?.reobserve();
     } else if (wasActive && this.tabBar.activeTabId) {
       // removeTab already picked a new active tab; restore its state
       this.restoreState(this.tabBar.activeTabId);
