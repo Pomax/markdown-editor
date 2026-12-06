@@ -49,7 +49,8 @@ export class TableOfContents extends TableOfContentsData {
     // Observe child-list changes on the editor container so we can
     // refresh the TOC whenever the document is re-rendered.
     this.observer = new MutationObserver(() => this.refresh());
-    this.observer.observe(this.editor.container, {
+    this.observed = this.editor.container;
+    this.observer.observe(this.observed, {
       childList: true,
       subtree: true,
       characterData: true,
@@ -75,17 +76,33 @@ export class TableOfContents extends TableOfContentsData {
   /**
    * Re-attaches the MutationObserver to the editor's current container.
    * Call this after swapping the editor container (e.g. on tab switch).
+   * Shows the outline last built for that container, or builds one when
+   * there is none. A container that changed without its outline being
+   * rebuilt loses its outline. A shown outline marks its active heading
+   * in the next frame.
    */
   reobserve() {
     if (this.observer) {
+      if (this.observer.takeRecords().length > 0 && this.observed) {
+        this.outlines.delete(this.observed);
+      }
       this.observer.disconnect();
-      this.observer.observe(this.editor.container, {
+      this.observed = this.editor.container;
+      this.observer.observe(this.observed, {
         childList: true,
         subtree: true,
         characterData: true,
       });
     }
-    this.refresh();
+    const nav = this.container.querySelector(`.toc-nav`);
+    const saved = this.outlines.get(this.editor.container);
+    if (!nav || !saved) {
+      this.refresh();
+      return;
+    }
+    nav.replaceChildren(saved.outline);
+    this.nodeToHeadingId = saved.nodeToHeadingId;
+    requestAnimationFrame(() => this.updateActiveHeading());
   }
 
   /**
@@ -99,6 +116,7 @@ export class TableOfContents extends TableOfContentsData {
 
     if (headings.length === 0) {
       nav.innerHTML = `<p class="toc-empty">No headings</p>`;
+      this.saveOutline(nav);
       return;
     }
 
@@ -106,8 +124,22 @@ export class TableOfContents extends TableOfContentsData {
 
     const list = this.buildNestedList(headings);
     nav.replaceChildren(list);
+    this.saveOutline(nav);
 
     this.updateActiveHeading();
+  }
+
+  /**
+   * Keeps the outline in the nav as the editor's current container's.
+   * @param {Element} nav
+   */
+  saveOutline(nav) {
+    const outline = nav.firstElementChild;
+    if (!outline) return;
+    this.outlines.set(this.editor.container, {
+      outline,
+      nodeToHeadingId: this.nodeToHeadingId,
+    });
   }
 
   /**
@@ -168,7 +200,7 @@ export class TableOfContents extends TableOfContentsData {
    *   `extractHeadings()` (used to build a fast heading-ID set).
    */
   buildNodeToHeadingMap(headings) {
-    this.nodeToHeadingId.clear();
+    this.nodeToHeadingId = new Map();
     const headingIds = new Set(headings.map((h) => h.id));
     const tree = this.editor.syntaxTree;
     if (!tree) return;

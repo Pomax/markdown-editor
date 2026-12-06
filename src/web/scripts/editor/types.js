@@ -303,6 +303,17 @@ export class TableOfContentsData {
   widthLimit = () => Number.POSITIVE_INFINITY;
   /** @type {Map<string, string>} */
   nodeToHeadingId = new Map();
+  /**
+   * The outline last built for each editor container, with the heading
+   * each of its nodes is under.
+   * @type {WeakMap<HTMLElement, { outline: Element, nodeToHeadingId: Map<string, string> }>}
+   */
+  outlines = new WeakMap();
+  /**
+   * The editor container the observer watches.
+   * @type {HTMLElement | undefined}
+   */
+  observed;
   /** @type {((e: Event) => void) | undefined} */
   scrollHandler;
   /** @type {string | undefined} */
@@ -382,6 +393,8 @@ export class AppData {
   tabCounter = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   cursorDebounce;
+  /** Whether the open files are to be sent once the page has been drawn. */
+  notifyScheduled = false;
 }
 
 export class WritingRendererData {
