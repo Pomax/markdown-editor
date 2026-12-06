@@ -959,12 +959,9 @@ test.describe(`Undo and redo by the redo setting`, () => {
     test(`with the redo setting ${setting.state}, the next start has it ${setting.state}`, async () => {
       test.setTimeout(30_000);
       await chooseInPreferences(setting.withShiftZ);
-      const next = await launchApp();
-      try {
-        await expectUndoAndRedoIn(`writing`, setting, next.page);
-      } finally {
-        await closeApp(next.app);
-      }
+      await closeApp(app);
+      ({ app, page } = await launchApp());
+      await expectUndoAndRedoIn(`writing`, setting);
     });
   }
 });

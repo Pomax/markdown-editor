@@ -559,16 +559,23 @@ const startApp =
  * the window's own size without the window showing, for specs that
  * measure the window itself.
  *
+ * The app runs one instance per settings directory: a launch whose
+ * settings directory has an app running hands its file to that app and
+ * exits. With `ownSettings`, the settings directory is the test's own, in
+ * its output directory, so the launch runs beside the spec file's app.
+ *
  * @param {string[]} [extraArgs]  Additional CLI arguments (e.g. a file path).
- * @param {{ visible?: boolean, keepWindowSize?: boolean }} [options]
+ * @param {{ visible?: boolean, keepWindowSize?: boolean, ownSettings?: boolean }} [options]
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
 export async function launchApp(
   extraArgs = [],
-  { visible = false, keepWindowSize = visible } = {},
+  { visible = false, keepWindowSize = visible, ownSettings = false } = {},
 ) {
   const resultsDir = path.join(projectRoot, `test-results`);
-  const settingsDir = path.join(resultsDir, `settings`, path.basename(test.info().file));
+  const settingsDir = ownSettings
+    ? test.info().outputPath(`settings`)
+    : path.join(resultsDir, `settings`, path.basename(test.info().file));
   const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     /** @type {(() => void)[]} */

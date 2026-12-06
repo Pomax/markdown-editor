@@ -40,7 +40,7 @@ const violations = [];
 function scan(dir) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
-    if (entry === `node_modules`) continue;
+    if (entry === `node_modules` || full === join(root, `test`, `fixtures`)) continue;
     const stat = statSync(full);
     if (stat.isDirectory()) {
       scan(full);

@@ -7,6 +7,7 @@ node_modules/
 /permissions/
 /target/
 /test-results/
+/test/fixtures/documents
 *.log
 .DS_Store
 Thumbs.db

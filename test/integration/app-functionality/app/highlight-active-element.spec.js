@@ -112,12 +112,7 @@ test(`the choice is kept for the next start`, async () => {
   await page.evaluate(() =>
     window.pageToBackendBridge?.setSetting(`highlightActiveElement`, false),
   );
-  const next = await launchApp();
-  try {
-    await expect
-      .poll(() => next.page.evaluate(() => document.body.classList.contains(`with-highlight`)))
-      .toBe(false);
-  } finally {
-    await closeApp(next.app);
-  }
+  await closeApp(app);
+  ({ app, page } = await launchApp());
+  await expect.poll(bodyHighlights).toBe(false);
 });

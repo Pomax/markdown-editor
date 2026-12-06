@@ -285,7 +285,7 @@ test.describe(`documents opened at startup`, () => {
     const file = testInfo.outputPath(`styled.md`);
     await fs.writeFile(file, STYLE_FIXTURE);
 
-    const opened = await launchApp([file]);
+    const opened = await launchApp([file], { ownSettings: true });
     try {
       await opened.page.waitForSelector(`#editor .md-heading1`);
       await expect.poll(() => headingColor(opened.page)).toBe(`rgb(255, 0, 0)`);

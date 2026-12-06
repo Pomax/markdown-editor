@@ -402,7 +402,7 @@ const CHANGED = `Changed before closing.`;
  * @param {string} [filePath]
  */
 async function launchUnsaved(filePath) {
-  const launched = await launchApp(filePath ? [filePath] : []);
+  const launched = await launchApp(filePath ? [filePath] : [], { ownSettings: true });
   if (filePath) {
     await launched.page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
   }

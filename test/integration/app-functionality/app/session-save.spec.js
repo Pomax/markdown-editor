@@ -150,7 +150,7 @@ test(`flushing open files saves the active ToC heading path`, async () => {
 
 test(`reopening the app restores cursor position and ToC heading`, async ({}, testInfo) => {
   testInfo.setTimeout(30_000);
-  const app1 = await launchApp([MANY_SECTIONS]);
+  const app1 = await launchApp([MANY_SECTIONS], { ownSettings: true });
   const page1 = app1.page;
 
   // Wait for the file to load via the CLI path
@@ -222,7 +222,7 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
   expect(persisted[0].cursorPath).toBeDefined();
   expect(persisted[0].tocHeadingPath).toBeDefined();
 
-  const app2 = await launchApp();
+  const app2 = await launchApp([], { ownSettings: true });
   const page2 = app2.page;
 
   // Wait for the editor API to be ready
