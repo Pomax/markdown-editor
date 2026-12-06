@@ -73,6 +73,7 @@ const EXPECTED_MEMBERS = [
   `openStyleEditor`,
   `loadStyleEditor`,
   `closeStyleEditor`,
+  `drawMermaid`,
   `settings`,
 ];
 

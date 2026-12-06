@@ -228,6 +228,7 @@
     setUnsavedChanges: (/** @type {boolean} */ hasChanges) =>
       invoke(`file_set_unsaved_changes`, { hasChanges }),
     confirmClose: () => invoke(`file_confirm_close`),
+    drawMermaid: (/** @type {string} */ source) => invoke(`mermaid_draw`, { source }),
     undo: () => invoke(`document_undo`),
     redo: () => invoke(`document_redo`),
     setWritingView: () => invoke(`view_writing`),

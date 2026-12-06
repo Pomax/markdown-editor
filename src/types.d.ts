@@ -182,6 +182,8 @@ interface PageToBackendBridge {
     showTabContextMenu(filePath: string | null, x: number, y: number): Promise<void>;
     setUnsavedChanges(hasChanges: boolean): void;
     confirmClose(): Promise<{ action: 'save' | 'saveAs' | 'discard' | 'cancel' }>;
+    /** Has the app's drawing window draw a mermaid diagram's source: the SVG, null for source mermaid cannot parse, or the error that kept it from drawing. */
+    drawMermaid?(source: string): Promise<{ svg: string | null } | { error: string }>;
     saveFile(content: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
     saveFileAs(content: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
     exportHtml(html: string, extraCss: string): Promise<{ success: boolean; filePath?: string; message?: string }>;

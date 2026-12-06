@@ -88,28 +88,51 @@ function isMermaidParseError(error) {
 }
 
 /**
- * Has mermaid draw a diagram's source and keeps the SVG it draws in
- * `mermaidDiagrams`, or null for source mermaid cannot parse, removing the
+ * Has mermaid, loaded in this page, draw a diagram's source: resolves with
+ * the SVG it draws, or null for source it cannot parse, removing the
  * drawing it leaves in the page. Any other error is logged, with the
  * diagram's id and source, and thrown on.
  * @param {string} source
- * @returns {Promise<void>}
+ * @returns {Promise<string | null>}
  */
-async function drawMermaid(source) {
+export async function drawInThisPage(source) {
   mermaidCount += 1;
   const id = `mermaid-${mermaidCount}`;
   try {
     await loadMermaid();
     const { svg } = await window.mermaid.render(id, source);
-    mermaidDiagrams.set(source, svg);
+    return svg;
   } catch (error) {
     document.getElementById(`d${id}`)?.remove();
     if (!isMermaidParseError(error)) {
       console.error(`Mermaid diagram ${id} could not be drawn:`, error, `\nIts source:\n${source}`);
       throw error;
     }
-    mermaidDiagrams.set(source, null);
+    return null;
   }
+}
+
+/**
+ * Has a diagram's source drawn, by the app's drawing window when the page
+ * has the app's bridge, so that drawing it never holds up this page, and in
+ * this page otherwise, and keeps the SVG drawn in `mermaidDiagrams`, or
+ * null for source mermaid cannot parse. Any other error is logged, with
+ * the diagram's source, and thrown on.
+ * @param {string} source
+ * @returns {Promise<void>}
+ */
+async function drawMermaid(source) {
+  const drawElsewhere = window.pageToBackendBridge?.drawMermaid;
+  if (!drawElsewhere) {
+    mermaidDiagrams.set(source, await drawInThisPage(source));
+    return;
+  }
+  const result = await drawElsewhere(source);
+  if (`error` in result) {
+    console.error(`Mermaid diagram could not be drawn: ${result.error}\nIts source:\n${source}`);
+    throw new Error(result.error);
+  }
+  mermaidDiagrams.set(source, result.svg);
 }
 
 /**

@@ -1144,3 +1144,52 @@ export async function expectPageClearOfToolbar(page, position) {
     )
     .toBeGreaterThanOrEqual(0);
 }
+
+/** How many mermaid blocks `manyDiagrams` makes. */
+export const DIAGRAMS = 17;
+
+/**
+ * A document of a paragraph, then DIAGRAMS mermaid blocks of diagrams of
+ * their own, each followed by a paragraph.
+ * @param {string} name - Names the diagrams' nodes, so that mermaid has drawn none of them
+ * @returns {string}
+ */
+export function manyDiagrams(name) {
+  const blocks = Array.from(
+    { length: DIAGRAMS },
+    (_, i) => `\`\`\`mermaid\ngraph TD; ${name}${i}-->${name}${i}b\n\`\`\`\n\nparagraph ${i}`,
+  );
+  return [`start`, ...blocks].join(`\n\n`);
+}
+
+/**
+ * Has a page count, in `window.drawnMermaidRenders`, how often its writing
+ * renderer renders again the blocks of diagrams mermaid has drawn, from
+ * zero, also on a page that counts them already.
+ * @param {import('@playwright/test').Page} on
+ * @returns {Promise<void>}
+ */
+export function countDrawnMermaidRenders(on) {
+  return on.evaluate(() => {
+    const w = /** @type {any} */ (window);
+    w.drawnMermaidRenders = 0;
+    const renderer = w.__editor.writingRenderer;
+    if (renderer.countsDrawnMermaidRenders) return;
+    renderer.countsDrawnMermaidRenders = true;
+    const original = renderer.renderDrawnMermaid.bind(renderer);
+    renderer.renderDrawnMermaid = (/** @type {string} */ source) => {
+      w.drawnMermaidRenders += 1;
+      original(source);
+    };
+  });
+}
+
+/**
+ * How often a page's writing renderer rendered again the blocks of diagrams
+ * mermaid has drawn, since `countDrawnMermaidRenders`.
+ * @param {import('@playwright/test').Page} on
+ * @returns {Promise<number>}
+ */
+export function drawnMermaidRenders(on) {
+  return on.evaluate(() => /** @type {any} */ (window).drawnMermaidRenders);
+}

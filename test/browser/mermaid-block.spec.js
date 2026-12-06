@@ -3,14 +3,20 @@
  * writing view. A mermaid block the cursor is not on shows the diagram
  * mermaid draws of it, and a placeholder for source mermaid cannot draw;
  * the one the cursor is on shows its source, tagged mermaid; clicking a
- * diagram puts the cursor at the start of its block; and a document
- * without a mermaid block does not load mermaid.
+ * diagram puts the cursor at the start of its block; a document without a
+ * mermaid block does not load mermaid; and every mermaid block of a
+ * document shows its diagram without a click, whether the document is
+ * loaded before mermaid is or once it is.
  */
 
 import { expect, test } from '@playwright/test';
 import {
   clickInEditor,
+  countDrawnMermaidRenders,
+  DIAGRAMS,
+  drawnMermaidRenders,
   loadContent,
+  manyDiagrams,
   openServedPage,
   setWritingView,
   treeCursorTextAround,
@@ -100,5 +106,45 @@ test.describe(`Mermaid blocks in the writing view`, () => {
     );
     await expect(editor.locator(`.md-code-block .md-mermaid svg`)).toHaveCount(0);
     expect(await page.locator(`body > [id^="dmermaid-"]`).count()).toBe(0);
+  });
+
+  test(`every mermaid block of a document loaded before mermaid is shows its diagram without a click, with one render of its blocks per diagram drawn`, async ({
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const served = await openServedPage(browser);
+    try {
+      await setWritingView(served.page);
+      expect(await served.page.evaluate(() => `mermaid` in window)).toBe(false);
+      await countDrawnMermaidRenders(served.page);
+      await loadContent(served.page, manyDiagrams(`Before`));
+      await expect(served.page.locator(`#editor .md-mermaid svg`)).toHaveCount(DIAGRAMS, {
+        timeout: 15_000,
+      });
+      expect(await drawnMermaidRenders(served.page)).toBeLessThanOrEqual(DIAGRAMS);
+    } finally {
+      await served.close();
+    }
+  });
+
+  test(`every mermaid block of a document loaded once mermaid is ready shows its diagram without a click, with one render of its blocks per diagram drawn`, async ({
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const served = await openServedPage(browser);
+    try {
+      await setWritingView(served.page);
+      await loadContent(served.page, `start\n\n\`\`\`mermaid\n${GRAPH}\n\`\`\``);
+      await expect(served.page.locator(`#editor .md-mermaid svg`)).toHaveCount(1);
+      expect(await served.page.evaluate(() => `mermaid` in window)).toBe(true);
+      await countDrawnMermaidRenders(served.page);
+      await loadContent(served.page, manyDiagrams(`After`));
+      await expect(served.page.locator(`#editor .md-mermaid svg`)).toHaveCount(DIAGRAMS, {
+        timeout: 15_000,
+      });
+      expect(await drawnMermaidRenders(served.page)).toBeLessThanOrEqual(DIAGRAMS);
+    } finally {
+      await served.close();
+    }
   });
 });

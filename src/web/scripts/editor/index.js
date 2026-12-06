@@ -821,8 +821,10 @@ export class Editor extends EditorData {
   /**
    * Loads markdown content into the editor.
    * @param {string} markdown - The markdown content to load
+   * @param {number[]} [cursorPath] - Where to place the cursor, as
+   *   {@link SyntaxTree.getPathToCursor} gives it, instead of at the start
    */
-  async loadMarkdown(markdown) {
+  async loadMarkdown(markdown, cursorPath) {
     // Normalise excessive blank lines so that toMarkdown() / toBareText()
     // always produce exactly one blank line between blocks.
     const normalised = markdown.replace(/\n{3,}/g, `\n\n`);
@@ -841,6 +843,7 @@ export class Editor extends EditorData {
 
     const first = this.syntaxTree.children[0];
     this.syntaxTree.treeCursor = { nodeId: first.id, offset: 0 };
+    this.syntaxTree.setCursorPath(cursorPath ?? null);
 
     this.undoManager.clear();
     this.setUnsavedChanges(false);

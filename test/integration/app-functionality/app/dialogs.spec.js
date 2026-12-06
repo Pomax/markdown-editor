@@ -12,8 +12,9 @@
  * changes box, About, `confirm`'s answer, and the box shown when
  * shrinking a table would drop data. The close tests each launch an app
  * of their own and close it through the normal close flow: the open files
- * are saved, and the unsaved-changes box's three answers have their
- * outcomes.
+ * are saved, the unsaved-changes box's three answers have their outcomes,
+ * and a page too busy to answer does not keep the window open or the box
+ * from showing.
  */
 
 import fs from 'node:fs';
@@ -469,4 +470,46 @@ test(`closing a new document with unsaved changes and choosing Save writes it wh
   await closing.app.requestClose({ testing: false });
   await expect.poll(() => windowOpen(closing.app)).toBe(false);
   expect(fs.readFileSync(`${target}.md`, `utf-8`)).toBe(CHANGED);
+});
+
+/**
+ * Keeps a page's main thread busy for ten seconds from now, so that the
+ * page answers nothing the app asks it in that time.
+ * @param {import('@playwright/test').Page} on
+ */
+function keepPageBusy(on) {
+  return on.evaluate(() => {
+    setTimeout(() => {
+      const end = performance.now() + 10_000;
+      while (performance.now() < end);
+    }, 0);
+  });
+}
+
+test(`closing while the page is busy closes the window without waiting for the page`, async ({}, testInfo) => {
+  const filePath = testInfo.outputPath(`busy.md`);
+  fs.writeFileSync(filePath, loremContent);
+  await closeApp(app);
+  ({ app, page } = await launchApp([filePath]));
+  await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
+  await keepPageBusy(page);
+  await app.requestClose({ testing: false });
+  await expect.poll(() => windowOpen(app), { timeout: 2000 }).toBe(false);
+});
+
+test(`closing with unsaved changes while the page is busy asks, without waiting for the page, and Discard closes the window`, async ({}, testInfo) => {
+  const filePath = testInfo.outputPath(`busy-unsaved.md`);
+  fs.writeFileSync(filePath, loremContent);
+  const closing = await launchUnsaved(filePath);
+  await keepPageBusy(closing.page);
+  await closing.app.setMessageBoxResponse(2);
+  await closing.app.requestClose({ testing: false });
+  await expect
+    .poll(async () => (await closing.app.messageBoxes()).length, { timeout: 2000 })
+    .toBe(1);
+  expect(await windowOpen(closing.app)).toBe(true);
+  await closing.app.setMessageBoxResponse(1);
+  await closing.app.requestClose({ testing: false });
+  await expect.poll(() => windowOpen(closing.app), { timeout: 2000 }).toBe(false);
+  expect(fs.readFileSync(filePath, `utf-8`)).toBe(loremContent);
 });

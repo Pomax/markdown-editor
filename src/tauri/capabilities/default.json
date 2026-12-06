@@ -40,6 +40,7 @@
     "allow-tab-context-menu",
     "allow-style-editor-open",
     "allow-style-editor-load",
-    "allow-style-editor-close"
+    "allow-style-editor-close",
+    "allow-mermaid-draw"
   ]
 }

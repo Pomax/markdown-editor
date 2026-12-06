@@ -19,13 +19,27 @@ import {
 } from './lists.js';
 import { renderedMath } from './math.js';
 import { INVALID_MERMAID, mermaidDiagram, mermaidDrawing } from './mermaid.js';
+
+/**
+ * How long the renderer rests after a diagram is drawn before it copies
+ * it into the document, in ms.
+ */
+const MERMAID_REST = 50;
+
+/**
+ * How long after the last key pressed the renderer waits before it copies
+ * a drawn diagram into the document, in ms.
+ */
+const MERMAID_TYPING_PAUSE = 500;
 import { renderTable } from './table.js';
 
 /**
  * Makes an element match a freshly rendered one of the same tag, in place:
  * its attributes are copied, an input's checked state too, its text nodes
  * take the new text, and its child elements of the same tag are updated the
- * same way, so that only children of a different kind are replaced.
+ * same way, so that only children of a different kind are replaced. A
+ * child with a shadow root, old or new, is replaced, as a shadow root
+ * cannot be copied.
  * @param {Element} existing
  * @param {Element} fresh
  */
@@ -40,6 +54,11 @@ function updateElement(existing, fresh) {
     const old = before[i];
     if (!old) {
       existing.appendChild(node);
+    } else if (
+      (old instanceof Element && old.shadowRoot) ||
+      (node instanceof Element && node.shadowRoot)
+    ) {
+      old.replaceWith(node);
     } else if (old instanceof Element && node instanceof Element && old.tagName === node.tagName) {
       updateElement(old, node);
     } else if (old.nodeType === Node.TEXT_NODE && node.nodeType === Node.TEXT_NODE) {
@@ -79,6 +98,13 @@ export class WritingRenderer extends WritingRendererData {
   constructor(editor) {
     super();
     this.editor = editor;
+    document.addEventListener(
+      `keydown`,
+      () => {
+        this.lastKeyTime = performance.now();
+      },
+      true,
+    );
   }
 
   /**
@@ -116,6 +142,118 @@ export class WritingRenderer extends WritingRendererData {
     // user has somewhere to place the cursor.  This element is not
     // backed by a tree node — it is promoted on first interaction.
     this.ensurePhantomParagraph(container, syntaxTree);
+    this.watchMediaHeights(container);
+  }
+
+  /**
+   * Notes the height of each top-level block of a container holding an
+   * image, video, audio or iframe, not noted yet, and has
+   * {@link keepViewInPlace} look at the block of each one that changes
+   * height: when its size becomes known, when it loads, or for any other
+   * reason. Each scroll of the view, other than the ones the renderer makes
+   * to keep what is in view in place, notes their heights again, as the
+   * view is placed by then for the heights they have.
+   * @param {HTMLElement} container
+   */
+  watchMediaHeights(container) {
+    const blocksOf = (/** @type {Iterable<Element>} */ media) =>
+      new Set(
+        [...media]
+          .filter((element) => container.contains(element) && element !== container)
+          .map((element) => this.topLevelBlockOf(element, container)),
+      );
+    if (!this.watchedContainers.has(container)) {
+      this.watchedContainers.add(container);
+      for (const type of [`load`, `loadedmetadata`, `resize`]) {
+        container.addEventListener(
+          type,
+          (event) => this.keepViewInPlace(blocksOf([/** @type {Element} */ (event.target)])),
+          true,
+        );
+      }
+      container.parentElement?.addEventListener(`scroll`, (event) => {
+        if (this.editor.container !== container) return;
+        const scroller = /** @type {HTMLElement} */ (event.currentTarget);
+        if (scroller.scrollTop !== this.notedScrollTop) this.noteMediaHeights(container);
+      });
+    }
+    this.mediaResizes ??= new ResizeObserver((entries) =>
+      this.keepViewInPlace(
+        new Set(
+          entries.flatMap((entry) => {
+            const owner = this.editor.container;
+            return owner.contains(entry.target) ? [this.topLevelBlockOf(entry.target, owner)] : [];
+          }),
+        ),
+      ),
+    );
+    for (const media of container.querySelectorAll(`img, video, audio, iframe`)) {
+      if (media.getClientRects().length === 0) continue;
+      this.mediaResizes.observe(media);
+      const block = this.topLevelBlockOf(media, container);
+      if (!this.mediaBlockHeights.has(block)) {
+        this.mediaBlockHeights.set(block, block.getBoundingClientRect().height);
+      }
+    }
+  }
+
+  /**
+   * Scrolls the view by as much as the blocks given grew or shrank since
+   * their heights were noted, for those wholly above the view, so that what
+   * is in view stays where it is on screen, and notes their heights. When
+   * the view was scrolled since the heights were noted, it was placed for
+   * the heights the blocks have now, so it notes them all again instead.
+   * @param {Set<Element>} blocks
+   */
+  keepViewInPlace(blocks) {
+    const container = this.editor.container;
+    const scroller = container.parentElement;
+    if (!scroller) return;
+    if (scroller.scrollTop !== this.notedScrollTop) {
+      this.noteMediaHeights(container);
+      return;
+    }
+    const viewTop = scroller.getBoundingClientRect().top;
+    let shift = 0;
+    for (const block of blocks) {
+      const before = this.mediaBlockHeights.get(block);
+      if (before === undefined || !container.contains(block)) continue;
+      const rect = block.getBoundingClientRect();
+      this.mediaBlockHeights.set(block, rect.height);
+      const change = rect.height - before;
+      if (change !== 0 && rect.bottom - change <= viewTop) shift += change;
+    }
+    if (shift !== 0) this.shiftView(scroller, shift);
+  }
+
+  /**
+   * Notes the height of each block of the container whose height is noted,
+   * and the view's scroll offset, as the view is placed for the heights the
+   * blocks have now: when the view is scrolled, other than by the renderer
+   * to keep what is in view in place.
+   * @param {HTMLElement} container
+   */
+  noteMediaHeights(container) {
+    for (const media of container.querySelectorAll(`img, video, audio, iframe`)) {
+      const block = this.topLevelBlockOf(media, container);
+      if (this.mediaBlockHeights.has(block)) {
+        this.mediaBlockHeights.set(block, block.getBoundingClientRect().height);
+      }
+    }
+    this.notedScrollTop = container.parentElement?.scrollTop;
+  }
+
+  /**
+   * Scrolls the view by as much as blocks wholly above it grew, and keeps
+   * the media heights noted as noted at the new scroll offset, if they were
+   * noted at the offset the view had.
+   * @param {HTMLElement} scroller
+   * @param {number} shift
+   */
+  shiftView(scroller, shift) {
+    const noted = scroller.scrollTop === this.notedScrollTop;
+    scroller.scrollTop = Math.round(scroller.scrollTop + shift);
+    if (noted) this.notedScrollTop = scroller.scrollTop;
   }
 
   /**
@@ -282,6 +420,7 @@ export class WritingRenderer extends WritingRendererData {
 
     // Refresh the phantom paragraph after incremental updates.
     this.ensurePhantomParagraph(container, tree);
+    this.watchMediaHeights(container);
   }
 
   /**
@@ -540,32 +679,124 @@ export class WritingRenderer extends WritingRendererData {
     diagram.contentEditable = `false`;
     const svg = mermaidDiagram(node.content);
     if (typeof svg === `string`) {
-      diagram.innerHTML = svg;
+      diagram.attachShadow({ mode: `open` }).innerHTML = svg;
     } else if (svg === null) {
       diagram.textContent = INVALID_MERMAID;
     } else {
       diagram.dataset.drawing = ``;
-      mermaidDrawing(node.content).then(
-        () => this.renderDrawnMermaid(),
-        () => {},
-      );
+      this.mermaidWaits.add(node.content);
+      this.drawWaitingMermaid();
     }
     element.appendChild(diagram);
     return element;
   }
 
   /**
-   * Renders again the mermaid blocks whose diagrams were still being drawn.
+   * Has the diagrams of the mermaid blocks waiting for them drawn, one at a
+   * time, each time the one whose block is nearest the cursor, and copies
+   * each one into its blocks once it is drawn, after a rest, and not while
+   * the user is typing. The first is picked after a rest too, once the
+   * render that made a block wait is done.
    */
-  renderDrawnMermaid() {
-    const waiting = this.editor.container.querySelectorAll(
-      `[data-node-id] > .md-mermaid[data-drawing]`,
-    );
+  async drawWaitingMermaid() {
+    if (this.drawingMermaid) return;
+    this.drawingMermaid = true;
+    try {
+      await this.restFromMermaid();
+      for (
+        let source = this.nearestWaitingMermaid();
+        source !== undefined;
+        source = this.nearestWaitingMermaid()
+      ) {
+        this.mermaidWaits.delete(source);
+        await mermaidDrawing(source).catch(() => {});
+        await this.restFromMermaid();
+        this.renderDrawnMermaid(source);
+      }
+    } finally {
+      this.drawingMermaid = false;
+    }
+  }
+
+  /**
+   * Waits MERMAID_REST, and then until MERMAID_TYPING_PAUSE has passed
+   * since the last key pressed.
+   * @returns {Promise<void>}
+   */
+  async restFromMermaid() {
+    const pause = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    await pause(MERMAID_REST);
+    for (
+      let since = performance.now() - this.lastKeyTime;
+      since < MERMAID_TYPING_PAUSE;
+      since = performance.now() - this.lastKeyTime
+    ) {
+      await pause(MERMAID_TYPING_PAUSE - since);
+    }
+  }
+
+  /**
+   * The diagram source of the waiting mermaid block nearest the block the
+   * cursor is in, or the middle of the view when the cursor is in none, or,
+   * with none of them in the editor container, of any block still waiting.
+   * @returns {string | undefined}
+   */
+  nearestWaitingMermaid() {
+    const scroller = this.editor.container.parentElement;
+    const tree = this.editor.syntaxTree;
+    if (scroller && tree) {
+      const cursorId = tree.treeCursor?.nodeId;
+      const cursor = cursorId ? this.elementOf(this.editor.container, cursorId) : null;
+      const around = (cursor ?? scroller).getBoundingClientRect();
+      const middle = around.top + around.height / 2;
+      /** @type {string | undefined} */
+      let nearest;
+      let nearestDistance = Number.POSITIVE_INFINITY;
+      for (const box of this.editor.container.querySelectorAll(
+        `[data-node-id] > .md-mermaid[data-drawing]`,
+      )) {
+        const id = /** @type {HTMLElement} */ (box.parentElement).dataset.nodeId ?? ``;
+        const source = tree.findNodeById(id)?.content;
+        if (source === undefined || !this.mermaidWaits.has(source)) continue;
+        const rect = box.getBoundingClientRect();
+        const distance = Math.abs(rect.top + rect.height / 2 - middle);
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearest = source;
+        }
+      }
+      if (nearest !== undefined) return nearest;
+    }
+    return this.mermaidWaits.values().next().value;
+  }
+
+  /**
+   * Renders again the waiting mermaid blocks of a diagram source mermaid
+   * has drawn, and scrolls the view by as much as those wholly above it
+   * grew, so that what is in view stays where it is on screen.
+   * @param {string} source
+   */
+  renderDrawnMermaid(source) {
+    if (mermaidDiagram(source) === undefined) return;
+    const container = this.editor.container;
+    const scroller = container.parentElement;
+    const tree = this.editor.syntaxTree;
+    const waiting = container.querySelectorAll(`[data-node-id] > .md-mermaid[data-drawing]`);
     const ids = [...waiting].flatMap((diagram) => {
       const id = /** @type {HTMLElement} */ (diagram.parentElement).dataset.nodeId;
-      return id ? [id] : [];
+      return id && tree?.findNodeById(id)?.content === source ? [id] : [];
     });
-    if (ids.length > 0) this.editor.renderNodes({ updated: ids });
+    if (ids.length === 0 || !scroller) return;
+    const before = ids.map((id) => this.elementOf(container, id)?.getBoundingClientRect());
+    this.editor.renderNodes({ updated: ids });
+    const viewTop = scroller.getBoundingClientRect().top;
+    let shift = 0;
+    ids.forEach((id, i) => {
+      const old = before[i];
+      const now = this.elementOf(container, id)?.getBoundingClientRect();
+      if (old && now && old.bottom <= viewTop) shift += now.height - old.height;
+    });
+    if (shift !== 0) this.shiftView(scroller, shift);
   }
 
   /**
