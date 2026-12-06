@@ -899,29 +899,28 @@ test.describe(`Undo and redo by the redo setting`, () => {
    * the redo setting has it.
    * @param {string} view
    * @param {typeof REDO_SETTINGS[number]} setting
-   * @param {import('@playwright/test').Page} [pg] - The page of another start of the app.
    */
-  async function expectUndoAndRedoIn(view, setting, pg = page) {
-    const textarea = pg.locator(`#editor.source-view-v2 textarea`);
+  async function expectUndoAndRedoIn(view, setting) {
+    const textarea = page.locator(`#editor.source-view-v2 textarea`);
     const read = () =>
       view === `writing`
-        ? pg.evaluate(() => window.editorAPI?.getContent() ?? ``)
+        ? page.evaluate(() => window.editorAPI?.getContent() ?? ``)
         : textarea.inputValue();
-    await setWritingView(pg);
-    await loadContent(pg, `start`);
+    await setWritingView(page);
+    await loadContent(page, `start`);
     if (view === `writing`) {
-      await clickInEditor(pg, pg.locator(`#editor [data-node-id]`).first());
-      await pg.keyboard.press(END);
+      await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+      await page.keyboard.press(END);
     } else {
-      await setSourceView(pg);
+      await setSourceView(page);
       await textarea.focus();
       await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) =>
         el.setSelectionRange(5, 5),
       );
     }
-    await pg.keyboard.type(` more`);
+    await page.keyboard.type(` more`);
     await expect.poll(read).toBe(`start more`);
-    await expectUndoAndRedo(pg, read, setting);
+    await expectUndoAndRedo(page, read, setting);
   }
 
   test(`Preferences ends with an Undo section that has the option, ticked`, async () => {

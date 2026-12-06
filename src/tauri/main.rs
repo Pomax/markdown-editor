@@ -11,6 +11,9 @@ mod ipc_handler;
 mod mac_input;
 mod media_protocol;
 mod menu_builder;
+#[cfg(any(not(dev), test))]
+mod mermaid_bundle;
+mod mermaid_renderer;
 mod message_box;
 mod settings_manager;
 mod style_editor;
@@ -80,7 +83,10 @@ fn main() {
     };
     #[cfg(all(unix, not(debug_assertions)))]
     discard_standard_output();
-    let context = tauri::generate_context!();
+    #[cfg_attr(dev, allow(unused_mut))]
+    let mut context = tauri::generate_context!();
+    #[cfg(not(dev))]
+    mermaid_bundle::serve(&mut context);
     #[cfg(target_os = "macos")]
     if testing_locale() {
         webview_settings::use_testing_locale();
@@ -130,6 +136,9 @@ fn main() {
             style_editor::style_editor_close,
             style_editor::style_editor_ready,
             style_editor::style_editor_changed,
+            mermaid_renderer::mermaid_draw,
+            mermaid_renderer::mermaid_renderer_ready,
+            mermaid_renderer::mermaid_drawn,
         ])
         .setup(move |app| {
             use tauri::Manager;
@@ -141,6 +150,7 @@ fn main() {
             app.manage(std::sync::Mutex::new(menu_builder::MenuBuilder::default()));
             app.manage(WindowTrackerState::default());
             app.manage(style_editor::StyleEditorState::default());
+            app.manage(mermaid_renderer::MermaidRendererState::default());
             app.manage(std::sync::Mutex::new(settings));
             init_file_manager(app);
             if std::env::var("TESTING").is_err() {
@@ -631,7 +641,8 @@ fn restore_saved_open_files(app: &tauri::AppHandle) {
 }
 
 /// Restores open files from a previous session: the files that can still be read are loaded,
-/// the first into the page's own tab and the rest as new tabs; the tab
+/// the first into the page's own tab and the rest as new tabs, each with
+/// its cursor position, so that the page shows it at its cursor; the tab
 /// that was active is switched to; and the cursor and table-of-contents
 /// positions are handed to the page. It waits for the page, so it must not
 /// run on the main thread.
@@ -656,13 +667,12 @@ pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
     // Every file is a `file:loaded` menu action, in order, so the page
     // handles them one after the other: the first goes into the page's own
     // tab, which is still empty, and each later one into a tab of its own.
-    for (_, path, content) in &loaded {
-        ipc_handler::emit_menu_action(
-            &window,
-            web_contents.inner(),
-            "file:loaded",
-            vec![json!({ "success": true, "content": content, "filePath": path })],
-        );
+    for (entry, path, content) in &loaded {
+        let mut file = json!({ "success": true, "content": content, "filePath": path });
+        if !entry["cursorPath"].is_null() {
+            file["cursorPath"] = entry["cursorPath"].clone();
+        }
+        ipc_handler::emit_menu_action(&window, web_contents.inner(), "file:loaded", vec![file]);
     }
     let active = loaded
         .iter()
@@ -955,15 +965,23 @@ fn work_area_of<R: tauri::Runtime>(window: &tauri::Window<R>) -> Option<LogicalB
 /// resizes, and at once when the window is asked to close. While the
 /// window is hidden its maximized state is the saved one, kept for when it
 /// is shown. A resize below the minimum page is undone. The Edit Style
-/// window's events are its own module's, and it closes with the main window.
+/// window's events and the mermaid drawing window's are their own modules',
+/// and both close with the main window.
 fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     use tauri::Manager;
     if window.label() == style_editor::LABEL {
         style_editor::track_event(window.app_handle(), event);
         return;
     }
+    if window.label() == mermaid_renderer::LABEL {
+        mermaid_renderer::track_event(window.app_handle(), event);
+        return;
+    }
     match event {
-        tauri::WindowEvent::Destroyed => style_editor::close(window.app_handle()),
+        tauri::WindowEvent::Destroyed => {
+            style_editor::close(window.app_handle());
+            mermaid_renderer::close(window.app_handle());
+        }
         tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
             let Some(tracker) = window.try_state::<WindowTrackerState>() else {
                 return;
@@ -1019,34 +1037,57 @@ pub fn use_close_flow() {
     CLOSE_FLOW.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Closes the window: the page's open
-/// files are flushed and saved, and a window with unsaved changes first
-/// asks whether to save them (Save, Discard, Cancel), staying open
-/// on Cancel and when the save does not happen. It waits for the page and
-/// the box, so it must not run on the main thread.
+/// How long the close flow waits for the page to answer before going on
+/// without it.
+const PAGE_ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// How long the close flow waits for the page's content to save.
+const SAVE_CONTENT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Closes the window: the page's open files are flushed and saved, and a
+/// window with unsaved changes first asks whether to save them (Save,
+/// Discard, Cancel), staying open on Cancel and when the save does not
+/// happen. A page that does not answer in time is not waited for: the open
+/// files it last reported are saved, and whether there are unsaved changes
+/// is what it last reported. It waits for the page and the box, so it must
+/// not run on the main thread.
 fn close_main_window(app: &tauri::AppHandle) {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
     let web_contents = app.state::<ipc_handler::WebContentsState>();
-    let evaluate =
-        |code: &str| web_contents::execute_javascript(&window, web_contents.inner(), code).ok();
-    let _ = evaluate("window.__flushOpenFiles?.()");
+    let evaluate = |code: &str, limit| {
+        web_contents::execute_javascript_within(&window, web_contents.inner(), code, Some(limit))
+            .ok()
+    };
+    let page_answers = evaluate("window.__flushOpenFiles?.()", PAGE_ANSWER_LIMIT).is_some();
     ipc_handler::save_open_files(app);
-    let unsaved = evaluate("window.editorAPI?.hasUnsavedChanges() ?? false")
+    let reported_unsaved = || {
+        app.state::<ipc_handler::FileManagerState>()
+            .lock()
+            .expect("file manager lock")
+            .has_unsaved_changes
+    };
+    let unsaved = if page_answers {
+        evaluate(
+            "window.editorAPI?.hasUnsavedChanges() ?? false",
+            PAGE_ANSWER_LIMIT,
+        )
         .and_then(|value| value.as_bool())
-        .unwrap_or(false);
+        .unwrap_or_else(reported_unsaved)
+    } else {
+        reported_unsaved()
+    };
     if !unsaved {
         let _ = window.destroy();
         return;
     }
     let response = ipc_handler::show_message_box(&window, &message_box::unsaved_changes_box());
-    let content = evaluate("window.editorAPI?.getContent() ?? \"\"")
-        .and_then(|value| value.as_str().map(str::to_string))
-        .unwrap_or_default();
     let closes = match message_box::close_action(response) {
-        "save" => ipc_handler::save(content, &window, app)["success"] == true,
+        "save" => evaluate("window.editorAPI?.getContent() ?? \"\"", SAVE_CONTENT_LIMIT)
+            .and_then(|value| value.as_str().map(str::to_string))
+            .is_some_and(|content| ipc_handler::save(content, &window, app)["success"] == true),
         "discard" => true,
         _ => false,
     };

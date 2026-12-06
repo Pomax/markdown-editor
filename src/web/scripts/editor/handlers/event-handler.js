@@ -229,15 +229,18 @@ export class EventHandler extends EventHandlerData {
       }
     }
 
-    // Clicking a math block's rendered math puts the cursor at the start of the math block.
-    const math =
+    // Clicking a math block's rendered math, or a mermaid block's diagram,
+    // puts the cursor at the start of its block.
+    const drawn =
       this.editor.viewMode === `writing`
-        ? target.closest?.(`.md-math-block:not([data-has-focus])`)
+        ? target.closest?.(
+            `.md-math-block:not([data-has-focus]), [data-node-id]:has(> .md-mermaid)`,
+          )
         : null;
-    if (math instanceof HTMLElement && math.dataset.nodeId && this.editor.syntaxTree) {
-      this.editor.syntaxTree.treeCursor = { nodeId: math.dataset.nodeId, offset: 0 };
+    if (drawn instanceof HTMLElement && drawn.dataset.nodeId && this.editor.syntaxTree) {
+      this.editor.syntaxTree.treeCursor = { nodeId: drawn.dataset.nodeId, offset: 0 };
       this.editor.treeRange = undefined;
-      window.getSelection()?.collapse(math, 0);
+      window.getSelection()?.collapse(drawn, 0);
       return;
     }
 

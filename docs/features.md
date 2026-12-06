@@ -130,6 +130,17 @@ You're writing a structured document, and it might be 50,000+ words long. You ne
 
 This editor has full [Github Flavored Markdown](https://github.github.com/gfm/) support, a markdown version intended for web publication. This means it's a mixed spec that allows [HTML in markdown, and markdown in HTML.](https://github.github.com/gfm/#html-blocks)
 
+### Codeblocks
+
+Codeblocks with a language tag get rendered with syntax highlighting, using `highlight.js`.
+
+```javascript
+async function forExample(the) {
+  const following = code();
+  // should render with syntax highlighting
+}
+```
+
 ### Checkbox lists.
 
 Because we all expect these to exist, this editor understands checkbox lists, including obviously letting you check and uncheck them by clicking the checkbox.
@@ -178,7 +189,7 @@ The editor comes with KaTeX in order to let you write math, using LaTeX math blo
 
 #### You should be able to show charts.
 
-I use flowcharts and UML a fair bit.  While not quite supported yet, you should absolutely be able to use those in your markdown and have it "just work(tm)".
+I use flowcharts and UML a fair bit, so code blocks with the `mermaid` language tag show the diagram Mermaid draws of them, and their source when your cursor is in them.
 
 ```mermaid
 flowchart LR

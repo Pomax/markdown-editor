@@ -43,6 +43,9 @@ fn main() {
             "style_editor_close",
             "style_editor_ready",
             "style_editor_changed",
+            "mermaid_draw",
+            "mermaid_renderer_ready",
+            "mermaid_drawn",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

@@ -3,18 +3,28 @@ setlocal EnableDelayedExpansion
 for %%R in ("%~dp0..") do set "ROOT=%%~fR"
 set "ARGS="
 set "FIRST="
-for %%A in (%*) do (
-  set "ARG=%%~A"
-  if not "!ARG:~0,1!"=="-" (
-    set "ARG=%%~fA"
-    set "ARG=!ARG:%ROOT%\=!"
-    set "ARG=!ARG:\=/!"
+set "RUST="
+if /i "%~1"=="rust" set "RUST=1"
+if defined RUST (
+  for %%A in (%*) do (
+    if defined FIRST (set ARGS=!ARGS! "%%~A") else set "FIRST=rust"
   )
-  if not defined FIRST set "FIRST=!ARG!"
-  set ARGS=!ARGS! "!ARG!"
+) else (
+  for %%A in (%*) do (
+    set "ARG=%%~A"
+    if not "!ARG:~0,1!"=="-" (
+      set "ARG=%%~fA"
+      set "ARG=!ARG:%ROOT%\=!"
+      set "ARG=!ARG:\=/!"
+    )
+    if not defined FIRST set "FIRST=!ARG!"
+    set ARGS=!ARGS! "!ARG!"
+  )
 )
 cd /d "%ROOT%"
-if not defined FIRST (
+if defined RUST (
+  call npm run test:rust -- !ARGS!
+) else if not defined FIRST (
   call npm test
 ) else (
   echo !FIRST!| findstr /i /r "\.test\.js$" >nul

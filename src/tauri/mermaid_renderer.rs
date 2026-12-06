@@ -1,0 +1,161 @@
+//! The hidden window that draws mermaid diagrams for the document's page,
+//! in a webview of its own, so that drawing them never holds up the
+//! document's page: the page asks for a diagram's source with
+//! `mermaid_draw`, the window's page is asked to draw it, and the answer it
+//! posts back with `mermaid_drawn` is the document page's answer.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::mpsc::Sender;
+
+use serde_json::{Value, json};
+use tauri::webview::{NewWindowResponse, PermissionResponse};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+/// The window's label.
+pub const LABEL: &str = "mermaid-renderer";
+
+/// Whether the window's page can be asked to draw yet, the calls that ask
+/// it, held until it can, and where each drawing's answer goes, by id.
+#[derive(Default)]
+pub struct MermaidRenderer {
+    ready: bool,
+    queued: Vec<String>,
+    waiting: HashMap<u64, Sender<Value>>,
+    next_id: u64,
+}
+
+pub type MermaidRendererState = Mutex<MermaidRenderer>;
+
+/// The call that asks the window's page to draw a diagram's source under
+/// an id.
+fn draw_call(id: u64, source: &str) -> String {
+    format!(
+        "window.drawDiagram({id}, {})",
+        crate::web_contents::js_string(source)
+    )
+}
+
+/// `mermaid_draw`: has the window draw a diagram's source, opening the
+/// window the first time, and answers with what it drew: `{ svg }`, with
+/// null for source mermaid cannot parse, or `{ error }`. The answer is
+/// waited for off the main thread.
+#[tauri::command]
+pub async fn mermaid_draw(source: String, app: AppHandle) -> Value {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let window = app.get_webview_window(LABEL);
+    let now = {
+        let state = app.state::<MermaidRendererState>();
+        let mut renderer = state.lock().expect("mermaid renderer lock");
+        if window.is_none() {
+            renderer.ready = false;
+        }
+        renderer.next_id += 1;
+        let id = renderer.next_id;
+        renderer.waiting.insert(id, sender);
+        let call = draw_call(id, &source);
+        if renderer.ready {
+            Some(call)
+        } else {
+            renderer.queued.push(call);
+            None
+        }
+    };
+    match window {
+        Some(window) => {
+            if let Some(call) = now {
+                let _ = window.eval(call);
+            }
+        }
+        None => {
+            if let Err(error) = create(&app) {
+                return json!({ "error": error.to_string() });
+            }
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        receiver
+            .recv()
+            .unwrap_or_else(|_| json!({ "error": "the drawing window closed" }))
+    })
+    .await
+    .unwrap_or_else(|error| json!({ "error": error.to_string() }))
+}
+
+/// `mermaid_renderer_ready`: the window's page can draw, so the calls held
+/// for it are made now, in order.
+#[tauri::command]
+pub fn mermaid_renderer_ready(app: AppHandle) {
+    let calls = {
+        let state = app.state::<MermaidRendererState>();
+        let mut renderer = state.lock().expect("mermaid renderer lock");
+        renderer.ready = true;
+        std::mem::take(&mut renderer.queued)
+    };
+    if let Some(window) = app.get_webview_window(LABEL) {
+        for call in calls {
+            let _ = window.eval(call);
+        }
+    }
+}
+
+/// `mermaid_drawn`: the window's page's answer for the drawing with an id.
+#[tauri::command]
+pub fn mermaid_drawn(id: u64, result: Value, app: AppHandle) {
+    let sender = app
+        .state::<MermaidRendererState>()
+        .lock()
+        .expect("mermaid renderer lock")
+        .waiting
+        .remove(&id);
+    if let Some(sender) = sender {
+        let _ = sender.send(result);
+    }
+}
+
+/// Creates the window, hidden, never focused and left out of the taskbar.
+fn create(app: &AppHandle) -> tauri::Result<()> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut builder = WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("web/mermaid-renderer.html".into()),
+    )
+    .title("Mermaid")
+    .visible(false)
+    .focused(false)
+    .skip_taskbar(true)
+    .on_navigation(crate::webview_settings::is_app_url)
+    .on_new_window(|_url, _features| NewWindowResponse::Deny)
+    .on_permission_request(|_webview, _kind| PermissionResponse::Deny);
+    #[cfg(windows)]
+    {
+        builder = builder.additional_browser_args(&crate::browser_arguments());
+    }
+    let window = builder.build()?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    crate::webview_settings::handle_page_requests(&window)?;
+    #[cfg(windows)]
+    crate::webview_settings::apply_webview_settings(&window)?;
+    let _ = &window;
+    Ok(())
+}
+
+/// Closes the window when it is open.
+pub fn close(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.destroy();
+    }
+}
+
+/// Answers every drawing still waited for with an error when the window is
+/// gone, and holds the next calls until a new window's page can draw.
+pub fn track_event(app: &AppHandle, event: &WindowEvent) {
+    if let WindowEvent::Destroyed = event {
+        let state = app.state::<MermaidRendererState>();
+        let mut renderer = state.lock().expect("mermaid renderer lock");
+        renderer.ready = false;
+        renderer.queued.clear();
+        renderer.waiting.clear();
+    }
+}

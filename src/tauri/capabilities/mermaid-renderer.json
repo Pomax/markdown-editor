@@ -1,0 +1,12 @@
+{
+  "$schema": "../../../gen/schemas/desktop-schema.json",
+  "identifier": "mermaid-renderer",
+  "description": "The hidden window that draws mermaid diagrams: the two commands its page calls.",
+  "windows": [
+    "mermaid-renderer"
+  ],
+  "permissions": [
+    "allow-mermaid-renderer-ready",
+    "allow-mermaid-drawn"
+  ]
+}

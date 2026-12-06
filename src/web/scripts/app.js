@@ -194,9 +194,9 @@ class App extends AppData {
         // If the active tab is a pristine empty document, reuse it
         // instead of opening a new tab alongside it
         if (this.isActiveTabPristine()) {
-          await this.loadIntoCurrentTab(filePath, detail.content ?? ``);
+          await this.loadIntoCurrentTab(filePath, detail.content ?? ``, detail.cursorPath);
         } else {
-          await this.createNewTab(filePath, detail.content ?? ``);
+          await this.createNewTab(filePath, detail.content ?? ``, detail.cursorPath);
         }
       });
     });
@@ -506,7 +506,8 @@ class App extends AppData {
   }
 
   /**
-   * Restores cursor position and ToC heading after a session restore.
+   * Restores the ToC heading after a session restore, and the cursor of
+   * background tabs; the active tab's file was loaded at its cursor.
    * Waits for the document and ToC to be fully loaded before applying.
    * For the active tab, restores live. For background tabs, patches
    * their saved document state.
@@ -571,34 +572,13 @@ class App extends AppData {
         }
       }
 
-      // Restore cursor position from the saved path.
-      // Focus the container first so the DOM selection set by
-      // placeCursor() is visible (selections on unfocused elements
-      // are silently discarded by the browser).
-      if (activeEntry.cursorPath) {
-        this.editor.syntaxTree.setCursorPath(activeEntry.cursorPath);
-        this.editor.container.focus({ preventScroll: true });
-        this.editor.fullRenderAndPlaceCursor();
-      }
-
-      // Scroll to the cursor's node — the cursor is the single
-      // source of positional truth on restore.
-      const cursorNodeId = this.editor.syntaxTree?.treeCursor?.nodeId;
-      if (cursorNodeId) {
-        requestAnimationFrame(() => {
-          const el = this.editor?.container.querySelector(`[data-node-id="${cursorNodeId}"]`);
-          if (el) {
-            el.scrollIntoView({ block: `start` });
-          }
-          requestAnimationFrame(() => {
-            if (this.toc) {
-              this.toc.programmaticScroll = false;
-            }
-          });
-        });
-      } else if (this.toc) {
-        this.toc.programmaticScroll = false;
-      }
+      // The active tab's file was loaded with its cursor at the saved
+      // path and the view scrolled to it.
+      requestAnimationFrame(() => {
+        if (this.toc) {
+          this.toc.programmaticScroll = false;
+        }
+      });
     };
 
     requestAnimationFrame(tryRestore);
@@ -620,18 +600,30 @@ class App extends AppData {
   }
 
   /**
+   * Scrolls the element for the node the cursor is in to the top of the
+   * scroll container.
+   */
+  scrollToCursor() {
+    const nodeId = this.editor?.syntaxTree?.treeCursor?.nodeId;
+    if (nodeId) this.scrollToNode(nodeId);
+  }
+
+  /**
    * Loads a file into the current (active) tab, replacing its content
-   * without creating a new tab.
+   * without creating a new tab, with the cursor at the path given, if any,
+   * and the block it is in at the top of the view.
    * @param {string} filePath
    * @param {string} content
+   * @param {number[]} [cursorPath]
    */
-  async loadIntoCurrentTab(filePath, content) {
+  async loadIntoCurrentTab(filePath, content, cursorPath) {
     if (!this.editor || !this.tabBar?.activeTabId) return;
 
     this.tabBar.updateTabPath(this.tabBar.activeTabId, filePath);
 
     this.editor.currentFilePath = filePath;
-    await this.editor.loadMarkdown(content);
+    await this.editor.loadMarkdown(content, cursorPath);
+    if (cursorPath) this.scrollToCursor();
 
     this.editor.updateWindowTitle();
 
@@ -639,11 +631,13 @@ class App extends AppData {
   }
 
   /**
-   * Creates a new tab and loads content into it.
+   * Creates a new tab and loads content into it, with the cursor at the
+   * path given, if any, and the block it is in at the top of the view.
    * @param {string | undefined} filePath
    * @param {string} content
+   * @param {number[]} [cursorPath]
    */
-  async createNewTab(filePath, content) {
+  async createNewTab(filePath, content, cursorPath) {
     if (!this.editor || !this.tabBar || !this.scrollContainer) return;
 
     // Save the current tab's state before switching
@@ -671,7 +665,7 @@ class App extends AppData {
 
     // Load the new content into the editor
     this.editor.currentFilePath = filePath;
-    await this.editor.loadMarkdown(content);
+    await this.editor.loadMarkdown(content, cursorPath);
 
     // Re-attach the ToC observer to the new container so it picks
     // up the freshly rendered content.
@@ -679,6 +673,7 @@ class App extends AppData {
 
     // Reset scroll for the new tab
     this.scrollContainer.scrollTop = 0;
+    if (cursorPath) this.scrollToCursor();
 
     this.editor.updateWindowTitle();
 

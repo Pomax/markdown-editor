@@ -31,6 +31,7 @@ import { ImageHelper } from './content-types/image/image-helper.js';
 import { MediaHelper } from './content-types/media/media-helper.js';
 import { LinkHelper } from './content-types/link/link-helper.js';
 import { SourceRendererV2 } from './renderers/source/index.js';
+import { applyDocumentStyle } from './renderers/writing/document-style.js';
 import { WritingRenderer } from './renderers/writing/index.js';
 import { TreeFormatter } from './formatters/tree-formatter.js';
 import { SourceFormatter } from './formatters/source-formatter.js';
@@ -556,9 +557,7 @@ export class Editor extends EditorData {
    * shows the document, and takes it out of the head in the source view.
    */
   applyDocumentStyle() {
-    this.writingRenderer.applyDocumentStyle(
-      this.viewMode === `writing` ? this.documentStyle() : ``,
-    );
+    applyDocumentStyle(this.container, this.viewMode === `writing` ? this.documentStyle() : ``);
   }
 
   /**
@@ -822,8 +821,10 @@ export class Editor extends EditorData {
   /**
    * Loads markdown content into the editor.
    * @param {string} markdown - The markdown content to load
+   * @param {number[]} [cursorPath] - Where to place the cursor, as
+   *   {@link SyntaxTree.getPathToCursor} gives it, instead of at the start
    */
-  async loadMarkdown(markdown) {
+  async loadMarkdown(markdown, cursorPath) {
     // Normalise excessive blank lines so that toMarkdown() / toBareText()
     // always produce exactly one blank line between blocks.
     const normalised = markdown.replace(/\n{3,}/g, `\n\n`);
@@ -842,6 +843,7 @@ export class Editor extends EditorData {
 
     const first = this.syntaxTree.children[0];
     this.syntaxTree.treeCursor = { nodeId: first.id, offset: 0 };
+    this.syntaxTree.setCursorPath(cursorPath ?? null);
 
     this.undoManager.clear();
     this.setUnsavedChanges(false);

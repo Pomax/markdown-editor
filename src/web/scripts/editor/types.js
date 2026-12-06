@@ -402,6 +402,35 @@ export class AppData {
 export class WritingRendererData {
   /** @type {Editor} */
   editor;
+  /**
+   * The diagram sources of mermaid blocks waiting for mermaid to draw them.
+   * @type {Set<string>}
+   */
+  mermaidWaits = new Set();
+  /** Whether the renderer is having mermaid draw the waiting diagrams. */
+  drawingMermaid = false;
+  /** When the last key was pressed, as `performance.now()` gives it. */
+  lastKeyTime = Number.NEGATIVE_INFINITY;
+  /**
+   * The height each top-level block holding an image, video, audio or
+   * iframe had when last measured.
+   * @type {WeakMap<Element, number>}
+   */
+  mediaBlockHeights = new WeakMap();
+  /** @type {ResizeObserver | undefined} */
+  mediaResizes;
+  /**
+   * The editor containers whose media the renderer listens to.
+   * @type {WeakSet<HTMLElement>}
+   */
+  watchedContainers = new WeakSet();
+  /**
+   * The scroll offset the view had when the heights in mediaBlockHeights
+   * were noted, kept when the renderer scrolls the view to keep what is in
+   * view in place.
+   * @type {number | undefined}
+   */
+  notedScrollTop;
 }
 
 export class UndoManagerData {

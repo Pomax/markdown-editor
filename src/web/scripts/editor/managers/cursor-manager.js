@@ -6,7 +6,7 @@
 /// <reference path="../../../../types.d.ts" />
 
 import { rawOffsetToRenderedOffset, renderedOffsetToRawOffset } from '../offset-mapping.js';
-import { isListElement } from '../renderers/writing/index.js';
+import { isListElement } from '../renderers/writing/lists.js';
 import { CursorManagerData } from '../types.js';
 
 /**

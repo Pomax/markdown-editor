@@ -114,6 +114,18 @@ pub fn execute_javascript(
     state: &Mutex<WebContents>,
     code: &str,
 ) -> Result<Value, String> {
+    execute_javascript_within(window, state, code, None)
+}
+
+/// Evaluates code in the page as `execute_javascript` does, waiting for
+/// its value at most `limit`, when given, and failing when the page has
+/// not answered by then.
+pub fn execute_javascript_within(
+    window: &WebviewWindow,
+    state: &Mutex<WebContents>,
+    code: &str,
+    limit: Option<std::time::Duration>,
+) -> Result<Value, String> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let callback: ReplyCallback = Box::new(move |result| {
         let _ = sender.send(result);
@@ -130,9 +142,17 @@ pub fn execute_javascript(
                 .resolve(id, Err(error.to_string()));
         }
     }
-    receiver
-        .recv()
-        .unwrap_or_else(|_| Err("page unloaded".to_string()))
+    match limit {
+        Some(limit) => receiver.recv_timeout(limit).unwrap_or_else(|error| {
+            Err(match error {
+                std::sync::mpsc::RecvTimeoutError::Timeout => "page did not answer".to_string(),
+                std::sync::mpsc::RecvTimeoutError::Disconnected => "page unloaded".to_string(),
+            })
+        }),
+        None => receiver
+            .recv()
+            .unwrap_or_else(|_| Err("page unloaded".to_string())),
+    }
 }
 
 #[cfg(test)]

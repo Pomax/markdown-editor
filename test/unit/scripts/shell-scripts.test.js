@@ -123,6 +123,15 @@ describe(`shell scripts`, { skip: process.platform === `win32` }, () => {
       });
     });
 
+    it(`runs the Rust tests when the first argument is rust, passing the rest on unchanged`, () => {
+      assert.deepStrictEqual(runScript(`test.sh`, [`rust`, `mermaid_bundle`], 6), {
+        status: 6,
+        cwd: root,
+        command: `npm`,
+        args: [`run`, `test:rust`, `--`, `mermaid_bundle`],
+      });
+    });
+
     it(`runs anything else as integration specs, passing flags on unchanged`, () => {
       const spec = `../integration/app-functionality/app/menus.spec.js`;
       const folder = join(root, `test`, `integration`);
