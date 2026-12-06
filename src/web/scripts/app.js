@@ -141,7 +141,7 @@ class App extends AppData {
       if (this.tabBar?.activeTabId && detail) {
         this.tabBar.updateTabPath(this.tabBar.activeTabId, detail.filePath);
         this.tabBar.setModified(this.tabBar.activeTabId, detail.modified);
-        this.notifyOpenFiles();
+        this.scheduleNotifyOpenFiles();
       }
     });
 
@@ -354,8 +354,18 @@ class App extends AppData {
       redoStack: [...this.editor.undoManager.redoStack],
     });
 
-    // Hide the current tab's container (DOM stays intact)
-    this.editor.container.style.display = `none`;
+    // Hide the current tab's container: it keeps its size and its layout,
+    // takes up no room, and is moved above the scrolled area.
+    const container = this.editor.container;
+    const { width, height, top } = container.getBoundingClientRect();
+    const scroller = /** @type {HTMLElement} */ (container.parentElement);
+    const above = top - scroller.getBoundingClientRect().top + scroller.scrollTop + height;
+    container.style.width = `${width}px`;
+    container.style.marginLeft = `0px`;
+    container.style.marginRight = `${-width}px`;
+    container.style.marginBottom = `${-height}px`;
+    container.style.transform = `translateY(${-above}px)`;
+    container.classList.add(`tab-hidden`);
   }
 
   /**
@@ -375,8 +385,15 @@ class App extends AppData {
       }
 
       // Swap the editor to the target tab's container
+      const previousContainer = this.editor.container;
       this.editor.swapContainer(targetContainer);
-      targetContainer.style.display = ``;
+      if (previousContainer !== targetContainer) previousContainer.blur();
+      targetContainer.classList.remove(`tab-hidden`);
+      targetContainer.style.width = ``;
+      targetContainer.style.marginLeft = ``;
+      targetContainer.style.marginRight = ``;
+      targetContainer.style.marginBottom = ``;
+      targetContainer.style.transform = ``;
 
       // Re-target resize handles to the new container
       if (this.retargetResizeHandles) {
@@ -419,15 +436,24 @@ class App extends AppData {
       // tree are identical — nothing changed — so just set the
       // browser selection.  Suppress selectionchange so the event
       // handler doesn't trigger a spurious re-render.
+      // The selection is put in the tab once the tab has been drawn,
+      // unless it is in the tab by then.
       this.editor.treeRange = state?.treeRange ? { ...state.treeRange } : undefined;
-      this.editor.isRendering = true;
-      this.editor.container.focus({ preventScroll: true });
-      if (this.editor.treeRange) {
-        this.editor.placeSelection();
-      } else {
-        this.editor.placeCursor();
-      }
-      this.editor.isRendering = false;
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          const editor = this.editor;
+          if (!editor || editor.container !== targetContainer) return;
+          if (targetContainer.contains(document.getSelection()?.anchorNode ?? null)) return;
+          editor.isRendering = true;
+          if (editor.treeRange) {
+            editor.placeSelection();
+          } else {
+            editor.placeCursor();
+          }
+          editor.container.focus({ preventScroll: true });
+          editor.isRendering = false;
+        }),
+      );
 
       if (this.toc) {
         // Lock the ToC to the heading that was active when we
@@ -681,7 +707,7 @@ class App extends AppData {
     // Restore the target tab's state
     this.restoreState(tabId);
 
-    this.notifyOpenFiles();
+    this.scheduleNotifyOpenFiles();
   }
 
   /**
@@ -766,6 +792,21 @@ class App extends AppData {
     }
 
     this.notifyOpenFiles();
+  }
+
+  /**
+   * Sends the list of open files to the main process once the page has
+   * been drawn, once for all the calls made before then.
+   */
+  scheduleNotifyOpenFiles() {
+    if (this.notifyScheduled) return;
+    this.notifyScheduled = true;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        this.notifyScheduled = false;
+        this.notifyOpenFiles();
+      }),
+    );
   }
 
   /**

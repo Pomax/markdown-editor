@@ -162,7 +162,7 @@ test(`saving leaves the controls of video and audio out of the markdown, and the
   const written = await fs.readFile(path.join(fixturesDir, `media.md`), `utf-8`);
   await fs.writeFile(markdown, written);
   await openFile(markdown);
-  await expect(page.locator(`.editor:visible`).locator(`video, audio`)).toHaveCount(5);
+  await expect(page.locator(`.editor:not(.tab-hidden)`).locator(`video, audio`)).toHaveCount(5);
 
   const before = (await fs.stat(markdown)).mtimeMs;
   await app.sendMenuAction(`file:save`);
@@ -185,7 +185,9 @@ test(`export leaves out the marks on images, video and audio that could not load
   const html = testInfo.outputPath(`missing-files.html`);
   await fs.copyFile(path.join(fixturesDir, `missing-files.md`), markdown);
   await openFile(markdown);
-  await expect(page.locator(`.editor:visible`).locator(`[data-load-failed]`)).toHaveCount(5);
+  await expect(page.locator(`.editor:not(.tab-hidden)`).locator(`[data-load-failed]`)).toHaveCount(
+    5,
+  );
 
   await app.sendMenuAction(`file:exportHtml`);
   await expect.poll(() => exists(html), { timeout: 5000 }).toBe(true);

@@ -1497,14 +1497,23 @@ export class WritingRenderer extends WritingRendererData {
   }
 
   /**
-   * Puts CSS in a style element in the page's head, scoped to the editor
-   * container, so that its rules apply to the document the container
-   * shows only.  Without CSS there is no such element.
+   * Puts CSS in a style element of the editor container's own in the
+   * page's head, scoped to that container, so that its rules apply to the
+   * document the container shows only.  Without CSS the container has no
+   * such element.  The element is left as it is when it already holds the
+   * CSS, and the elements of containers that are gone are removed.
    * @param {string} css
    */
   applyDocumentStyle(css) {
+    const container = this.editor.container;
+    container.dataset.styleScope ||= `${++styleScopeCounter}`;
+    const scope = container.dataset.styleScope;
+    for (const element of document.head.querySelectorAll(`style[data-injected-style]`)) {
+      const owner = /** @type {HTMLElement} */ (element).dataset.styleScope;
+      if (!document.querySelector(`.editor[data-style-scope="${owner}"]`)) element.remove();
+    }
     let style = /** @type {HTMLStyleElement | null} */ (
-      document.head.querySelector(`style[data-injected-style]`)
+      document.head.querySelector(`style[data-injected-style][data-style-scope="${scope}"]`)
     );
     if (!css) {
       style?.remove();
@@ -1513,14 +1522,11 @@ export class WritingRenderer extends WritingRendererData {
     if (!style) {
       style = document.createElement(`style`);
       style.dataset.injectedStyle = `true`;
+      style.dataset.styleScope = scope;
       document.head.appendChild(style);
     }
-    const container = this.editor.container;
-    container.dataset.styleScope ||= `${++styleScopeCounter}`;
-    style.textContent = scopedCss(
-      css,
-      `.editor[data-style-scope="${container.dataset.styleScope}"]`,
-    );
+    const scoped = scopedCss(css, `.editor[data-style-scope="${scope}"]`);
+    if (style.textContent !== scoped) style.textContent = scoped;
   }
 
   /**
