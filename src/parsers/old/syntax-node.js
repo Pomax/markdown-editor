@@ -5,7 +5,7 @@ import { buildInlineTree, tokenizeInline } from './inline-tokenizer.js';
  * modelled as inline child nodes (text, bold, italic, link, etc.).
  * @type {Set<string>}
  */
-const INLINE_CONTENT_TYPES = new Set([
+export const INLINE_CONTENT_TYPES = new Set([
   `paragraph`,
   `heading1`,
   `heading2`,

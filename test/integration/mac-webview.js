@@ -93,19 +93,41 @@ export class MacInspector {
 const LINE_KEYS = { Home: `Meta+ArrowLeft`, End: `Meta+ArrowRight` };
 
 /**
- * The shortcuts the Edit menu runs on a text field, which AppKit does not
- * send to the menu of an app that is not active.
+ * The shortcuts of the Edit menu, which AppKit does not send to the menu
+ * of an app that is not active.
  * @type {RegExp}
  */
 const EDIT_KEY = /^Meta\+([acvx])$/;
 
 /**
- * Whether the main page's focus is in a text field, where the page leaves
- * those shortcuts to the Edit menu. Paste is left to the menu everywhere,
- * and the Edit Style window leaves all of them to it.
+ * Has the page keep the next keydown it gets of a key that is not Meta,
+ * which comes before it as it is pressed and held.
  * @type {string}
  */
-const IN_TEXT_FIELD = `document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement`;
+const KEEP_NEXT_KEYDOWN = `(() => {
+  window.__editKeydown = undefined;
+  const keep = (event) => {
+    if (event.key === 'Meta') return;
+    window.__editKeydown = event;
+    removeEventListener('keydown', keep, true);
+  };
+  addEventListener('keydown', keep, true);
+})()`;
+
+/**
+ * Whether the page left the keydown it kept alone, with nothing preventing
+ * its default, once the page has it, or after a second without one.
+ * @type {string}
+ */
+const LEFT_ALONE = `new Promise((resolve) => {
+  const deadline = Date.now() + 1000;
+  const check = () => {
+    const event = window.__editKeydown;
+    if (event || Date.now() >= deadline) resolve(event?.defaultPrevented === false);
+    else setTimeout(check, 10);
+  };
+  check();
+})`;
 
 /**
  * Sends input to one of the app's windows through the test hooks.
@@ -127,17 +149,21 @@ export class MacInput {
   }
 
   /**
-   * Runs one input command and resolves with its answer.
+   * Runs one input command and resolves with its answer. A shortcut of the
+   * Edit menu goes to the page first, and when the page leaves it alone,
+   * the menu's command runs, as AppKit does in the app the user is in.
    * @param {string} command
    * @param {...(string | number)} args
    * @returns {Promise<any>}
    */
   async run(command, ...args) {
     const letter = command === `keys` && args.length === 1 && EDIT_KEY.exec(String(args[0]))?.[1];
-    if (letter && (letter === `v` || this.#window || (await this.#app.evaluate(IN_TEXT_FIELD)))) {
-      return this.#app.input(`edit`, [letter], this.#window);
-    }
+    if (letter) await this.#app.evaluate(KEEP_NEXT_KEYDOWN, this.#window);
     const sent = args.map((arg) => (command === `keys` && LINE_KEYS[arg]) || String(arg));
-    return this.#app.input(command, sent, this.#window);
+    const answer = await this.#app.input(command, sent, this.#window);
+    if (letter && (await this.#app.evaluate(LEFT_ALONE, this.#window))) {
+      await this.#app.input(`edit`, [letter], this.#window);
+    }
+    return answer;
   }
 }
