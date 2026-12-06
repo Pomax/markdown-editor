@@ -26,6 +26,7 @@
     "exclude": [
         "node_modules",
         "src/editor/**",
+        "test/fixtures",
         "build",
         "target",
         "gen"

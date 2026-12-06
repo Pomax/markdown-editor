@@ -82,13 +82,13 @@ export function initPageResizeHandles(editor) {
   /**
    * Re-targets the resize handles to a different editor element.
    * Called when switching tabs so the handles track the new container.
+   * The handles move to it when the ResizeObserver reports it.
    * @param {HTMLElement} newEditor
    */
   return (newEditor) => {
     ro.unobserve(editorRef.current);
     editorRef.current = newEditor;
     ro.observe(newEditor);
-    update();
   };
 }
 

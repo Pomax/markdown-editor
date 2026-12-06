@@ -14,6 +14,8 @@
     line-height: var(--line-height);
     color: var(--page-text);
     caret-color: var(--color-primary);
+    /* Each page is drawn in a compositor layer of its own. */
+    will-change: transform;
 
     &:focus {
         outline: none;
@@ -22,6 +24,11 @@
 
     &.focused {
         box-shadow: var(--shadow-page-focused);
+    }
+
+    /* The page of a tab that is not showing. */
+    &.tab-hidden {
+        flex-shrink: 0;
     }
 
     ul,
