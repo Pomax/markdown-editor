@@ -333,7 +333,7 @@ fn deliver_key_down(window: &NSWindow, event: &NSEvent, command: bool) {
     }
 }
 
-/// Runs the Edit menu's command for a letter on the focused text field, as
+/// Runs the Edit menu's command for a letter on the focused element, as
 /// the menu does for a shortcut the page leaves alone.
 fn run_edit_command(letter: &str, marker: MainThreadMarker) -> Result<Value, String> {
     let action = match letter {

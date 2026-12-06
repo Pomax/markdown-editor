@@ -2,7 +2,9 @@
  * @fileoverview Integration tests for clicking and moving the caret in
  * text with inline HTML tags: clicking a <strong> or <em> element keeps
  * the line's content, and a caret placed before text after inline HTML
- * is at the same offset in source view.
+ * is at the same offset in source view.  Character references, and
+ * inline HTML in a table cell, show in writing view as the webview
+ * decodes and renders them.
  */
 
 import { expect, test } from '@playwright/test';
@@ -120,4 +122,34 @@ test(`cursor offset is correct after view-mode switch with inline HTML`, async (
   const expected = content.indexOf(`text.`);
   const actual = await page.evaluate(() => /** @type {any} */ (window).__editorCursorOffset);
   expect(actual).toBe(expected);
+});
+
+test(`&nbsp; shows as a no-break space in writing view`, async () => {
+  await loadContent(page, `a&nbsp;b`);
+  await setWritingView(page);
+  const line = page.locator(`#editor [data-node-id]`).first();
+  const text = await line.evaluate((el) => (el.querySelector(`.md-content`) ?? el).textContent);
+  expect(text).toBe(`a b`);
+});
+
+test(`&#160; shows as a no-break space in writing view`, async () => {
+  await loadContent(page, `&#160;`);
+  await setWritingView(page);
+  const line = page.locator(`#editor [data-node-id]`).first();
+  const text = await line.evaluate((el) => (el.querySelector(`.md-content`) ?? el).textContent);
+  expect(text).toBe(` `);
+});
+
+test(`&nbsp;, <br> and <span> in a table cell show in writing view`, async () => {
+  await loadContent(
+    page,
+    `| a |\n|---|\n| &nbsp;&nbsp;weight<br><span style="border-top:1px solid black;">wing area</span> |`,
+  );
+  await setWritingView(page);
+  const cell = page.locator(`#editor td`).first();
+  expect(await cell.evaluate((el) => el.textContent)).toBe(`  weightwing area`);
+  await expect(cell.locator(`br`)).toHaveCount(1);
+  const span = cell.locator(`span`);
+  await expect(span).toHaveAttribute(`style`, `border-top:1px solid black;`);
+  expect(await span.evaluate((el) => el.textContent)).toBe(`wing area`);
 });

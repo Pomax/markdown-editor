@@ -5,7 +5,11 @@
  * that offset mapping is always in sync with the rendered DOM.
  */
 
-import { findMatchedTokenIndices, tokenizeInline } from '../../../parsers/old/inline-tokenizer.js';
+import {
+  decodeHTMLEntity,
+  findMatchedTokenIndices,
+  tokenizeInline,
+} from '../../../parsers/old/inline-tokenizer.js';
 
 /**
  * Given a raw markdown string and an offset into that raw string,
@@ -17,6 +21,9 @@ import { findMatchedTokenIndices, tokenizeInline } from '../../../parsers/old/in
  * tokens (bold-open, html-close, etc.) are invisible in the rendered
  * output, so they advance the raw position only.  Text tokens advance
  * both positions equally.  Code tokens skip the backtick delimiters.
+ * Character references advance the rendered position by the length of
+ * the text the webview decodes them to, and an offset inside one maps
+ * to after that text.
  *
  * @param {string} content     - Raw markdown content of the node
  * @param {number} rawOffset   - Offset in the raw content
@@ -33,14 +40,21 @@ export function rawOffsetToRenderedOffset(content, rawOffset) {
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     const rawLen = token.raw.length;
+    const shown = token.type === `html-entity` ? decodeHTMLEntity(token.raw) : undefined;
 
-    if (token.type === `text`) {
+    if (token.type === `text` || shown === token.raw) {
       // Visible text: raw length == rendered length.
       if (rawOffset <= rawPos + rawLen) {
         return renderedPos + (rawOffset - rawPos);
       }
       rawPos += rawLen;
       renderedPos += rawLen;
+    } else if (shown !== undefined) {
+      if (rawOffset < rawPos + rawLen) {
+        return rawOffset === rawPos ? renderedPos : renderedPos + shown.length;
+      }
+      rawPos += rawLen;
+      renderedPos += shown.length;
     } else if (token.type === `code`) {
       // Code span: `content` — backticks are invisible.
       const contentLen = token.content?.length ?? 0;
@@ -103,13 +117,20 @@ export function renderedOffsetToRawOffset(content, renderedOffset) {
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     const rawLen = token.raw.length;
+    const shown = token.type === `html-entity` ? decodeHTMLEntity(token.raw) : undefined;
 
-    if (token.type === `text`) {
+    if (token.type === `text` || shown === token.raw) {
       if (renderedOffset <= renderedPos + rawLen) {
         return rawPos + (renderedOffset - renderedPos);
       }
       rawPos += rawLen;
       renderedPos += rawLen;
+    } else if (shown !== undefined) {
+      if (renderedOffset < renderedPos + shown.length) {
+        return rawPos;
+      }
+      rawPos += rawLen;
+      renderedPos += shown.length;
     } else if (token.type === `code`) {
       const contentLen = token.content?.length ?? 0;
       const openDelim = 1;
