@@ -397,6 +397,12 @@ export class AppData {
   cursorDebounce;
   /** Whether the open files are to be sent once the page has been drawn. */
   notifyScheduled = false;
+  /**
+   * Whether the View menu chose to show the numbers of a numbering
+   * setting, by setting key, which wins over the setting.
+   * @type {Record<string, boolean>}
+   */
+  numberingChoices = {};
 }
 
 export class WritingRendererData {

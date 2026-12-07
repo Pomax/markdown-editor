@@ -34,6 +34,7 @@ fn main() {
             "file_confirm_close",
             "dialog_confirm",
             "view_open_files_changed",
+            "view_numbering_changed",
             "app_reload",
             "web_contents_reply",
             "context_menu",

@@ -209,6 +209,7 @@ interface PageToBackendBridge {
     undo(): Promise<{ success: boolean; message?: string }>;
     redo(): Promise<{ success: boolean; message?: string }>;
     notifyOpenFiles(files: Array<{ id: string; filePath?: string; label: string; active: boolean }>): Promise<{ success: boolean }>;
+    notifyNumbering(toc: boolean, sections: boolean): Promise<{ success: boolean }>;
     openStyleEditor(css: string, id: number): Promise<void>;
     loadStyleEditor(css: string, id: number): Promise<void>;
     closeStyleEditor(): Promise<void>;
