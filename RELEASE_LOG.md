@@ -1,5 +1,9 @@
 # Release Log
 
+# v3.5.2
+
+- **Maintenance**: some minor cosmetic bug fixes and cleanup.
+
 # v3.5.1
 
 - **Customization**: ToC and content section are now numbered, although you can of course configure this via the settings, or disable/enable on a per app-run basis via the view menu.
