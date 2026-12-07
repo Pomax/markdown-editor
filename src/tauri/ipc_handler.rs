@@ -18,11 +18,6 @@ pub type WebContentsState = Mutex<WebContents>;
 /// The managed file state.
 pub type FileManagerState = Mutex<FileManager>;
 
-/// The path of a file named on the command line, held until the first page
-/// load, after the saved session is restored, and then opened as a tab of
-/// its own, once.
-pub type PendingCliFile = Mutex<Option<String>>;
-
 /// The key of the redo setting.
 const REDO_WITH_SHIFT_Z: &str = "redoWithShiftZ";
 

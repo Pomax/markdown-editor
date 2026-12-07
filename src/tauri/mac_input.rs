@@ -12,6 +12,10 @@
 //! and `initScript
 //! <source>`, which every later page load runs first. `keys` and `type`
 //! answer with the number of key releases the page sees.
+//! `inlinePredictions` answers whether macOS offers the app inline
+//! predictions. `openDocuments <path>...` asks the app to open files as
+//! Finder does, as does an `--open-document=<path>` argument as the app
+//! starts.
 //!
 //! The test app must not take the user's keyboard, so under TESTING it
 //! never becomes the active app: the calls that activate an app do nothing,
@@ -29,7 +33,8 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::{CGEvent, CGEventFlags};
 use objc2_foundation::{
-    NSActivityOptions, NSNotificationCenter, NSPoint, NSProcessInfo, NSRect, NSSize, NSString,
+    NSActivityOptions, NSArray, NSNotificationCenter, NSPoint, NSProcessInfo, NSRect, NSSize,
+    NSString, NSURL,
 };
 use objc2_web_kit::{WKUserScript, WKUserScriptInjectionTime, WKWebView};
 use serde_json::{Value, json};
@@ -603,6 +608,78 @@ fn focus(window: &NSWindow) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether macOS offers the app inline predictions as the user types, or
+/// null where macOS does not say.
+fn inline_predictions() -> Result<Value, String> {
+    let class = objc2::class!(NSSpellChecker);
+    unsafe {
+        let answers: Bool =
+            msg_send![class, respondsToSelector: sel!(isAutomaticInlineCompletionEnabled)];
+        if !answers.as_bool() {
+            return Ok(Value::Null);
+        }
+        let enabled: Bool = msg_send![class, isAutomaticInlineCompletionEnabled];
+        Ok(json!(enabled.as_bool()))
+    }
+}
+
+/// Hands the app's delegate the files to open at the next turn of the main
+/// run loop, as AppKit does when Finder asks the app to open files.
+fn deliver_open_urls(paths: Vec<String>) {
+    let deliver = block2::RcBlock::new(move || unsafe {
+        let Some(marker) = MainThreadMarker::new() else {
+            return;
+        };
+        let application = NSApplication::sharedApplication(marker);
+        let delegate: Option<Retained<AnyObject>> = msg_send![&*application, delegate];
+        let Some(delegate) = delegate else {
+            return;
+        };
+        let urls: Vec<Retained<NSURL>> = paths
+            .iter()
+            .map(|path| NSURL::fileURLWithPath(&NSString::from_str(path)))
+            .collect();
+        let list = NSArray::from_retained_slice(&urls);
+        let _: () = msg_send![&*delegate, application: &*application, openURLs: &*list];
+    });
+    unsafe {
+        let run_loop: Retained<AnyObject> = msg_send![objc2::class!(NSRunLoop), mainRunLoop];
+        let _: () = msg_send![&*run_loop, performBlock: &*deliver];
+    }
+}
+
+/// Asks the app to open the files at the paths, as Finder does, and answers
+/// whether the app's delegate takes such a request.
+fn open_documents(arguments: &[String], marker: MainThreadMarker) -> Result<Value, String> {
+    let application = NSApplication::sharedApplication(marker);
+    let delegate: Option<Retained<AnyObject>> = unsafe { msg_send![&*application, delegate] };
+    let Some(delegate) = delegate else {
+        return Ok(json!(false));
+    };
+    let answers: Bool =
+        unsafe { msg_send![&*delegate, respondsToSelector: sel!(application:openURLs:)] };
+    if !answers.as_bool() {
+        return Ok(json!(false));
+    }
+    deliver_open_urls(arguments.to_vec());
+    Ok(json!(true))
+}
+
+/// Under TESTING, asks the app as it starts to open the file each
+/// `--open-document=<path>` argument names, as Finder does when a file is
+/// double-clicked while the app is not running.
+pub fn open_documents_at_launch() {
+    if std::env::var("TESTING").is_err() {
+        return;
+    }
+    let paths: Vec<String> = std::env::args()
+        .filter_map(|arg| arg.strip_prefix("--open-document=").map(str::to_string))
+        .collect();
+    if !paths.is_empty() {
+        deliver_open_urls(paths);
+    }
+}
+
 /// Runs one command on the main thread.
 fn run_command(
     window: &NSWindow,
@@ -612,6 +689,8 @@ fn run_command(
 ) -> Result<Value, String> {
     match command {
         "window" => describe(window),
+        "inlinePredictions" => inline_predictions(),
+        "openDocuments" => open_documents(arguments, marker),
         "edit" => run_edit_command(arguments.first().map_or("", String::as_str), marker),
         "resize" => {
             let number = |index: usize| {

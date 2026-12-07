@@ -3,8 +3,8 @@
 //! answered; the routing of the page's `alert` and `confirm` to the app's
 //! message box; on Windows, the routing of menu
 //! shortcuts pressed while the page has keyboard focus, the WebView2
-//! settings and browser arguments; and on Linux and macOS, fullscreen
-//! turned off.
+//! settings and browser arguments; on Linux and macOS, fullscreen turned
+//! off; and on macOS, inline predictions turned off.
 
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Url, Wry};
@@ -593,6 +593,15 @@ pub fn use_testing_locale() {
         NSUserDefaults::standardUserDefaults()
             .setObject_forKey(Some(&languages), ns_string!("AppleLanguages"));
     }
+}
+
+/// Turns off macOS inline predictions for the app, in the app's own
+/// defaults, which macOS reads before the system-wide setting.
+#[cfg(target_os = "macos")]
+pub fn turn_off_inline_predictions() {
+    use objc2_foundation::{NSUserDefaults, ns_string};
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(false, ns_string!("NSAutomaticInlinePredictionEnabled"));
 }
 
 /// Has the page report the testing locale, whatever the system's is:
