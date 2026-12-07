@@ -131,6 +131,7 @@ fn main() {
             ipc_handler::file_confirm_close,
             ipc_handler::dialog_confirm,
             ipc_handler::view_open_files_changed,
+            ipc_handler::view_numbering_changed,
             ipc_handler::app_reload,
             ipc_handler::web_contents_reply,
             ipc_handler::context_menu,

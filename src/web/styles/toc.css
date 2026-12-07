@@ -146,6 +146,10 @@
     }
 }
 
+.toc-numbered .toc-link[data-number]::before {
+    content: attr(data-number) ") ";
+}
+
 .toc-empty {
     margin: 0;
     padding: var(--spacing-sm);

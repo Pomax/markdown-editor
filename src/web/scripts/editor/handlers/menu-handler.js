@@ -90,6 +90,10 @@ export class MenuHandler extends MenuHandlerData {
       case `view:switchFile`:
         this.handleSwitchFile(args[0]);
         break;
+      case `view:toggleTocNumbering`:
+      case `view:toggleSectionNumbering`:
+        document.dispatchEvent(new CustomEvent(action));
+        break;
       case `session:restore`:
         document.dispatchEvent(new CustomEvent(`session:restore`, { detail: args[0] }));
         break;

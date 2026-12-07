@@ -97,6 +97,7 @@ class App extends AppData {
       if (toolbar) toc.widthLimit = () => toc.getWidth() + toolbar.spareWidth();
       this.toc.initialize();
     }
+    this.applyNumbering();
 
     this.trackWindowMinimum(documentArea, toolbarContainer);
 
@@ -215,6 +216,13 @@ class App extends AppData {
 
     document.addEventListener(`settings:changed`, () => this.update());
 
+    document.addEventListener(`view:toggleTocNumbering`, () =>
+      this.toggleNumbering(`tocNumbering`),
+    );
+    document.addEventListener(`view:toggleSectionNumbering`, () =>
+      this.toggleNumbering(`sectionNumbering`),
+    );
+
     // Expose API for main process queries
     this.exposeEditorAPI();
 
@@ -282,8 +290,41 @@ class App extends AppData {
     this.applyPageSettings();
     this.editor?.update();
     this.toc?.update();
+    this.applyNumbering();
     this.toolbar?.update();
     if (this.editor) this.retargetResizeHandles?.(this.editor.container);
+  }
+
+  /**
+   * Whether the numbers of a numbering setting show: as the View menu last
+   * chose, or else as the setting says, which is on unless it is off.
+   * @param {string} key
+   * @returns {boolean}
+   */
+  numberingShown(key) {
+    return this.numberingChoices[key] ?? this.settings[key] !== false;
+  }
+
+  /**
+   * Shows the numbers of a numbering setting if they are hidden, and hides
+   * them if they show, leaving the setting as it is.
+   * @param {string} key
+   */
+  toggleNumbering(key) {
+    this.numberingChoices[key] = !this.numberingShown(key);
+    this.applyNumbering();
+  }
+
+  /**
+   * Shows or hides the section numbers of the headings and of the table of
+   * contents, and reports which show for the View menu.
+   */
+  applyNumbering() {
+    const sections = this.numberingShown(`sectionNumbering`);
+    const toc = this.numberingShown(`tocNumbering`);
+    document.body.classList.toggle(`with-section-numbering`, sections);
+    this.toc?.setNumbered(toc);
+    window.pageToBackendBridge?.notifyNumbering(toc, sections);
   }
 
   /**
@@ -364,7 +405,7 @@ class App extends AppData {
     container.style.marginLeft = `0px`;
     container.style.marginRight = `${-width}px`;
     container.style.marginBottom = `${-height}px`;
-    container.style.transform = `translateY(${-above}px)`;
+    container.style.transform = `translateY(${-above - 1000}px)`;
     container.classList.add(`tab-hidden`);
   }
 

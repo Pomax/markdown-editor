@@ -102,7 +102,13 @@ function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
     recentFiles.length === 0
       ? [{ label: `No Recent Files`, enabled: false }]
       : [...recentFiles.map((file) => item(file)), SEPARATOR, item(`Clear Recent`)];
-  const view = [item(`Writing View`, `CmdOrCtrl+1`), item(`Source View`, `CmdOrCtrl+2`)];
+  const view = [
+    item(`Writing View`, `CmdOrCtrl+1`),
+    item(`Source View`, `CmdOrCtrl+2`),
+    SEPARATOR,
+    item(`Hide ToC numbering`),
+    item(`Hide section numbering`),
+  ];
   if (openFiles.length > 0) {
     view.push(SEPARATOR);
     for (const file of openFiles) {

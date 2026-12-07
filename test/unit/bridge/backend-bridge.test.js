@@ -54,6 +54,7 @@ const EXPECTED_MEMBERS = [
   `setWritingView`,
   `setSourceView`,
   `notifyOpenFiles`,
+  `notifyNumbering`,
   `confirmDialog`,
   `reload`,
   `getRecentFiles`,

@@ -85,6 +85,18 @@ const DEFAULT_HIGHLIGHT_ACTIVE_ELEMENT = true;
 const DEFAULT_DETAILS_CLOSED = false;
 
 /**
+ * Default setting for whether the headings show their section numbers.
+ * @type {boolean}
+ */
+const DEFAULT_SECTION_NUMBERING = true;
+
+/**
+ * Default setting for whether the table of contents shows section numbers.
+ * @type {boolean}
+ */
+const DEFAULT_TOC_NUMBERING = true;
+
+/**
  * Default setting for whether Shift+Z redoes, rather than Y.
  * @type {boolean}
  */
@@ -177,6 +189,12 @@ export class PreferencesModal extends PreferencesModalData {
                                 <span>Load &lt;details&gt; closed</span>
                             </label>
                             <p class="preferences-hint">When enabled, &lt;details&gt; blocks are initially collapsed in writing view. Click the disclosure triangle to expand or collapse them.</p>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="section-numbering">
+                                <span>Show section numbering</span>
+                            </label>
                         </div>
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-toolbar">
@@ -295,6 +313,12 @@ export class PreferencesModal extends PreferencesModalData {
                             <label class="preferences-checkbox">
                                 <input type="checkbox" id="toc-visible" checked>
                                 <span>Show table of contents</span>
+                            </label>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="toc-numbering">
+                                <span>Show section numbering</span>
                             </label>
                         </div>
                         <div class="toc-position-row">
@@ -708,6 +732,11 @@ export class PreferencesModal extends PreferencesModalData {
     );
     tocPositionSelect.value = tocPosition;
 
+    this.getInput(this.dialog, `toc-numbering`).checked = this.loadFlag(
+      `tocNumbering`,
+      DEFAULT_TOC_NUMBERING,
+    );
+
     // Load toolbar settings
     const toolbarVisibleCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#toolbar-visible`)
@@ -737,6 +766,11 @@ export class PreferencesModal extends PreferencesModalData {
       this.dialog.querySelector(`#details-closed`)
     );
     detailsClosedCb.checked = detailsClosed;
+
+    this.getInput(this.dialog, `section-numbering`).checked = this.loadFlag(
+      `sectionNumbering`,
+      DEFAULT_SECTION_NUMBERING,
+    );
 
     // Load undo settings
     this.getInput(this.dialog, `redo-with-shift-z`).checked = this.loadRedoWithShiftZ();
@@ -966,6 +1000,8 @@ export class PreferencesModal extends PreferencesModalData {
     const detailsClosed = detailsClosedCb.checked;
 
     const redoWithShiftZ = this.getInput(this.dialog, `redo-with-shift-z`).checked;
+    const tocNumbering = this.getInput(this.dialog, `toc-numbering`).checked;
+    const sectionNumbering = this.getInput(this.dialog, `section-numbering`).checked;
 
     /** @type {AppSettings} */
     const changed = {
@@ -975,12 +1011,14 @@ export class PreferencesModal extends PreferencesModalData {
       colors,
       tocVisible,
       tocPosition,
+      tocNumbering,
       toolbarVisible,
       toolbarPosition: toolbarPositionValue,
       toolbarDocked,
       ensureLocalPaths,
       highlightActiveElement,
       detailsClosed,
+      sectionNumbering,
       redoWithShiftZ,
     };
     Object.assign(this.settings, changed);

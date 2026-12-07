@@ -316,7 +316,9 @@ export class TableOfContents extends TableOfContentsData {
     /** @type {{ list: HTMLUListElement, level: number }[]} */
     const stack = [{ list: root, level: 0 }];
 
-    for (const heading of headings) {
+    const numbers = this.sectionNumbers(headings);
+
+    for (const [index, heading] of headings.entries()) {
       // Pop back up the stack until we find a parent whose level is
       // strictly less than this heading's level.
       while (stack.length > 1 && stack[stack.length - 1].level >= heading.level) {
@@ -333,11 +335,16 @@ export class TableOfContents extends TableOfContentsData {
       link.href = ``;
       link.textContent = heading.text;
       link.dataset.nodeId = heading.id;
+      if (numbers[index]) link.dataset.number = numbers[index];
       // Prevent mousedown from stealing focus away from the editor.
       // Without this, clicking a TOC link fires the editor's
       // handleBlur (which clears treeCursor and re-renders) before
       // scrollToHeading runs, disrupting the scroll.
       link.addEventListener(`mousedown`, (e) => e.preventDefault());
+      link.addEventListener(`mouseenter`, () => {
+        if (link.scrollWidth > link.clientWidth) link.title = heading.text;
+        else link.removeAttribute(`title`);
+      });
       link.addEventListener(`click`, (e) => {
         e.preventDefault();
         this.scrollToHeading(heading.id);
@@ -357,6 +364,31 @@ export class TableOfContents extends TableOfContentsData {
     this.pruneEmptyLists(root);
 
     return root;
+  }
+
+  /**
+   * The section number of each heading, as the numbered headings count
+   * them: none for a level 1 heading, which starts the count of level 2
+   * headings over, and for every other heading the count of each level
+   * from 2 down to its own, joined with dots.
+   * @param {TocHeading[]} headings
+   * @returns {string[]}
+   */
+  sectionNumbers(headings) {
+    const counts = [0, 0, 0, 0, 0, 0];
+    return headings.map(({ level }) => {
+      if (level > 1) counts[level]++;
+      counts[level + 1] = 0;
+      return level > 1 ? counts.slice(2, level + 1).join(`.`) : ``;
+    });
+  }
+
+  /**
+   * Shows or hides the section numbers of the headings listed.
+   * @param {boolean} numbered
+   */
+  setNumbered(numbered) {
+    this.container.classList.toggle(`toc-numbered`, numbered);
   }
 
   /**

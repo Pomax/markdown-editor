@@ -54,6 +54,14 @@ pub struct OpenFile {
     pub active: bool,
 }
 
+/// Whether the table of contents and the headings show their section
+/// numbers, as the renderer reports it for the View menu.
+#[derive(Clone, Copy, Default)]
+pub struct Numbering {
+    pub toc: bool,
+    pub sections: bool,
+}
+
 /// What a built menu item does, kept beside the Tauri menu (whose items
 /// cannot report their accelerators) so menu events can be routed and the
 /// test hooks can describe the menu.
@@ -69,7 +77,8 @@ struct ItemInfo {
 }
 
 /// The menu builder's state: the open files the renderer reported, for the
-/// View menu and as reported, for saving the session; what each item of
+/// View menu and as reported, for saving the session; the numbering the
+/// renderer reported, for the View menu; what each item of
 /// the current menu does; and the template the native menu was last
 /// brought in line with. Item ids are derived from what the item does, so
 /// a click on an item that has just been replaced still runs.
@@ -77,6 +86,7 @@ struct ItemInfo {
 pub struct MenuBuilder {
     pub open_files: Vec<OpenFile>,
     pub reported_files: Vec<Value>,
+    pub numbering: Numbering,
     items: HashMap<String, ItemInfo>,
     template: Value,
 }
@@ -123,12 +133,13 @@ pub fn build_menu(
     current_file_path: Option<&str>,
     recent_files: &[String],
     open_files: &[OpenFile],
+    numbering: Numbering,
     redo_with_shift_z: bool,
 ) -> Value {
     json!([
         build_file_menu(current_file_path, recent_files),
         build_edit_menu(redo_with_shift_z),
-        build_view_menu(open_files),
+        build_view_menu(open_files, numbering),
         build_help_menu(),
     ])
 }
@@ -199,11 +210,22 @@ pub fn build_edit_menu(redo_with_shift_z: bool) -> Value {
     })
 }
 
-/// The View menu template, with an entry for each open file.
-pub fn build_view_menu(open_files: &[OpenFile]) -> Value {
+/// The View menu template: the view modes, the items that show or hide
+/// the section numbers of the table of contents and of the headings, and
+/// an entry for each open file.
+pub fn build_view_menu(open_files: &[OpenFile], numbering: Numbering) -> Value {
     let mut items = vec![
         item("Writing View", "CmdOrCtrl+1", "view:writing"),
         item("Source View", "CmdOrCtrl+2", "view:source"),
+        separator(),
+        item_plain(
+            &numbering_label(numbering.toc, "ToC numbering"),
+            "view:toggleTocNumbering",
+        ),
+        item_plain(
+            &numbering_label(numbering.sections, "section numbering"),
+            "view:toggleSectionNumbering",
+        ),
     ];
     if !open_files.is_empty() {
         items.push(separator());
@@ -219,6 +241,13 @@ pub fn build_view_menu(open_files: &[OpenFile]) -> Value {
         }
     }
     json!({ "label": "&View", "submenu": items })
+}
+
+/// The label of an item that shows or hides numbering: Hide while the
+/// numbers show, and Show while they do not.
+fn numbering_label(shown: bool, what: &str) -> String {
+    let verb = if shown { "Hide" } else { "Show" };
+    format!("{verb} {what}")
 }
 
 /// The Help menu template.
@@ -442,6 +471,7 @@ fn apply_menu(app: &AppHandle) {
             file_manager.current_file_path.as_deref(),
             &file_manager.recent_files,
             &menu_state.open_files,
+            menu_state.numbering,
             redo_with_shift_z,
         );
         menu_state.items.clear();
@@ -1813,24 +1843,57 @@ mod tests {
                 active: false,
             },
         ];
-        let menu = build_view_menu(&open);
+        let menu = build_view_menu(&open, Numbering::default());
         let submenu = menu["submenu"].as_array().unwrap();
         assert_eq!(submenu[0]["label"], "Writing View");
         assert_eq!(submenu[0]["accelerator"], "CmdOrCtrl+1");
         assert_eq!(submenu[1]["accelerator"], "CmdOrCtrl+2");
-        assert_eq!(submenu[2]["type"], "separator");
-        assert_eq!(submenu[3]["label"], "a.md");
-        assert_eq!(submenu[3]["type"], "checkbox");
-        assert_eq!(submenu[3]["checked"], true);
-        assert_eq!(submenu[3]["action"], "view:switchFile");
-        assert_eq!(submenu[3]["actionArg"], "t1");
-        assert_eq!(submenu[4]["checked"], false);
+        assert_eq!(submenu[5]["type"], "separator");
+        assert_eq!(submenu[6]["label"], "a.md");
+        assert_eq!(submenu[6]["type"], "checkbox");
+        assert_eq!(submenu[6]["checked"], true);
+        assert_eq!(submenu[6]["action"], "view:switchFile");
+        assert_eq!(submenu[6]["actionArg"], "t1");
+        assert_eq!(submenu[7]["checked"], false);
     }
 
     #[test]
-    fn menu_builder_view_menu_without_open_files_has_no_separator() {
-        let menu = build_view_menu(&[]);
-        assert_eq!(menu["submenu"].as_array().unwrap().len(), 2);
+    fn menu_builder_view_menu_without_open_files_has_no_file_separator() {
+        let menu = build_view_menu(&[], Numbering::default());
+        assert_eq!(menu["submenu"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn menu_builder_view_menu_shows_or_hides_numbering() {
+        let shown = build_view_menu(
+            &[],
+            Numbering {
+                toc: true,
+                sections: true,
+            },
+        );
+        assert_eq!(
+            labels(&shown),
+            vec![
+                "Writing View",
+                "Source View",
+                "<separator>",
+                "Hide ToC numbering",
+                "Hide section numbering",
+            ]
+        );
+        let hidden = build_view_menu(&[], Numbering::default());
+        assert_eq!(
+            labels(&hidden)[3..],
+            ["Show ToC numbering", "Show section numbering"]
+        );
+        let submenu = hidden["submenu"].as_array().unwrap();
+        assert_eq!(submenu[3]["action"], "view:toggleTocNumbering");
+        assert_eq!(submenu[4]["action"], "view:toggleSectionNumbering");
+        assert_eq!(
+            plan_children(children(&shown), children(&hidden)),
+            (0..5).map(keep).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -2073,65 +2136,79 @@ mod tests {
 
     #[test]
     fn menu_builder_keeps_a_child_whose_label_or_check_changed() {
-        let old = build_view_menu(&[open_file("t1", "a.md", true)]);
-        let new = build_view_menu(&[open_file("t1", "b.md", false)]);
+        let old = build_view_menu(&[open_file("t1", "a.md", true)], Numbering::default());
+        let new = build_view_menu(&[open_file("t1", "b.md", false)], Numbering::default());
         let steps = plan_children(children(&old), children(&new));
-        assert_eq!(steps, vec![keep(0), keep(1), keep(2), keep(3)]);
+        assert_eq!(steps, (0..7).map(keep).collect::<Vec<_>>());
     }
 
     #[test]
     fn menu_builder_adds_only_the_entry_of_an_opened_file() {
-        let old = build_view_menu(&[open_file("t1", "a.md", true)]);
-        let new = build_view_menu(&[
-            open_file("t1", "a.md", false),
-            open_file("t2", "b.md", true),
-        ]);
+        let old = build_view_menu(&[open_file("t1", "a.md", true)], Numbering::default());
+        let new = build_view_menu(
+            &[
+                open_file("t1", "a.md", false),
+                open_file("t2", "b.md", true),
+            ],
+            Numbering::default(),
+        );
         let steps = plan_children(children(&old), children(&new));
         let added = ChildStep::Insert {
-            position: 4,
-            new_index: 4,
+            position: 7,
+            new_index: 7,
         };
-        assert_eq!(steps, vec![keep(0), keep(1), keep(2), keep(3), added]);
+        let mut expected: Vec<ChildStep> = (0..7).map(keep).collect();
+        expected.push(added);
+        assert_eq!(steps, expected);
     }
 
     #[test]
     fn menu_builder_removes_only_the_entry_of_a_closed_file() {
-        let old = build_view_menu(&[
-            open_file("t1", "a.md", false),
-            open_file("t2", "b.md", true),
-            open_file("t3", "c.md", false),
-        ]);
-        let new = build_view_menu(&[
-            open_file("t1", "a.md", true),
-            open_file("t3", "c.md", false),
-        ]);
-        let steps = plan_children(children(&old), children(&new));
-        let removed = ChildStep::Remove { position: 4 };
-        let moved_up = ChildStep::Keep {
-            position: 4,
-            old_index: 5,
-            new_index: 4,
-        };
-        assert_eq!(
-            steps,
-            vec![keep(0), keep(1), keep(2), keep(3), removed, moved_up]
+        let old = build_view_menu(
+            &[
+                open_file("t1", "a.md", false),
+                open_file("t2", "b.md", true),
+                open_file("t3", "c.md", false),
+            ],
+            Numbering::default(),
         );
+        let new = build_view_menu(
+            &[
+                open_file("t1", "a.md", true),
+                open_file("t3", "c.md", false),
+            ],
+            Numbering::default(),
+        );
+        let steps = plan_children(children(&old), children(&new));
+        let removed = ChildStep::Remove { position: 7 };
+        let moved_up = ChildStep::Keep {
+            position: 7,
+            old_index: 8,
+            new_index: 7,
+        };
+        let mut expected: Vec<ChildStep> = (0..7).map(keep).collect();
+        expected.push(removed);
+        expected.push(moved_up);
+        assert_eq!(steps, expected);
     }
 
     #[test]
     fn menu_builder_adds_the_separator_and_entry_of_a_first_file() {
-        let old = build_view_menu(&[]);
-        let new = build_view_menu(&[open_file("t1", "a.md", true)]);
+        let old = build_view_menu(&[], Numbering::default());
+        let new = build_view_menu(&[open_file("t1", "a.md", true)], Numbering::default());
         let steps = plan_children(children(&old), children(&new));
         let separator = ChildStep::Insert {
-            position: 2,
-            new_index: 2,
+            position: 5,
+            new_index: 5,
         };
         let entry = ChildStep::Insert {
-            position: 3,
-            new_index: 3,
+            position: 6,
+            new_index: 6,
         };
-        assert_eq!(steps, vec![keep(0), keep(1), separator, entry]);
+        let mut expected: Vec<ChildStep> = (0..5).map(keep).collect();
+        expected.push(separator);
+        expected.push(entry);
+        assert_eq!(steps, expected);
     }
 
     #[test]
@@ -2150,7 +2227,7 @@ mod tests {
 
     #[test]
     fn menu_builder_marks_an_access_letter_in_each_top_level_menu() {
-        let menu = build_menu(None, &[], &[], true);
+        let menu = build_menu(None, &[], &[], Numbering::default(), true);
         let top: Vec<&str> = menu
             .as_array()
             .unwrap()
@@ -2163,7 +2240,7 @@ mod tests {
     #[test]
     fn menu_builder_reads_the_access_letter_of_each_top_level_menu() {
         assert_eq!(
-            top_level_letters(&build_menu(None, &[], &[], true)),
+            top_level_letters(&build_menu(None, &[], &[], Numbering::default(), true)),
             vec!['f', 'e', 'v', 'h']
         );
     }
@@ -2179,7 +2256,10 @@ mod tests {
     #[test]
     fn menu_builder_finds_the_item_registered_for_a_shortcut() {
         let mut items = HashMap::new();
-        record_items(&build_menu(None, &[], &[], true), &mut items);
+        record_items(
+            &build_menu(None, &[], &[], Numbering::default(), true),
+            &mut items,
+        );
         assert_eq!(
             find_registered(&items, "CmdOrCtrl+N").as_deref(),
             Some("file:new")
@@ -2204,6 +2284,7 @@ mod tests {
             Some("C:\\docs\\a.md"),
             &["C:\\docs\\a.md".to_string()],
             &[open_file("t1", "a.md", true)],
+            Numbering::default(),
             true,
         );
         record_items(&template, &mut items);

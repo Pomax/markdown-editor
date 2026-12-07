@@ -34,6 +34,7 @@
     "allow-file-confirm-close",
     "allow-dialog-confirm",
     "allow-view-open-files-changed",
+    "allow-view-numbering-changed",
     "allow-app-reload",
     "allow-web-contents-reply",
     "allow-context-menu",

@@ -687,6 +687,19 @@ pub fn view_open_files_changed(files: Option<Value>, app: AppHandle) -> Value {
     json!({ "success": true })
 }
 
+/// `view:numberingChanged`: records whether the table of contents and the
+/// headings show their section numbers, for the View menu, and rebuilds
+/// the menu.
+#[tauri::command]
+pub fn view_numbering_changed(toc: bool, sections: bool, app: AppHandle) -> Value {
+    app.state::<crate::menu_builder::MenuState>()
+        .lock()
+        .expect("menu lock")
+        .numbering = crate::menu_builder::Numbering { toc, sections };
+    crate::menu_builder::refresh_menu(&app);
+    json!({ "success": true })
+}
+
 /// An open file as the View menu lists it; a file without a label is
 /// listed as Untitled.
 fn open_file_entry(file: &Value) -> crate::menu_builder::OpenFile {

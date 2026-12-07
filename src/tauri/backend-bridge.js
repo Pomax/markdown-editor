@@ -234,6 +234,8 @@
     setWritingView: () => invoke(`view_writing`),
     setSourceView: () => invoke(`view_source`),
     notifyOpenFiles: (/** @type {unknown} */ files) => invoke(`view_open_files_changed`, { files }),
+    notifyNumbering: (/** @type {boolean} */ toc, /** @type {boolean} */ sections) =>
+      invoke(`view_numbering_changed`, { toc, sections }),
     confirmDialog: (/** @type {unknown} */ options) => invoke(`dialog_confirm`, { options }),
     reload: () => invoke(`app_reload`),
     getRecentFiles: () => invoke(`file_get_recent_files`),
