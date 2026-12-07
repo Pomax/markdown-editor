@@ -28,8 +28,9 @@ So this is that. It's a markdown editor that does what I need.
 
 ### Features
 
-- Wysiwyg as well as source view edit modes.
-  - Optional wysiwyg button bar for those who want it.
+See the full [feature list](./docs/features.md) for all the details as a sampling:
+
+- WYSIWYG as well as source view edit modes.
 - Full GFM support, including regular HTML because that's literally part of GFM.
   - That includes checkbox list support.
   - And the `<details>` element.
@@ -37,9 +38,7 @@ So this is that. It's a markdown editor that does what I need.
 - Custom CSS editing panel because `<style>` inside markdown is 100% valid.
 - ToC based on your headings.
 - Open as many files as you want.
-- This editor will not get slower the larger your document is.
 - LaTeX math support (using LaTeX delimiters, not TeX delimiters).
-  - (only blocks only for now, because inline math is questionable math)
 - Mermaid diagram support, for code blocks with the `mermaid` language tag.
 
 ## Running from source

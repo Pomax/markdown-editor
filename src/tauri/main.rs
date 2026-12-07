@@ -91,8 +91,12 @@ fn main() {
     if testing_locale() {
         webview_settings::use_testing_locale();
     }
+    #[cfg(target_os = "macos")]
+    webview_settings::turn_off_inline_predictions();
     #[cfg(all(feature = "test-hooks", target_os = "macos"))]
     mac_input::stay_in_background();
+    #[cfg(all(feature = "test-hooks", target_os = "macos"))]
+    mac_input::open_documents_at_launch();
     tauri::Builder::default()
         .append_invoke_initialization_script(KEEP_PAGE_DIALOGS)
         .plugin(tauri_plugin_opener::init())
@@ -157,7 +161,11 @@ fn main() {
                 restore_on_next_load();
             }
             create_window(app.handle())?;
-            app.manage(std::sync::Mutex::new(cli_file_path()));
+            PENDING_FILES
+                .lock()
+                .expect("pending files lock")
+                .paths
+                .extend(cli_file_path());
             menu_builder::install_menu(app.handle());
             fit_main_window(app.handle())?;
             if let Some(lock) = instance {
@@ -173,10 +181,67 @@ fn main() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                reopen_main_window(_app);
+            match _event {
+                tauri::RunEvent::Reopen { .. } => reopen_main_window(_app),
+                tauri::RunEvent::Opened { urls } => open_documents(_app, &urls),
+                _ => {}
             }
         });
+}
+
+/// The files to open once the main window's page has loaded, and whether
+/// it has.
+struct PendingFiles {
+    paths: Vec<String>,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    loaded: bool,
+}
+
+/// The file named on the command line, and on macOS the files the system
+/// asks the app to open before the main window's page has loaded. The page
+/// load opens them, after the saved session is restored, each in a tab of
+/// its own.
+static PENDING_FILES: std::sync::Mutex<PendingFiles> = std::sync::Mutex::new(PendingFiles {
+    paths: Vec::new(),
+    loaded: false,
+});
+
+/// Opens the files macOS asks the app to open, as Finder does when a file
+/// is double-clicked: each in a tab of its own, or its tab switched to,
+/// with the main window brought to the front. Files asked for while the
+/// app starts, or before the main window's page has loaded, wait for the
+/// page to load; with no main window, one is opened for them.
+#[cfg(target_os = "macos")]
+fn open_documents(app: &tauri::AppHandle, urls: &[tauri::Url]) {
+    use tauri::Manager;
+    let paths: Vec<String> = urls
+        .iter()
+        .filter_map(|url| url.to_file_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    let has_window = app.get_webview_window("main").is_some();
+    let starting = app.try_state::<WindowTrackerState>().is_none();
+    let waits = {
+        let mut pending = PENDING_FILES.lock().expect("pending files lock");
+        let waits = !has_window || !pending.loaded;
+        if waits {
+            pending.paths.extend(paths.iter().cloned());
+        }
+        waits
+    };
+    if waits {
+        if !has_window && !starting {
+            reopen_main_window(app);
+        }
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for file_path in &paths {
+            open_cli_file(&app, file_path);
+        }
+        bring_to_front(&app);
+    });
 }
 
 /// Opens the main window again, sized as at startup and shown on its first
@@ -193,6 +258,7 @@ fn reopen_main_window(app: &tauri::AppHandle) {
         .lock()
         .expect("window tracker lock")
         .shown = false;
+    PENDING_FILES.lock().expect("pending files lock").loaded = false;
     if create_window(app).is_ok() {
         let _ = fit_main_window(app);
     }
@@ -511,22 +577,26 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
                         return;
                     }
                     show_on_first_load(&window);
-                    // Open a file named on the command line only once the
+                    // Open the files waiting for the page only once the
                     // page's own listeners are set up, and after the saved
-                    // session is restored, so it joins the session's tabs.
-                    let pending = window
-                        .try_state::<ipc_handler::PendingCliFile>()
-                        .and_then(|state| state.lock().expect("pending cli file lock").take());
+                    // session is restored, so they join the session's tabs.
+                    let pending = {
+                        let mut pending = PENDING_FILES.lock().expect("pending files lock");
+                        pending.loaded = true;
+                        std::mem::take(&mut pending.paths)
+                    };
                     let app = window.app_handle().clone();
                     if RESTORE_THIS_LOAD.swap(false, std::sync::atomic::Ordering::SeqCst) {
                         std::thread::spawn(move || {
                             restore_saved_open_files(&app);
-                            if let Some(file_path) = pending {
-                                open_cli_file(&app, &file_path);
+                            for file_path in &pending {
+                                open_cli_file(&app, file_path);
                             }
                         });
-                    } else if let Some(file_path) = pending {
-                        open_cli_file(&app, &file_path);
+                    } else {
+                        for file_path in &pending {
+                            open_cli_file(&app, file_path);
+                        }
                     }
                 }
             }

@@ -30,6 +30,13 @@
       "src/tauri/icons/icon.icns",
       "src/tauri/icons/icon.ico"
     ],
+    "fileAssociations": [
+      {
+        "ext": ["md", "markdown"],
+        "name": "Markdown document",
+        "role": "Editor"
+      }
+    ],
     "macOS": {
       "signingIdentity": "-"
     }

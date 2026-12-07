@@ -82,9 +82,9 @@ Remember when text editors were a few hundred KB, maybe a single digit number of
 
 Electron is one hell of a drug. It'd have been fine if it were a shared lib that was "install once, everything dynamically links to it", but it can't be that because V8 constantly changes, and no one bothered to write properly tooling against it to allow linking against a "minimum API version" so if you have electron v143, your electron v81 app goes "obviously I can use this". Nope: every electron app is basically an independent Chrome install. Fun times!
 
-And look, no one who ever wanted to "just edit a markdown document" went "Sure they're big but it's an entire desktop publishing suite, which is exactly what I want to edit this near-plain-text document". So this editor is small. It takes up 3ish MB. And that's _still_ at least twice what I think an editor like this should be.
+And look, no one who ever wanted to "just edit a markdown document" went "Sure they're big but it's an entire desktop publishing suite, which is exactly what I want to edit this near-plain-text document". So this editor is small. It takes up 4ish MB. And that's _still_ at least twice what I think an editor like this should be.
 
-Yes, if you're on Linux you may need to install the GTK Webview component, but more likely than not that's already installed because something else already needed it.
+And yes, if you're on Linux you may need to install the GTK Webview component, but more likely than not that's already installed because something else already needed it.
 
 ### Standalone.
 
@@ -115,6 +115,10 @@ Your markdown document, if it's anything like mine, is probably going to end up 
 #### You can just dump your doc to HTML.
 
 Want to stick your document online with this editor's styling, plus whatever you added as custom style? Export to HTML and you get a file that has the same file name as your `.md` file, but with an `.html` extension, as well as a `.css` file that it links to. Done, copy those to whatever online spot you need and your audience can read it your writing without ever needing to allow JS on that page.
+
+#### Progressive select-all
+
+Your wriing is not compod of "the entire document all at once", it consists of sections, and sections consist of paragraphs, lists, etc. You may want to "select all" but that means something different each time: just the entire paragraph? All text in just this section? The actual entire document? As such, select-all does not immediately select the entire document, it selects "the entire block the cursor is in, or its parent if already selected". So a cursor in a list item will first select the entire list item, then if pressed again, the entire list, then if pressed again, the entire section the list is in, then if pressed again, the entire document. Actually want to wipe the entire document? Just mash select-all a few times. For everything else, you get more control.
 
 ### Source view
 
