@@ -1,6 +1,6 @@
 [package]
 name = "markdown-editor"
-version = "3.4.2"
+version = "3.5.0"
 description = "Pomax's markdown editor"
 authors = ["Pomax"]
 license = ""
