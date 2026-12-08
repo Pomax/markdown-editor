@@ -335,6 +335,10 @@ export class TabBarData {
   onTabSelect;
   /** @type {(tabId: string) => void} */
   onTabClose;
+  /** @type {() => void} */
+  onTabsReordered;
+  /** @type {{ tabId: string, startX: number, moved: boolean, from: number, target: number, dx: number, slots: { left: number, width: number }[], settling?: boolean, timer?: ReturnType<typeof setTimeout> } | undefined} */
+  drag;
 }
 
 export class BaseModalData {

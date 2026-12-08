@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Markdown Editor",
   "version": "./package.json",
-  "identifier": "com.pomax.markdown-editor",
+  "identifier": "markdown-editor",
   "build": {
     "frontendDist": "./build/frontend",
     "devUrl": "http://localhost:1420",

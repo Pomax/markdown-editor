@@ -114,6 +114,7 @@ class App extends AppData {
 
       this.tabBar.onTabSelect = (tabId) => this.switchToTab(tabId);
       this.tabBar.onTabClose = (tabId) => this.closeTab(tabId);
+      this.tabBar.onTabsReordered = () => this.notifyOpenFiles();
     }
 
     document.addEventListener(`contextmenu`, (event) => this.keepContextMenuToDocument(event));

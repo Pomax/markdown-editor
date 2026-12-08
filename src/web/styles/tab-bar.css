@@ -34,7 +34,7 @@
     color: var(--color-text-secondary);
     font-family: var(--font-family);
     font-size: var(--font-size-ui-xs);
-    line-height: 1;
+    line-height: normal;
     cursor: pointer;
     white-space: nowrap;
     max-width: 200px;
