@@ -396,18 +396,7 @@ class App extends AppData {
       redoStack: [...this.editor.undoManager.redoStack],
     });
 
-    // Hide the current tab's container: it keeps its size and its layout,
-    // takes up no room, and is moved above the scrolled area.
-    const container = this.editor.container;
-    const { width, height, top } = container.getBoundingClientRect();
-    const scroller = /** @type {HTMLElement} */ (container.parentElement);
-    const above = top - scroller.getBoundingClientRect().top + scroller.scrollTop + height;
-    container.style.width = `${width}px`;
-    container.style.marginLeft = `0px`;
-    container.style.marginRight = `${-width}px`;
-    container.style.marginBottom = `${-height}px`;
-    container.style.transform = `translateY(${-above - 1000}px)`;
-    container.classList.add(`tab-hidden`);
+    this.editor.container.classList.add(`tab-hidden`);
   }
 
   /**
@@ -431,11 +420,6 @@ class App extends AppData {
       this.editor.swapContainer(targetContainer);
       if (previousContainer !== targetContainer) previousContainer.blur();
       targetContainer.classList.remove(`tab-hidden`);
-      targetContainer.style.width = ``;
-      targetContainer.style.marginLeft = ``;
-      targetContainer.style.marginRight = ``;
-      targetContainer.style.marginBottom = ``;
-      targetContainer.style.transform = ``;
 
       // Re-target resize handles to the new container
       if (this.retargetResizeHandles) {

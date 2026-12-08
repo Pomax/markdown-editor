@@ -1,8 +1,9 @@
 /**
  * @fileoverview Integration tests for switching tabs: after switching back
  * to a tab, the caret is where it was, clicking formatted text marks
- * the toolbar's buttons for that formatting as active, and closing the
- * last tab shows the ToC of the empty document that replaces it.
+ * the toolbar's buttons for that formatting as active, a hidden tab's page
+ * stays out of view when it grows, and closing the last tab shows the ToC
+ * of the empty document that replaces it.
  */
 
 import fs from 'node:fs';
@@ -225,6 +226,32 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
   await clickInEditor(page, italicEl);
   await expect(italicBtn).toHaveClass(/active/);
   await expect(boldBtn).not.toHaveClass(/active/);
+});
+
+test(`a hidden tab's page stays out of view after it grows`, async () => {
+  await loadContent(page, `# Hidden\n\nText`);
+  await setWritingView(page);
+  const hidden = await page.locator(`.editor:not(.tab-hidden)`).elementHandle();
+  if (!hidden) throw new Error(`no visible page`);
+
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await expect.poll(() => hidden.evaluate((el) => el.classList.contains(`tab-hidden`))).toBe(true);
+
+  await hidden.evaluate((el) => {
+    const block = document.createElement(`div`);
+    block.style.height = `5000px`;
+    el.append(block);
+  });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+
+  const overlap = await hidden.evaluate((el) => {
+    const pageBox = el.getBoundingClientRect();
+    const view = /** @type {HTMLElement} */ (el.parentElement).getBoundingClientRect();
+    const w = Math.min(pageBox.right, view.right) - Math.max(pageBox.left, view.left);
+    const h = Math.min(pageBox.bottom, view.bottom) - Math.max(pageBox.top, view.top);
+    return Math.max(0, w) * Math.max(0, h);
+  });
+  expect(overlap).toBe(0);
 });
 
 test(`closing the last tab shows the ToC of the new empty document`, async () => {
