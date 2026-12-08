@@ -241,7 +241,7 @@ describe(`DFAParser`, () => {
         tree.children[0].children.map((child) => child.content),
         [`first`, `second`],
       );
-      assert.strictEqual(tree.toMarkdown(), `> first\n>\n> second`);
+      assert.strictEqual(tree.toMarkdown(), `> first\n>\n> second\n`);
     });
 
     it(`should treat nested quotes that follow one another as one nested quote`, async () => {
@@ -350,13 +350,13 @@ describe(`DFAParser`, () => {
     it(`should round-trip a four-backtick code block`, async () => {
       const md = `\`\`\`\`\ncode with \`\`\` inside\n\`\`\`\``;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a six-backtick code block`, async () => {
       const md = `\`\`\`\`\`\`\n\`\`\`\`\` inside\n\`\`\`\`\`\``;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should parse text after a closed four-backtick fence`, async () => {
@@ -376,7 +376,7 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.children[1].attributes.fenceCount, 4);
       assert.strictEqual(tree.children[1].content, `code with \`\`\` in it\nand more \`\`\` here`);
       assert.strictEqual(tree.children[2].type, `paragraph`);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`a ten-backtick fence keeps nine backticks inside it as literal text`, async () => {
@@ -388,7 +388,7 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.children[1].attributes.fenceCount, 10);
       assert.strictEqual(tree.children[1].content, `This is code, with \`\`\`\`\`\`\`\`\` in it`);
       assert.strictEqual(tree.children[2].type, `paragraph`);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
   });
 
@@ -456,7 +456,7 @@ describe(`DFAParser`, () => {
         tree.children.map((node) => node.type),
         [`paragraph`, `math-block`, `paragraph`],
       );
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
   });
 
@@ -491,7 +491,7 @@ describe(`DFAParser`, () => {
 
     it(`should write every numbered list item as 1.`, async () => {
       const tree = await parser.parse(`3. Third item\n7. Seventh item\n  12. Nested item`);
-      assert.strictEqual(tree.toMarkdown(), `1. Third item\n1. Seventh item\n  1. Nested item`);
+      assert.strictEqual(tree.toMarkdown(), `1. Third item\n1. Seventh item\n  1. Nested item\n`);
     });
 
     it(`should parse indented list items`, async () => {
@@ -756,7 +756,7 @@ describe(`DFAParser`, () => {
         images.map((child) => child.attributes.src ?? child.attributes.attrs?.src),
         [`a.png`, `b.png`, `c.png`],
       );
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should serialize an image with a class as an HTML img tag`, async () => {
@@ -795,7 +795,7 @@ describe(`DFAParser`, () => {
           src: `./tiles/${n}.jpg`,
         });
       });
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should keep an unindented line under a list item a paragraph of its own`, async () => {
@@ -859,7 +859,7 @@ describe(`DFAParser`, () => {
       assert.strictEqual(block.children[0].type, `paragraph`);
       assert.strictEqual(block.children[0].attributes.bareText, true);
       assert.strictEqual(block.children[0].content, content);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should keep the lines of an HTML element written under its opening tag as the element's own HTML`, async () => {
@@ -869,7 +869,7 @@ describe(`DFAParser`, () => {
       assert.strictEqual(block.children.length, 1);
       assert.strictEqual(block.children[0].attributes.bareText, true);
       assert.strictEqual(block.children[0].content, `\n<img src="a.png">\n<img src="b.png">\n`);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should keep the content of an HTML element with only empty lines after it as the element's own HTML`, async () => {
@@ -879,7 +879,7 @@ describe(`DFAParser`, () => {
       assert.strictEqual(block.children.length, 1);
       assert.strictEqual(block.children[0].attributes.bareText, true);
       assert.strictEqual(block.children[0].content, `<img src="a.png">\n\n`);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should keep the HTML before an empty line in an HTML element as its own HTML, and parse the text after it as markdown`, async () => {
@@ -895,7 +895,7 @@ describe(`DFAParser`, () => {
           [`paragraph`, `Paragraph`],
         ],
       );
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should parse a custom element with a hyphenated tag name`, async () => {
@@ -946,7 +946,7 @@ describe(`DFAParser`, () => {
     it(`should round-trip a custom element block`, async () => {
       const md = `<my-component>\n\nSome content\n\n</my-component>`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
   });
 
@@ -969,7 +969,7 @@ describe(`DFAParser`, () => {
     it(`should round-trip a void element`, async () => {
       const md = `<link rel="stylesheet" href="style.css">`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should parse consecutive void elements without merging`, async () => {
@@ -1006,7 +1006,7 @@ describe(`DFAParser`, () => {
     it(`should round-trip a <script> tag with attributes`, async () => {
       const md = `<script type="module" src="./app.js" async></script>`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should parse a multi-line <script> with body content`, async () => {
@@ -1023,7 +1023,7 @@ describe(`DFAParser`, () => {
     it(`should round-trip a multi-line <script>`, async () => {
       const md = `<script>\n  const x = 1;\n  console.log(x);\n</script>`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should parse a <style> block and preserve CSS verbatim`, async () => {
@@ -1062,7 +1062,7 @@ describe(`DFAParser`, () => {
     it(`should round-trip a <summary> with attributes`, async () => {
       const md = `<summary class="title">Some text</summary>`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
   });
 
@@ -1088,7 +1088,7 @@ describe(`DFAParser`, () => {
     it(`should round-trip an unknown tag block`, async () => {
       const md = `<noscript>\n\nContent here\n\n</noscript>`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
   });
 
@@ -1106,7 +1106,7 @@ describe(`DFAParser`, () => {
     it(`should round-trip a single-line HTML comment`, async () => {
       const md = `<!-- a comment -->`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should parse a multi-line HTML comment`, async () => {
@@ -1121,7 +1121,7 @@ describe(`DFAParser`, () => {
     it(`should round-trip a multi-line HTML comment`, async () => {
       const md = `<!--\nline one\nline two\n-->`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should parse a comment between paragraphs`, async () => {
@@ -1233,31 +1233,31 @@ code
     it(`should round-trip a heading`, async () => {
       const md = `## Hello World`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a paragraph`, async () => {
       const md = `Just some text`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a blockquote`, async () => {
       const md = `> Quoted text`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a quote inside a quote`, async () => {
       const md = `> > text`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a quote holding text and a nested quote`, async () => {
       const md = `> outer\n>\n> > inner`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a quote holding arbitrary markdown`, async () => {
@@ -1274,67 +1274,67 @@ code
         `> **bold** text`,
       ].join(`\n`);
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a code block`, async () => {
       const md = `\`\`\`js\nconst x = 1;\n\`\`\``;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a four-backtick code block with nested three-backtick fence`, async () => {
       const md = `\`\`\`\`\n\`\`\`\nnested\n\`\`\`\n\`\`\`\``;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip an unordered list item`, async () => {
       const md = `- Item one`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip an ordered list item`, async () => {
       const md = `1. First item`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a horizontal rule`, async () => {
       const md = `---`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should round-trip a self-closed HTML block`, async () => {
       const md = `<summary>Some text</summary>`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should keep a line written directly under a list item directly under it`, async () => {
       const md = `- suited tiles\n  1. bamboo:\n  <img src="a.jpg"> <img src="b.jpg">`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should keep a paragraph written directly under a heading directly under it`, async () => {
       const md = `# Title\ntext under the title`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should keep the blank line between a list item and the paragraph after it`, async () => {
       const md = `- item\n\ntext after the list`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), md);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should keep a block written directly under another directly under it when its type changes`, async () => {
       const tree = await parser.parse(`# Title\ntext`);
       tree.changeNodeType(tree.children[1], `heading2`);
-      assert.strictEqual(tree.toMarkdown(), `# Title\n## text`);
+      assert.strictEqual(tree.toMarkdown(), `# Title\n## text\n`);
     });
   });
 
@@ -1388,7 +1388,7 @@ code
       const tree = await parser.parseDocument(md);
       assert.strictEqual(
         tree.toMarkdown(),
-        `Intro\n\n# Title\n\n<style>\na { b: c; }\n</style>\n\nText\n\n# Second`,
+        `Intro\n\n# Title\n\n<style>\na { b: c; }\n</style>\n\nText\n\n# Second\n`,
       );
     });
 
@@ -1397,7 +1397,7 @@ code
       const tree = await parser.parseDocument(md);
       assert.strictEqual(
         tree.toMarkdown(),
-        `<style>\na { b: c; }\n</style>\n\n## Not a title\n\nText`,
+        `<style>\na { b: c; }\n</style>\n\n## Not a title\n\nText\n`,
       );
     });
 
@@ -1405,7 +1405,7 @@ code
       for (const md of [`# Title\n\nText`, `# Title\ntext under the title`, `Text`]) {
         const tree = await parser.parseDocument(md);
         assert.strictEqual(tree.style.attributes.rawContent, ``, md);
-        assert.strictEqual(tree.toMarkdown(), md);
+        assert.strictEqual(tree.toMarkdown(), `${md}\n`);
       }
     });
 
@@ -1435,7 +1435,7 @@ code
       const markdown = tree.toMarkdown();
       assert.strictEqual(
         markdown,
-        `# Title\n\n<style>\na { b: 1; }\nc { d: 2; }\n</style>\n\nOne\n\nTwo`,
+        `# Title\n\n<style>\na { b: 1; }\nc { d: 2; }\n</style>\n\nOne\n\nTwo\n`,
       );
       assert.strictEqual((await parser.parseDocument(markdown)).toMarkdown(), markdown);
     });

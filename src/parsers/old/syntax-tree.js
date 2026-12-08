@@ -761,7 +761,10 @@ export class SyntaxTree {
    * @returns {string}
    */
   toMarkdown() {
-    return SyntaxNode.blocksToMarkdown(this.writtenBlocks());
+    let suffix = `\n`;
+    const markdown = SyntaxNode.blocksToMarkdown(this.writtenBlocks());
+    if (markdown === `` || markdown.endsWith(`\n`)) suffix = ``;
+    return markdown + suffix;
   }
 
   /**

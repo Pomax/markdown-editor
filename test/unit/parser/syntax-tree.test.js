@@ -293,6 +293,17 @@ describe(`SyntaxTree`, () => {
       assert.ok(markdown.includes(`# Title`));
       assert.ok(markdown.includes(`Content`));
     });
+
+    it(`should end a non-empty document with a newline`, () => {
+      tree.appendChild(new SyntaxNode(`paragraph`, `Content`));
+      assert.strictEqual(tree.toMarkdown(), `Content\n`);
+    });
+
+    it(`should leave an empty document empty`, () => {
+      assert.strictEqual(tree.toMarkdown(), ``);
+      tree.appendChild(new SyntaxNode(`paragraph`, ``));
+      assert.strictEqual(tree.toMarkdown(), ``);
+    });
   });
 
   describe(`getNodeCount`, () => {
