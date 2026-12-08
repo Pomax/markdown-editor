@@ -1,10 +1,15 @@
 # Release Log
 
-# v3.5.2
+## v3.5.3
 
-- **Maintenance**: some minor cosmetic bug fixes and cleanup.
+- **Bug fix**: filenames in bottom-tabs no longer get their descenders clipped off
+- **Bug fix**: using the cursor to navigate "through" math and charts no longer skips over those blocks.
 
-# v3.5.1
+## v3.5.2
+
+  - **Maintenance**: some minor cosmetic bug fixes and cleanup.
+
+## v3.5.1
 
 - **Customization**: ToC and content section are now numbered, although you can of course configure this via the settings, or disable/enable on a per app-run basis via the view menu.
 
