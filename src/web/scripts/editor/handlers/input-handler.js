@@ -15,6 +15,12 @@ import { InputHandlerData } from '../types.js';
 import { holdsExactly, isShortcut } from './keyboard-handler.js';
 
 /**
+ * Whether each arrow key moves the caret forward through the document.
+ * @type {Record<string, boolean>}
+ */
+const ARROW_FORWARD = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false };
+
+/**
  * Dispatches keyboard and beforeinput events to the appropriate editor
  * operations.
  */
@@ -113,6 +119,14 @@ export class InputHandler extends InputHandlerData {
     // Signal that the next selectionchange was caused by an
     // in-editor interaction, so treeRange may be cleared.
     this.editor.editorInteractionPending = true;
+
+    // A plain arrow key moves the caret from the block the cursor is in,
+    // forward or backward, which the next selectionchange is checked
+    // against for a drawn block the caret went past.
+    this.editor.arrowMove =
+      event.key in ARROW_FORWARD && holdsExactly(event)
+        ? { blockId: this.editor.getBlockNodeId(), forward: ARROW_FORWARD[event.key] }
+        : undefined;
 
     // A typed character is a single character, with no modifier held but
     // Shift, and on macOS Option, which both type characters.

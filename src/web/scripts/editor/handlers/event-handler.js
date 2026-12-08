@@ -10,6 +10,25 @@ import { CodeLanguageModal } from '../content-types/code-block/code-language/cod
 import { EventHandlerData } from '../types.js';
 
 /**
+ * The blocks drawn as math or as a mermaid diagram, which hold no caret.
+ */
+const DRAWN_BLOCKS = `.md-math-block:not([data-has-focus]), [data-node-id]:has(> .md-mermaid)`;
+
+/**
+ * Whether `later` comes after `earlier` in the document, outside it.
+ * @param {Node} earlier
+ * @param {Node} later
+ * @returns {boolean}
+ */
+function comesAfter(earlier, later) {
+  const position = earlier.compareDocumentPosition(later);
+  return (
+    (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+    (position & Node.DOCUMENT_POSITION_CONTAINED_BY) === 0
+  );
+}
+
+/**
  * Handles non-editing DOM events for the editor.
  */
 export class EventHandler extends EventHandlerData {
@@ -174,6 +193,7 @@ export class EventHandler extends EventHandlerData {
     // Signal that the next selectionchange was caused by an
     // in-editor interaction, so treeRange may be cleared.
     this.editor.editorInteractionPending = true;
+    this.editor.arrowMove = undefined;
 
     this.mouseDownAnchor =
       event.target instanceof HTMLElement && event.target.tagName === `A`
@@ -231,12 +251,7 @@ export class EventHandler extends EventHandlerData {
 
     // Clicking a math block's rendered math, or a mermaid block's diagram,
     // puts the cursor at the start of its block.
-    const drawn =
-      this.editor.viewMode === `writing`
-        ? target.closest?.(
-            `.md-math-block:not([data-has-focus]), [data-node-id]:has(> .md-mermaid)`,
-          )
-        : null;
+    const drawn = this.editor.viewMode === `writing` ? target.closest?.(DRAWN_BLOCKS) : null;
     if (drawn instanceof HTMLElement && drawn.dataset.nodeId && this.editor.syntaxTree) {
       this.editor.syntaxTree.treeCursor = { nodeId: drawn.dataset.nodeId, offset: 0 };
       this.editor.treeRange = undefined;
@@ -542,11 +557,53 @@ export class EventHandler extends EventHandlerData {
     this.updateActiveBlock();
   }
 
+  /**
+   * When the plain arrow key just pressed moved the caret past drawn math
+   * or a drawn mermaid diagram, which hold no caret, puts the tree cursor
+   * in the nearest such block instead, as a click on it does: at the
+   * block's start when the key moved forward, and at its end when it moved
+   * backward.
+   * @returns {boolean} Whether the tree cursor was put in a drawn block.
+   */
+  enterSkippedDrawnBlock() {
+    const arrow = this.editor.arrowMove;
+    this.editor.arrowMove = undefined;
+    const container = this.editor.container;
+    const caret = window.getSelection()?.anchorNode;
+    if (!arrow?.blockId || !caret || !this.editor.syntaxTree) return false;
+    const from = container.querySelector(`[data-node-id="${CSS.escape(arrow.blockId)}"]`);
+    if (!from) return false;
+    const passed = [...container.querySelectorAll(DRAWN_BLOCKS)].filter((block) =>
+      arrow.forward
+        ? comesAfter(from, block) && comesAfter(block, caret)
+        : comesAfter(block, from) && comesAfter(caret, block),
+    );
+    const block = /** @type {HTMLElement | undefined} */ (
+      arrow.forward ? passed[0] : passed[passed.length - 1]
+    );
+    const node = block?.dataset.nodeId
+      ? this.editor.syntaxTree.findNodeById(block.dataset.nodeId)
+      : null;
+    if (!node) return false;
+    this.editor.syntaxTree.treeCursor = {
+      nodeId: node.id,
+      offset: arrow.forward ? 0 : node.content.length,
+    };
+    this.editor.treeRange = undefined;
+    return true;
+  }
+
   /** Handles selection change events. */
   async handleSelectionChange() {
     if (this.editor.viewMode === `source`) return;
     if (this.editor.isRendering) return;
     if (document.activeElement === this.editor.container) {
+      if (this.enterSkippedDrawnBlock()) {
+        this.editor.editorInteractionPending = false;
+        this.updateActiveBlock();
+        return;
+      }
+
       // If the selection is inside the phantom paragraph (no tree
       // node), skip all cursor syncing — handleClick will promote
       // it when the click event arrives.

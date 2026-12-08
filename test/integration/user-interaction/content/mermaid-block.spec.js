@@ -3,10 +3,12 @@
  * serves mermaid from the bundle it unpacked, byte for byte the npm
  * package's, and a mermaid block the cursor is not on shows the diagram
  * mermaid draws of it, also in docs/features.md opened at startup, where
- * the page's `<base>` is the document's folder; and every mermaid block of
- * a document shows its diagram without a click, whether the document is
- * loaded before the window that draws diagrams is open or once it has
- * drawn one.
+ * the page's `<base>` is the document's folder; an arrow key that moves the
+ * cursor onto a mermaid block puts the cursor in it, at its start when
+ * moving down and at its end when moving up, and it shows its source; and
+ * every mermaid block of a document shows its diagram without a click,
+ * whether the document is loaded before the window that draws diagrams is
+ * open or once it has drawn one.
  */
 
 import { createHash } from 'node:crypto';
@@ -24,6 +26,7 @@ import {
   loadContent,
   manyDiagrams,
   setWritingView,
+  treeCursorTextAround,
 } from '../../test-utils.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`, `..`);
@@ -92,6 +95,42 @@ test.describe(`Mermaid blocks in the app`, () => {
     });
     const bundle = readFileSync(join(root, `node_modules`, `mermaid`, `dist`, `mermaid.min.js`));
     expect(served).toBe(createHash(`sha256`).update(bundle).digest(`hex`));
+  });
+
+  /**
+   * Loads a document of a paragraph, a mermaid block and a paragraph, waits
+   * for the diagram, puts the caret in the paragraph holding `start`,
+   * presses `key`, and expects the cursor in the mermaid block with
+   * `before` just before it and `after` just after it, and the block
+   * showing its source.
+   * @param {string} start
+   * @param {string} key
+   * @param {string} before
+   * @param {string} after
+   */
+  async function expectArrowIntoMermaid(start, key, before, after) {
+    await setWritingView(page);
+    await loadContent(page, `before\n\n\`\`\`mermaid\ngraph TD; A-->B\n\`\`\`\n\nafter`);
+
+    const editor = page.locator(`#editor`);
+    await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
+    await expectDiagramDrawn(page);
+    await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: start }));
+
+    await page.keyboard.press(key);
+
+    await expect
+      .poll(() => treeCursorTextAround(page, before.length, after.length))
+      .toEqual({ type: `code-block`, before, after });
+    await expect(editor.locator(`.md-code-block .md-mermaid`)).toHaveCount(0);
+  }
+
+  test(`Down on the line above a mermaid block puts the cursor at the block's start, and shows its source`, async () => {
+    await expectArrowIntoMermaid(`before`, `ArrowDown`, ``, `gra`);
+  });
+
+  test(`Up on the line below a mermaid block puts the cursor at the block's end, and shows its source`, async () => {
+    await expectArrowIntoMermaid(`after`, `ArrowUp`, `->B`, ``);
   });
 
   test(`the mermaid example in docs/features.md, opened at startup, shows its diagram`, async () => {

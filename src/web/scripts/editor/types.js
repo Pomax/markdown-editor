@@ -89,6 +89,8 @@ export class EditorData {
   isRendering = false;
   /** @type {boolean} */
   editorInteractionPending = false;
+  /** @type {{ blockId: string | undefined, forward: boolean } | undefined} */
+  arrowMove;
   /** @type {TreeRange | undefined} */
   treeRange;
   /** @type {string | undefined} */
