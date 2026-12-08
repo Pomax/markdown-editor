@@ -1,6 +1,6 @@
 {
   "name": "markdown-editor",
-  "version": "3.5.2",
+  "version": "3.5.3",
   "description": "A professional markdown editor with syntactic tree parsing and WYSIWYG editing",
   "type": "module",
   "scripts": {
