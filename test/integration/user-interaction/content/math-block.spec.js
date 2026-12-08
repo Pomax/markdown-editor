@@ -2,13 +2,17 @@
  * @fileoverview Integration tests for math blocks in the writing view.
  *
  * Typing a `\[` line and Enter makes a math block, as do the Math Block
- * button and Ctrl+Shift+M. Clicking the rendered math shows its source,
- * and the math is drawn in the page text colour after that colour changes
- * in the preferences.
+ * button and Ctrl+Shift+M. Clicking the rendered math shows its source, as
+ * does an arrow key that moves the cursor onto the block, which puts the
+ * cursor at the block's start when moving down or right and at its end
+ * when moving up or left, and the math is drawn in the page text colour
+ * after that colour changes in the preferences.
  */
 
 import { expect, test } from '@playwright/test';
 import {
+  END,
+  HOME,
   MOD,
   clickInEditor,
   closeApp,
@@ -16,6 +20,7 @@ import {
   loadContent,
   setSourceView,
   setWritingView,
+  treeCursorTextAround,
 } from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
@@ -168,6 +173,49 @@ test.describe(`Math blocks in the writing view`, () => {
 
     await expect(editor.locator(`.md-math-block .katex`)).toHaveCount(0);
     expect(await mathSource(editor)).toBe(`\\frac{\\pi}{2}\n`);
+  });
+
+  /**
+   * Loads a document of a paragraph, a math block and a paragraph, puts
+   * the caret in the paragraph holding `start`, presses `keys` one after
+   * the other, and expects the cursor in the math block with `before` just
+   * before it and `after` just after it, and the block showing its source.
+   * @param {string} start
+   * @param {string[]} keys
+   * @param {string} before
+   * @param {string} after
+   */
+  async function expectArrowIntoMath(start, keys, before, after) {
+    await setWritingView(page);
+    await loadContent(page, `before\n\n\\[\n\\frac{\\pi}{2}\n\\]\n\nafter`);
+
+    const editor = page.locator(`#editor`);
+    await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: start }));
+    await expect(editor.locator(`.md-math-block .katex`)).toBeVisible();
+
+    for (const key of keys) await page.keyboard.press(key);
+
+    await expect
+      .poll(() => treeCursorTextAround(page, before.length, after.length))
+      .toEqual({ type: `math-block`, before, after });
+    await expect(editor.locator(`.md-math-block .katex`)).toHaveCount(0);
+    expect(await mathSource(editor)).toBe(`\\frac{\\pi}{2}\n`);
+  }
+
+  test(`Down on the line above a math block puts the cursor at the block's start, and shows its source`, async () => {
+    await expectArrowIntoMath(`before`, [`ArrowDown`], ``, `\\fr`);
+  });
+
+  test(`Up on the line below a math block puts the cursor at the block's end, and shows its source`, async () => {
+    await expectArrowIntoMath(`after`, [`ArrowUp`], `{2}`, ``);
+  });
+
+  test(`Right at the end of the paragraph above a math block puts the cursor at the block's start`, async () => {
+    await expectArrowIntoMath(`before`, [END, `ArrowRight`], ``, `\\fr`);
+  });
+
+  test(`Left at the start of the paragraph below a math block puts the cursor at the block's end`, async () => {
+    await expectArrowIntoMath(`after`, [HOME, `ArrowLeft`], `{2}`, ``);
   });
 
   test(`math is drawn in the page text colour, in every tab, after that colour changes`, async () => {
