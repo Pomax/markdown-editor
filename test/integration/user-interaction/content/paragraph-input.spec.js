@@ -64,7 +64,7 @@ function content() {
  * @returns {string}
  */
 function around(markdown) {
-  return `before\n\n${markdown}\n\nafter`;
+  return `before\n\n${markdown}\n\nafter\n`;
 }
 
 /**
@@ -121,7 +121,7 @@ test(`Enter at the start of a paragraph puts an empty paragraph above it and kee
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`before\n\n\n\nxtext`);
+    .toBe(`before\n\n\n\nxtext\n`);
   await expect(page.locator(`#editor [data-node-id="${id}"]`)).toHaveText(`xtext`);
 });
 
@@ -136,7 +136,7 @@ test(`Backspace at the start of a paragraph with an empty list item above it rem
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`- one\n\nxtext`);
+    .toBe(`- one\n\nxtext\n`);
 });
 
 for (const { name, markdown, typed } of blocks) {
@@ -168,11 +168,11 @@ test(`typing, Backspace and Delete in a paragraph written directly under a list 
   await loadContent(page, `- tiles\ntext`);
   await clickWritingViewBetween(page, `te`, `xt`);
   await page.keyboard.type(`x`);
-  await expect.poll(content).toBe(`- tiles\ntexxt`);
+  await expect.poll(content).toBe(`- tiles\ntexxt\n`);
   await page.keyboard.press(`Backspace`);
-  await expect.poll(content).toBe(`- tiles\ntext`);
+  await expect.poll(content).toBe(`- tiles\ntext\n`);
   await page.keyboard.press(`Delete`);
-  await expect.poll(content).toBe(`- tiles\ntet`);
+  await expect.poll(content).toBe(`- tiles\ntet\n`);
 });
 
 test(`Delete in an empty list item above a heading removes that item and keeps the heading`, async () => {
@@ -180,9 +180,9 @@ test(`Delete in an empty list item above a heading removes that item and keeps t
   await clickWritingViewBetween(page, `on`, `e`);
   await page.keyboard.press(END);
   await page.keyboard.press(`Enter`);
-  await expect.poll(content).toBe(`- one\n- \n\n# Title`);
+  await expect.poll(content).toBe(`- one\n- \n\n# Title\n`);
   await page.keyboard.press(`Delete`);
   await page.keyboard.type(`x`);
 
-  await expect.poll(content).toBe(`- one\n\n# xTitle`);
+  await expect.poll(content).toBe(`- one\n\n# xTitle\n`);
 });

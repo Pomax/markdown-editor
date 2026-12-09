@@ -112,13 +112,14 @@ test(`removing ! in source view converts inline image to link`, async () => {
 
   // Click on the textarea and move to beginning, then delete the '!'
   const textarea = page.locator(`#editor textarea`);
-  await expect(textarea).toHaveValue(/!\[alt\]\(url\)/);
+  await expect(textarea).toHaveValue(`![alt](url)\n`);
   await textarea.click();
+  for (let i = 0; i < 10; i++) await page.keyboard.press(`ArrowUp`);
   await page.keyboard.press(HOME);
   await page.keyboard.press(`Delete`);
 
   // Now the textarea should contain [alt](url) — a link
-  await expect(textarea).toHaveValue(/^\[alt\]\(url\)/);
+  await expect(textarea).toHaveValue(`[alt](url)\n`);
 
   // Switch to writing view — should render as a link, not an image
   await setWritingView(page);

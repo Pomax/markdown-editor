@@ -200,7 +200,7 @@ test(`bullet list button on a paragraph written directly under a heading keeps i
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`# Title\n- text`);
+    .toBe(`# Title\n- text\n`);
 });
 
 test(`Enter at the end of the first line of a list item moves the line under it into a new item`, async () => {
@@ -212,7 +212,7 @@ test(`Enter at the end of the first line of a list item moves the line under it 
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`- Bamboo:\n- more text`);
+    .toBe(`- Bamboo:\n- more text\n`);
 });
 
 test(`Enter at the start of the line under the first line of a list item moves that line into a new item`, async () => {
@@ -224,7 +224,7 @@ test(`Enter at the start of the line under the first line of a list item moves t
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`- Bamboo:\n- more text`);
+    .toBe(`- Bamboo:\n- more text\n`);
 });
 
 test(`Enter in ordered list creates an item, and every item is written as 1.`, async () => {
@@ -333,7 +333,7 @@ test(`Enter at the start of a list item with content puts an empty item above it
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`- [ ] \n- [x] xdone\n- [ ] next`);
+    .toBe(`- [ ] \n- [x] xdone\n- [ ] next\n`);
 });
 
 test(`Backspace at the start of a list item with an empty item above it removes that item and keeps the item`, async () => {
@@ -347,7 +347,7 @@ test(`Backspace at the start of a list item with an empty item above it removes 
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`- one\n- xtwo`);
+    .toBe(`- one\n- xtwo\n`);
 });
 
 test(`Backspace at the start of a list item with text above it joins its text to that text`, async () => {
@@ -358,7 +358,7 @@ test(`Backspace at the start of a list item with text above it joins its text to
   await page.keyboard.press(`Backspace`);
   await page.keyboard.type(`x`);
 
-  await expect.poll(() => page.evaluate(() => window.editorAPI?.getContent())).toBe(`- onextwo`);
+  await expect.poll(() => page.evaluate(() => window.editorAPI?.getContent())).toBe(`- onextwo\n`);
 });
 
 test(`pasting multi-line markdown with list items creates correct nodes`, async () => {

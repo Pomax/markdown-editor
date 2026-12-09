@@ -74,7 +74,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await expect(editor.locator(`[data-node-id].md-math-block`)).toBeVisible();
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toBe(`\\[\n\n\\]`);
+    expect(markdown).toBe(`\\[\n\n\\]\n`);
   });
 
   test(`\\[ is not converted until Enter`, async () => {
@@ -106,7 +106,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await page.keyboard.type(`c = d`);
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toBe(`\\[\na = b\nc = d\n\\]`);
+    expect(markdown).toBe(`\\[\na = b\nc = d\n\\]\n`);
 
     await expect(editor.locator(`[data-node-id].md-math-block`)).toHaveCount(1);
     expect(await mathSource(editor)).toBe(`a = b\nc = d\n`);
@@ -124,7 +124,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await button.click();
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toBe(`\\[\nx^2\n\\]`);
+    expect(markdown).toBe(`\\[\nx^2\n\\]\n`);
     await expect(button).toHaveClass(/active/);
   });
 
@@ -138,7 +138,7 @@ test.describe(`Math blocks in the writing view`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
-      .toBe(`\\[\nx^2\n\\]`);
+      .toBe(`\\[\nx^2\n\\]\n`);
   });
 
   test(`the Math Block button puts \\[ and \\] lines around the line in source view, and takes them off again`, async () => {
@@ -152,10 +152,10 @@ test.describe(`Math blocks in the writing view`, () => {
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(1, 1));
 
     await button.click();
-    await expect(textarea).toHaveValue(`\\[\nx^2\n\\]`);
+    await expect(textarea).toHaveValue(`\\[\nx^2\n\\]\n`);
 
     await button.click();
-    await expect(textarea).toHaveValue(`x^2`);
+    await expect(textarea).toHaveValue(`x^2\n`);
 
     await setWritingView(page);
   });

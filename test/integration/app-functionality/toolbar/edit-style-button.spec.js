@@ -304,7 +304,7 @@ test(`typing in the panel applies to the document live`, async () => {
   expect(await panelIsOpen()).toBe(true);
   await expect.poll(headingColor).toBe(`rgb(0, 128, 0)`);
   expect(await markdown()).toBe(
-    `# Title\n\n<style>\nh1 {\n  color: rgb(0, 128, 0);\n}\n</style>\n\nText`,
+    `# Title\n\n<style>\nh1 {\n  color: rgb(0, 128, 0);\n}\n</style>\n\nText\n`,
   );
 });
 
@@ -527,7 +527,7 @@ test(`closing the panel keeps the edited CSS in the document`, async () => {
   await closePanel();
   await expect.poll(headingColor).toBe(`rgb(0, 0, 255)`);
   expect(await markdown()).toBe(
-    `# Title\n\n<style>\nh1 {\n  color: rgb(0, 0, 255);\n}\n</style>\n\nText`,
+    `# Title\n\n<style>\nh1 {\n  color: rgb(0, 0, 255);\n}\n</style>\n\nText\n`,
   );
 });
 
@@ -552,7 +552,7 @@ test(`source view shows the style block between the title and the rest of the do
   await loadContent(page, `# Title\n\nText\n\n<style>\na { b: c; }\n</style>`);
   await setSourceView(page);
   await expect(page.locator(`#editor textarea`)).toHaveValue(
-    `# Title\n\n<style>\na { b: c; }\n</style>\n\nText`,
+    `# Title\n\n<style>\na { b: c; }\n</style>\n\nText\n`,
   );
 });
 
@@ -573,7 +573,7 @@ test(`a style block pasted in writing view is merged into the style node in docu
   });
   await expect
     .poll(markdown)
-    .toBe(`# Title\n\n<style>\na { b: 1; }\nc { d: 2; }\n</style>\n\nText`);
+    .toBe(`# Title\n\n<style>\na { b: 1; }\nc { d: 2; }\n</style>\n\nText\n`);
 });
 
 test(`switching tabs points the panel at the new tab's style content`, async () => {

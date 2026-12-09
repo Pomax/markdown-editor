@@ -445,7 +445,7 @@ test(`closing with unsaved changes and choosing Cancel keeps the window and the 
   expect(box.title).toBe(`Unsaved Changes`);
   expect(box.buttons).toEqual([`Save`, `Discard`, `Cancel`]);
   expect(await windowOpen(closing.app)).toBe(true);
-  expect(await closing.page.evaluate(() => window.editorAPI?.getContent())).toBe(CHANGED);
+  expect(await closing.page.evaluate(() => window.editorAPI?.getContent())).toBe(`${CHANGED}\n`);
   expect(fs.readFileSync(filePath, `utf-8`)).toBe(loremContent);
   await closing.app.setMessageBoxResponse(1);
   await closing.app.requestClose({ testing: false });
@@ -459,7 +459,7 @@ test(`closing with unsaved changes and choosing Save writes the file and closes`
   await closing.app.setMessageBoxResponse(0);
   await closing.app.requestClose({ testing: false });
   await expect.poll(() => windowOpen(closing.app)).toBe(false);
-  expect(fs.readFileSync(filePath, `utf-8`)).toBe(CHANGED);
+  expect(fs.readFileSync(filePath, `utf-8`)).toBe(`${CHANGED}\n`);
 });
 
 test(`closing a new document with unsaved changes and choosing Save writes it where chosen and closes`, async ({}, testInfo) => {
@@ -469,7 +469,7 @@ test(`closing a new document with unsaved changes and choosing Save writes it wh
   await closing.app.setMessageBoxResponse(0);
   await closing.app.requestClose({ testing: false });
   await expect.poll(() => windowOpen(closing.app)).toBe(false);
-  expect(fs.readFileSync(`${target}.md`, `utf-8`)).toBe(CHANGED);
+  expect(fs.readFileSync(`${target}.md`, `utf-8`)).toBe(`${CHANGED}\n`);
 });
 
 /**

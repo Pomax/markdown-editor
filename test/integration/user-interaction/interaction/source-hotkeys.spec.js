@@ -77,7 +77,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`make **this** bold`);
+    expect(value).toBe(`make **this** bold\n`);
   });
 
   test(`Ctrl+I wraps selected text with * delimiters`, async () => {
@@ -91,7 +91,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`make *this* italic`);
+    expect(value).toBe(`make *this* italic\n`);
   });
 
   test(`Ctrl+\` wraps selected text with backtick delimiters`, async () => {
@@ -105,7 +105,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`make \`this\` code`);
+    expect(value).toBe(`make \`this\` code\n`);
   });
 
   test(`Ctrl+B with collapsed cursor bolds the word under the caret`, async () => {
@@ -119,7 +119,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`bold **this** word`);
+    expect(value).toBe(`bold **this** word\n`);
   });
 
   test(`Ctrl+Alt+1 changes line to heading 1`, async () => {
@@ -133,7 +133,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`# plain paragraph`);
+    expect(value).toBe(`# plain paragraph\n`);
   });
 
   test(`Ctrl+Alt+0 changes heading back to paragraph`, async () => {
@@ -147,7 +147,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`a heading`);
+    expect(value).toBe(`a heading\n`);
   });
 
   test(`Ctrl+Shift+Q toggles blockquote prefix`, async () => {
@@ -161,7 +161,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`> a quote`);
+    expect(value).toBe(`> a quote\n`);
   });
 
   test(`Tab types a tab character at the caret`, async () => {
@@ -174,7 +174,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.keyboard.press(`Tab`);
     await page.waitForTimeout(200);
 
-    expect(await getTextareaValue()).toBe(`a \tquote`);
+    expect(await getTextareaValue()).toBe(`a \tquote\n`);
     await expect(textarea).toBeFocused();
   });
 
@@ -188,7 +188,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.keyboard.press(`Shift+Tab`);
     await page.waitForTimeout(200);
 
-    expect(await getTextareaValue()).toBe(`a quote`);
+    expect(await getTextareaValue()).toBe(`a quote\n`);
     await expect(textarea).toBeFocused();
   });
 
@@ -203,7 +203,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`strike ~~this~~ out`);
+    expect(value).toBe(`strike ~~this~~ out\n`);
   });
 
   test(`Ctrl+Shift+ArrowDown wraps selected text with <sub> tags`, async () => {
@@ -217,7 +217,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`H<sub>2</sub>O`);
+    expect(value).toBe(`H<sub>2</sub>O\n`);
   });
 
   test(`Ctrl+Shift+ArrowUp wraps selected text with <sup> tags`, async () => {
@@ -231,7 +231,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`x<sup>2</sup>`);
+    expect(value).toBe(`x<sup>2</sup>\n`);
   });
 
   test(`Ctrl+Shift+B toggles unordered list prefix`, async () => {
@@ -245,7 +245,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`- a list item`);
+    expect(value).toBe(`- a list item\n`);
   });
 
   test(`Ctrl+Shift+N toggles ordered list prefix`, async () => {
@@ -259,7 +259,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`1. a numbered item`);
+    expect(value).toBe(`1. a numbered item\n`);
   });
 
   test(`Ctrl+Shift+X toggles checklist prefix`, async () => {
@@ -273,7 +273,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`- [ ] a task`);
+    expect(value).toBe(`- [ ] a task\n`);
   });
 
   test(`Ctrl+Shift+I opens the image dialog`, async () => {
@@ -360,7 +360,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`click [here](https://example.com) please`);
+    expect(value).toBe(`click [here](https://example.com) please\n`);
   });
 
   test(`Ctrl+K with selected text prefills the link text field`, async () => {
@@ -418,7 +418,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`click [here](https://example.com) please`);
+    expect(value).toBe(`click [here](https://example.com) please\n`);
   });
 
   test(`Ctrl+B with collapsed cursor toggles bold off on already-bold word`, async () => {
@@ -432,7 +432,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`some bold text`);
+    expect(value).toBe(`some bold text\n`);
   });
 
   test(`Ctrl+I with collapsed cursor toggles italic off on already-italic word`, async () => {
@@ -446,7 +446,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`some italic text`);
+    expect(value).toBe(`some italic text\n`);
   });
 
   test(`Ctrl+- with collapsed cursor toggles strikethrough off`, async () => {
@@ -460,7 +460,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`some struck text`);
+    expect(value).toBe(`some struck text\n`);
   });
 
   test(`Ctrl+\` with collapsed cursor toggles code off on already-code word`, async () => {
@@ -474,7 +474,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`some code text`);
+    expect(value).toBe(`some code text\n`);
   });
 
   test(`Ctrl+I with collapsed cursor does not highlight the word`, async () => {
@@ -545,7 +545,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`x2 is`);
+    expect(value).toBe(`x2 is\n`);
   });
 
   test(`Ctrl+Shift+ArrowDown with collapsed cursor toggles subscript off`, async () => {
@@ -559,7 +559,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`H2O`);
+    expect(value).toBe(`H2O\n`);
   });
 
   test(`Ctrl+Shift+ArrowUp on selected subscript text replaces sub with sup`, async () => {
@@ -573,7 +573,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`H<sup>2</sup>O`);
+    expect(value).toBe(`H<sup>2</sup>O\n`);
   });
 
   test(`Ctrl+Shift+ArrowDown on selected superscript text replaces sup with sub`, async () => {
@@ -587,7 +587,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
-    expect(value).toBe(`x<sub>2</sub>`);
+    expect(value).toBe(`x<sub>2</sub>\n`);
   });
 
   test(`Ctrl+Shift+C toggles code-block prefix`, async () => {
@@ -614,10 +614,10 @@ test.describe(`Source hotkey formatting`, () => {
       el.setSelectionRange(12, 12),
     );
     await page.keyboard.press(`${MOD}+Shift+c`);
-    await expect.poll(getTextareaValue).toBe(`- item\n  \`\`\`\n  - nested item\n  \`\`\``);
+    await expect.poll(getTextareaValue).toBe(`- item\n  \`\`\`\n  - nested item\n  \`\`\`\n`);
 
     await page.keyboard.press(`${MOD}+Shift+c`);
-    await expect.poll(getTextareaValue).toBe(`- item\n  - nested item`);
+    await expect.poll(getTextareaValue).toBe(`- item\n  - nested item\n`);
   });
 
   test(`applying same format twice with collapsed cursor toggles it off`, async () => {
@@ -631,7 +631,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     let value = await getTextareaValue();
-    expect(value).toBe(`some <sub>text</sub>`);
+    expect(value).toBe(`some <sub>text</sub>\n`);
 
     // Move cursor back onto the word and toggle off
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) =>
@@ -641,7 +641,7 @@ test.describe(`Source hotkey formatting`, () => {
     await page.waitForTimeout(200);
 
     value = await getTextareaValue();
-    expect(value).toBe(`some text`);
+    expect(value).toBe(`some text\n`);
   });
 });
 
@@ -651,14 +651,14 @@ test.describe(`Undo across views`, () => {
     await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
     await page.keyboard.press(END);
     await page.keyboard.type(` more`);
-    await expect.poll(getEditorContent).toBe(`start more`);
+    await expect.poll(getEditorContent).toBe(`start more\n`);
     await setSourceView(page);
 
     const textarea = page.locator(`#editor.source-view-v2 textarea`);
     await textarea.focus();
     await page.keyboard.press(`${MOD}+z`);
 
-    await expect.poll(getTextareaValue).toBe(`start`);
+    await expect.poll(getTextareaValue).toBe(`start\n`);
   });
 
   test(`Ctrl+Z in writing view undoes text typed in source view`, async () => {
@@ -669,14 +669,14 @@ test.describe(`Undo across views`, () => {
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 5));
     await page.keyboard.type(` more`);
-    await expect.poll(getTextareaValue).toBe(`start more`);
+    await expect.poll(getTextareaValue).toBe(`start more\n`);
     await setWritingView(page);
     const paragraph = page.locator(`#editor [data-node-id]`).first();
     await paragraph.waitFor();
     await clickInEditor(page, paragraph);
     await page.keyboard.press(`${MOD}+z`);
 
-    await expect.poll(getEditorContent).toBe(`start`);
+    await expect.poll(getEditorContent).toBe(`start\n`);
   });
 
   test(`Ctrl+Z in source view undoes text typed in source view`, async () => {
@@ -687,10 +687,10 @@ test.describe(`Undo across views`, () => {
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 5));
     await page.keyboard.type(` more`);
-    await expect.poll(getTextareaValue).toBe(`start more`);
+    await expect.poll(getTextareaValue).toBe(`start more\n`);
     await page.keyboard.press(`${MOD}+z`);
 
-    await expect.poll(getTextareaValue).toBe(`start`);
+    await expect.poll(getTextareaValue).toBe(`start\n`);
   });
 
   test(`Ctrl+Z in source view leaves the caret where the undone typing was`, async () => {
@@ -701,12 +701,12 @@ test.describe(`Undo across views`, () => {
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
     await page.keyboard.type(` two`);
-    await expect.poll(getTextareaValue).toBe(`one two three`);
+    await expect.poll(getTextareaValue).toBe(`one two three\n`);
     await page.keyboard.press(`${MOD}+z`);
-    await expect.poll(getTextareaValue).toBe(`one three`);
+    await expect.poll(getTextareaValue).toBe(`one three\n`);
     await page.keyboard.type(`X`);
 
-    await expect.poll(getTextareaValue).toBe(`oneX three`);
+    await expect.poll(getTextareaValue).toBe(`oneX three\n`);
   });
 });
 
@@ -831,11 +831,11 @@ test.describe(`Shortcuts are exact, by the character and whatever its case`, () 
         await page.keyboard.press(`${modifier}+${key}`);
         await page.waitForTimeout(50);
         expect.soft(await browserEdits(), modifier).toEqual([]);
-        expect.soft(await getEditorContent(), modifier).toBe(`first`);
+        expect.soft(await getEditorContent(), modifier).toBe(`first\n`);
         expect.soft(await caret(), modifier).toBe(2);
       }
       await page.keyboard.press(key);
-      await expect.poll(getEditorContent).toBe(result);
+      await expect.poll(getEditorContent).toBe(result + `\n`);
     });
   }
 
@@ -844,10 +844,10 @@ test.describe(`Shortcuts are exact, by the character and whatever its case`, () 
     for (const modifier of isMac ? [`Control`, `Meta`] : [`Alt`, `Control`, `Meta`]) {
       await page.keyboard.press(`${modifier}+j`);
       await page.waitForTimeout(50);
-      expect(await getEditorContent()).toBe(`first`);
+      expect(await getEditorContent()).toBe(`first\n`);
     }
     await page.keyboard.press(`j`);
-    await expect.poll(getEditorContent).toBe(`fijrst`);
+    await expect.poll(getEditorContent).toBe(`fijrst\n`);
   });
 
   test(`Ctrl+A selects the block, and with another modifier held it does not`, async () => {
@@ -919,7 +919,7 @@ test.describe(`Undo and redo by the redo setting`, () => {
       );
     }
     await page.keyboard.type(` more`);
-    await expect.poll(read).toBe(`start more`);
+    await expect.poll(read).toBe(`start more\n`);
     await expectUndoAndRedo(page, read, setting);
   }
 

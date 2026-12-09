@@ -104,7 +104,7 @@ test.describe(`Source textarea content`, () => {
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue(page);
-    expect(value).toContain(`hello world appended`);
+    expect(value).toContain(`hello world\n appended`);
   });
 });
 

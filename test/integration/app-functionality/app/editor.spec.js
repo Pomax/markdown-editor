@@ -138,19 +138,19 @@ test.describe(`Undo`, () => {
     await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
     await page.keyboard.press(END);
     await page.keyboard.type(` blah`);
-    await expect.poll(getEditorContent).toBe(`it blah`);
+    await expect.poll(getEditorContent).toBe(`it blah\n`);
     await page.waitForTimeout(UNDO_BATCH_GAP);
     await page.keyboard.press(`${MOD}+z`);
-    await expect.poll(getEditorContent).toBe(`it`);
+    await expect.poll(getEditorContent).toBe(`it\n`);
     await page.keyboard.press(`${MOD}+Shift+z`);
-    await expect.poll(getEditorContent).toBe(`it blah`);
+    await expect.poll(getEditorContent).toBe(`it blah\n`);
     await page.keyboard.type(` blah`);
-    await expect.poll(getEditorContent).toBe(`it blah blah`);
+    await expect.poll(getEditorContent).toBe(`it blah blah\n`);
     await page.keyboard.press(`${MOD}+z`);
-    await expect.poll(getEditorContent).toBe(`it blah`);
+    await expect.poll(getEditorContent).toBe(`it blah\n`);
     await page.keyboard.type(`X`);
 
-    await expect.poll(getEditorContent).toBe(`it blahX`);
+    await expect.poll(getEditorContent).toBe(`it blahX\n`);
   });
 
   test(`with the redo setting on, undo and redo draw again only the paragraph they change, and keep the elements of the others`, async () => {

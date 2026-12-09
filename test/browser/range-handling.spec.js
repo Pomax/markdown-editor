@@ -595,7 +595,7 @@ test.describe(`Writing-view cut`, () => {
 
     // "he" merged with "_o_ne" → "he_o_ne" as a heading,
     // third paragraph untouched.
-    expect(remainingMarkdown).toBe(`# he_o_ne\n\nand <strong>inline</strong> html`);
+    expect(remainingMarkdown).toBe(`# he_o_ne\n\nand <strong>inline</strong> html\n`);
   });
 });
 

@@ -39,5 +39,5 @@ test(`loading a document that ends in a code block appends a phantom paragraph i
 
   // The phantom must NOT affect the serialised markdown.
   const content = await page.evaluate(() => window.editorAPI?.getContent());
-  expect(content).toBe(markdownEndingInCodeBlock);
+  expect(content).toBe(`${markdownEndingInCodeBlock}\n`);
 });

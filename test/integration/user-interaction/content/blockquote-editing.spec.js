@@ -42,7 +42,7 @@ test(`typing "> " at the start of a paragraph puts the paragraph in a quote`, as
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`> Some text\n\nafter`);
+    .toBe(`> Some text\n\nafter\n`);
   await expect(page.locator(`#editor > blockquote.md-blockquote > p.md-paragraph`)).toHaveText(
     `Some text`,
   );
@@ -57,7 +57,7 @@ test(`typing "> " at the start of a quoted paragraph puts it in a quote one leve
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`> > Some text\n\nafter`);
+    .toBe(`> > Some text\n\nafter\n`);
   await expect(
     page.locator(`#editor > blockquote.md-blockquote > blockquote.md-blockquote > p.md-paragraph`),
   ).toHaveText(`Some text`);
@@ -71,7 +71,7 @@ test(`typing in a code block in a quote types into the code block`, async () => 
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`> \`\`\`\n> coxde\n> \`\`\`\n\nafter`);
+    .toBe(`> \`\`\`\n> coxde\n> \`\`\`\n\nafter\n`);
 });
 
 test(`Enter on an empty last paragraph of a quote moves that paragraph out of the quote`, async () => {
@@ -85,7 +85,7 @@ test(`Enter on an empty last paragraph of a quote moves that paragraph out of th
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`> quoted\n>\n> more\n\nout\n\nafter`);
+    .toBe(`> quoted\n>\n> more\n\nout\n\nafter\n`);
   await expect(page.locator(`#editor > p.md-paragraph`).first()).toHaveText(`out`);
 });
 
@@ -97,7 +97,7 @@ test(`Backspace at the start of a quote's first paragraph takes the paragraph ou
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`before\n\nquoted\n\nafter`);
+    .toBe(`before\n\nquoted\n\nafter\n`);
   await expect(page.locator(`#editor blockquote`)).toHaveCount(0);
   expect((await writingViewTextAroundCaret(page, 0, 6))?.after).toBe(`quoted`);
 });
@@ -110,7 +110,7 @@ test(`Backspace at the start of a nested quote's paragraph takes it out of one q
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`> deep\n\nafter`);
+    .toBe(`> deep\n\nafter\n`);
   await expect(page.locator(`#editor > blockquote.md-blockquote > p.md-paragraph`)).toHaveText(
     `deep`,
   );
@@ -124,7 +124,7 @@ test(`Backspace at the start of a paragraph after a quote joins it to the quote'
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`> quotedafter`);
+    .toBe(`> quotedafter\n`);
   const caret = await writingViewTextAroundCaret(page, 6, 5);
   expect(caret?.before).toBe(`quoted`);
   expect(caret?.after).toBe(`after`);
@@ -137,7 +137,7 @@ test(`Delete at the end of a paragraph before a quote joins the quote's first pa
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`beforequoted\n\nafter`);
+    .toBe(`beforequoted\n\nafter\n`);
   await expect(page.locator(`#editor blockquote`)).toHaveCount(0);
 });
 
@@ -148,12 +148,12 @@ test(`the Quote button puts a paragraph in a quote, and takes it out again`, asy
   await page.locator(`[data-button-id="blockquote"]`).click();
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`> plain\n\nafter`);
+    .toBe(`> plain\n\nafter\n`);
 
   await page.locator(`[data-button-id="blockquote"]`).click();
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`plain\n\nafter`);
+    .toBe(`plain\n\nafter\n`);
 });
 
 test(`the Quote button on a paragraph in a nested quote takes it out of the innermost quote`, async () => {
@@ -163,7 +163,7 @@ test(`the Quote button on a paragraph in a nested quote takes it out of the inne
   await page.locator(`[data-button-id="blockquote"]`).click();
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`> deep\n\nafter`);
+    .toBe(`> deep\n\nafter\n`);
 });
 
 test(`deleting all of a quote's only paragraph removes the quote`, async () => {
@@ -174,6 +174,6 @@ test(`deleting all of a quote's only paragraph removes the quote`, async () => {
 
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-    .toBe(`before\n\nafter`);
+    .toBe(`before\n\nafter\n`);
   await expect(page.locator(`#editor blockquote`)).toHaveCount(0);
 });

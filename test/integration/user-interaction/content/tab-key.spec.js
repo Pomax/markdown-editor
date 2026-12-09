@@ -39,7 +39,7 @@ test.describe(`Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`> plain\n\nafter`);
+      .toBe(`> plain\n\nafter\n`);
     expect(await page.evaluate(() => !!document.activeElement?.closest(`#editor`))).toBe(true);
   });
 
@@ -50,7 +50,7 @@ test.describe(`Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`> first\n>\n> middle\n>\n> last`);
+      .toBe(`> first\n>\n> middle\n>\n> last\n`);
   });
 
   test(`in a quoted paragraph puts it one quote deeper`, async () => {
@@ -60,7 +60,7 @@ test.describe(`Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`> > quoted\n\nafter`);
+      .toBe(`> > quoted\n\nafter\n`);
   });
 
   test(`in a heading makes it one level smaller`, async () => {
@@ -70,7 +70,7 @@ test.describe(`Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`### Title\n\nafter`);
+      .toBe(`### Title\n\nafter\n`);
   });
 
   test(`in a level 6 heading changes nothing and keeps the focus in the document`, async () => {
@@ -79,7 +79,7 @@ test.describe(`Tab`, () => {
     await page.keyboard.press(`Tab`);
     await page.waitForTimeout(200);
 
-    expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`###### Six\n\nafter`);
+    expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`###### Six\n\nafter\n`);
     expect(await page.evaluate(() => !!document.activeElement?.closest(`#editor`))).toBe(true);
   });
 
@@ -90,7 +90,7 @@ test.describe(`Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`- one\n  - two\n    - three\n- four`);
+      .toBe(`- one\n  - two\n    - three\n- four\n`);
   });
 
   test(`in a code block types a tab character`, async () => {
@@ -100,7 +100,7 @@ test.describe(`Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`\`\`\`\nco\tde\n\`\`\`\n\nafter`);
+      .toBe(`\`\`\`\nco\tde\n\`\`\`\n\nafter\n`);
   });
 
   test(`with several blocks selected puts each in a quote, as one quote`, async () => {
@@ -111,7 +111,7 @@ test.describe(`Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`> one\n>\n> two\n\nafter`);
+      .toBe(`> one\n>\n> two\n\nafter\n`);
   });
 });
 
@@ -123,7 +123,7 @@ test.describe(`Shift+Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`> first\n\nmiddle\n\n> last`);
+      .toBe(`> first\n\nmiddle\n\n> last\n`);
   });
 
   test(`in a paragraph in a nested quote takes it out of one quote`, async () => {
@@ -133,7 +133,7 @@ test.describe(`Shift+Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`> deep\n\nafter`);
+      .toBe(`> deep\n\nafter\n`);
   });
 
   test(`in a paragraph outside any quote changes nothing and keeps the focus in the document`, async () => {
@@ -142,7 +142,7 @@ test.describe(`Shift+Tab`, () => {
     await page.keyboard.press(`Shift+Tab`);
     await page.waitForTimeout(200);
 
-    expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`plain\n\nafter`);
+    expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`plain\n\nafter\n`);
     expect(await page.evaluate(() => !!document.activeElement?.closest(`#editor`))).toBe(true);
   });
 
@@ -153,7 +153,7 @@ test.describe(`Shift+Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`## Title\n\nafter`);
+      .toBe(`## Title\n\nafter\n`);
   });
 
   test(`in a level 1 heading changes nothing`, async () => {
@@ -162,7 +162,7 @@ test.describe(`Shift+Tab`, () => {
     await page.keyboard.press(`Shift+Tab`);
     await page.waitForTimeout(200);
 
-    expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`# Title\n\nafter`);
+    expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`# Title\n\nafter\n`);
   });
 
   test(`in a level 1 heading in a quote takes it out of the quote`, async () => {
@@ -172,7 +172,7 @@ test.describe(`Shift+Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`# Title\n\nafter`);
+      .toBe(`# Title\n\nafter\n`);
   });
 
   test(`in a list item undents it together with its sub-items`, async () => {
@@ -182,7 +182,7 @@ test.describe(`Shift+Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`- one\n- two\n  - three\n- four`);
+      .toBe(`- one\n- two\n  - three\n- four\n`);
   });
 
   test(`in an unindented list item in a quote takes it out of the quote`, async () => {
@@ -192,7 +192,7 @@ test.describe(`Shift+Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`- item\n\nafter`);
+      .toBe(`- item\n\nafter\n`);
   });
 
   test(`in a code block outside any quote changes nothing`, async () => {
@@ -202,7 +202,7 @@ test.describe(`Shift+Tab`, () => {
     await page.waitForTimeout(200);
 
     expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(
-      `\`\`\`\ncode\n\`\`\`\n\nafter`,
+      `\`\`\`\ncode\n\`\`\`\n\nafter\n`,
     );
   });
 
@@ -213,7 +213,7 @@ test.describe(`Shift+Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`\`\`\`\ncode\n\`\`\`\n\nafter`);
+      .toBe(`\`\`\`\ncode\n\`\`\`\n\nafter\n`);
   });
 
   test(`with several quoted blocks selected takes each out of the quote`, async () => {
@@ -224,6 +224,6 @@ test.describe(`Shift+Tab`, () => {
 
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
-      .toBe(`one\n\ntwo\n\nafter`);
+      .toBe(`one\n\ntwo\n\nafter\n`);
   });
 });

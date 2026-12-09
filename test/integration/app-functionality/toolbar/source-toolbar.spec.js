@@ -90,7 +90,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await clickToolbarButton(page, `italic`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`make *this* italic`);
+    expect(value).toBe(`make *this* italic\n`);
   });
 
   test(`strikethrough button wraps selected text with ~~ delimiters`, async () => {
@@ -104,7 +104,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await clickToolbarButton(page, `strikethrough`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`strike ~~this~~ out`);
+    expect(value).toBe(`strike ~~this~~ out\n`);
   });
 
   test(`code button wraps selected text with backtick delimiters`, async () => {
@@ -118,7 +118,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await clickToolbarButton(page, `code`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`make \`this\` code`);
+    expect(value).toBe(`make \`this\` code\n`);
   });
 
   test(`subscript button wraps selected text with <sub> tags`, async () => {
@@ -132,7 +132,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await clickToolbarButton(page, `subscript`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`H<sub>2</sub>O`);
+    expect(value).toBe(`H<sub>2</sub>O\n`);
   });
 
   test(`superscript button wraps selected text with <sup> tags`, async () => {
@@ -146,7 +146,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await clickToolbarButton(page, `superscript`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`x<sup>2</sup>`);
+    expect(value).toBe(`x<sup>2</sup>\n`);
   });
 });
 
@@ -162,7 +162,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `heading1`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`# plain paragraph`);
+    expect(value).toBe(`# plain paragraph\n`);
   });
 
   test(`heading2 button adds ## prefix to the current line`, async () => {
@@ -176,7 +176,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `heading2`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`## plain paragraph`);
+    expect(value).toBe(`## plain paragraph\n`);
   });
 
   test(`heading3 button adds ### prefix to the current line`, async () => {
@@ -190,7 +190,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `heading3`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`### plain paragraph`);
+    expect(value).toBe(`### plain paragraph\n`);
   });
 
   test(`heading4 button adds #### prefix to the current line`, async () => {
@@ -204,7 +204,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `heading4`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`#### plain paragraph`);
+    expect(value).toBe(`#### plain paragraph\n`);
   });
 
   test(`paragraph button removes heading prefix`, async () => {
@@ -218,7 +218,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `paragraph`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`a heading`);
+    expect(value).toBe(`a heading\n`);
   });
 
   test(`blockquote button adds > prefix to the current line`, async () => {
@@ -232,7 +232,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `blockquote`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`> a quote`);
+    expect(value).toBe(`> a quote\n`);
   });
 
   test(`blockquote button on a quoted line takes one quote level off`, async () => {
@@ -245,7 +245,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
 
     await clickToolbarButton(page, `blockquote`);
 
-    expect(await getTextareaValue(page)).toBe(`> a quote`);
+    expect(await getTextareaValue(page)).toBe(`> a quote\n`);
   });
 
   test(`heading button on a quoted line keeps the quote marker`, async () => {
@@ -258,7 +258,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
 
     await clickToolbarButton(page, `heading1`);
 
-    expect(await getTextareaValue(page)).toBe(`> # a heading`);
+    expect(await getTextareaValue(page)).toBe(`> # a heading\n`);
   });
 
   test(`paragraph button on a quoted heading keeps the quote marker`, async () => {
@@ -271,7 +271,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
 
     await clickToolbarButton(page, `paragraph`);
 
-    expect(await getTextareaValue(page)).toBe(`> a heading`);
+    expect(await getTextareaValue(page)).toBe(`> a heading\n`);
   });
 
   test(`unordered-list button adds - prefix to the current line`, async () => {
@@ -285,7 +285,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `unordered-list`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`- a list item`);
+    expect(value).toBe(`- a list item\n`);
   });
 
   test(`ordered-list button adds 1. prefix to the current line`, async () => {
@@ -299,7 +299,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `ordered-list`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`1. a numbered item`);
+    expect(value).toBe(`1. a numbered item\n`);
   });
 
   test(`checklist button adds - [ ] prefix to the current line`, async () => {
@@ -313,7 +313,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await clickToolbarButton(page, `checklist`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`- [ ] a task`);
+    expect(value).toBe(`- [ ] a task\n`);
   });
 
   test(`code-block button wraps content with triple-backtick fences`, async () => {
@@ -343,7 +343,7 @@ test.describe(`Source toolbar — collapsed cursor formatting`, () => {
     await clickToolbarButton(page, `bold`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`bold **this** word`);
+    expect(value).toBe(`bold **this** word\n`);
   });
 
   test(`italic button with collapsed cursor italicizes the word under the caret`, async () => {
@@ -357,7 +357,7 @@ test.describe(`Source toolbar — collapsed cursor formatting`, () => {
     await clickToolbarButton(page, `italic`);
 
     const value = await getTextareaValue(page);
-    expect(value).toBe(`italic *this* word`);
+    expect(value).toBe(`italic *this* word\n`);
   });
 });
 

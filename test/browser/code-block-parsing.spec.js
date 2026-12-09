@@ -29,7 +29,7 @@ test.describe(`Code-block parsing`, () => {
     await page.waitForSelector(`#editor [data-node-id]`);
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toBe(md);
+    expect(markdown).toBe(`${md}\n`);
   });
 
   test(`a four-backtick fence keeps three-backtick lines inside it as literal text`, async () => {
@@ -51,7 +51,7 @@ test.describe(`Code-block parsing`, () => {
     await page.waitForSelector(`#editor [data-node-id]`);
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toBe(md);
+    expect(markdown).toBe(`${md}\n`);
 
     const nodes = await page.evaluate(() => {
       const e = /** @type {any} */ (window).__editor;
@@ -75,7 +75,7 @@ test.describe(`Code-block parsing`, () => {
     await page.waitForSelector(`#editor [data-node-id]`);
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toBe(md);
+    expect(markdown).toBe(`${md}\n`);
 
     const nodes = await page.evaluate(() => {
       const e = /** @type {any} */ (window).__editor;
