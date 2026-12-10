@@ -4,8 +4,8 @@
 
 import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
-import { SyntaxNode } from '../../../src/parsers/old/syntax-node.js';
-import { SyntaxTree } from '../../../src/parsers/old/syntax-tree.js';
+import { SyntaxNode } from '../../../src/parser/syntax-node.js';
+import { SyntaxTree } from '../../../src/parser/syntax-tree.js';
 
 describe(`SyntaxNode`, () => {
   describe(`constructor`, () => {

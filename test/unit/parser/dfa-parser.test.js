@@ -7,8 +7,8 @@
 
 import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
-import { collectStyles, parser } from '../../../src/parsers/old/dfa-parser.js';
-import { tokenize } from '../../../src/parsers/old/dfa-tokenizer.js';
+import { collectStyles, parser } from '../../../src/parser/dfa-parser.js';
+import { tokenize } from '../../../src/parser/dfa-tokenizer.js';
 
 describe(`DFA Tokenizer`, () => {
   it(`should tokenize an empty string to just EOF`, () => {

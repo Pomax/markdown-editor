@@ -5,8 +5,8 @@
 
 /// <reference path="../../../../../types.d.ts" />
 
-import { SyntaxNode } from '../../../../../parsers/old/syntax-node.js';
-import { tokenizeInline } from '../../../../../parsers/old/inline-tokenizer.js';
+import { SyntaxNode } from '../../../../../parser/syntax-node.js';
+import { tokenizeInline } from '../../../../../parser/inline-tokenizer.js';
 import { ImageModal } from './image-modal.js';
 import { ImageHelperData } from '../../types.js';
 

@@ -4,7 +4,7 @@
  * children or, without them, from its tokenized markdown.
  */
 
-import { buildInlineTree, tokenizeInline } from '../../../../../parsers/old/inline-tokenizer.js';
+import { buildInlineTree, tokenizeInline } from '../../../../../parser/inline-tokenizer.js';
 import { displaySrc, setUpMedia } from './media.js';
 
 /**

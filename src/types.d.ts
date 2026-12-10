@@ -530,12 +530,12 @@ type Editor = import('./web/scripts/editor/index.js').Editor;
 /**
  * A single node in the syntax tree.
  */
-type SyntaxNode = import('./parsers/old/syntax-node.js').SyntaxNode;
+type SyntaxNode = import('./parser/syntax-node.js').SyntaxNode;
 
 /**
  * The full parsed syntax tree.
  */
-type SyntaxTree = import('./parsers/old/syntax-tree.js').SyntaxTree;
+type SyntaxTree = import('./parser/syntax-tree.js').SyntaxTree;
 
 /**
  * The editor toolbar.

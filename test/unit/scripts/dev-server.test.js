@@ -15,7 +15,7 @@ describe(`dev-server`, () => {
     try {
       const page = await fetch(`${baseURL}/web/index.html`);
       assert.strictEqual(page.status, 200);
-      const parser = await fetch(`${baseURL}/parsers/old/dfa-parser.js`);
+      const parser = await fetch(`${baseURL}/parser/dfa-parser.js`);
       assert.strictEqual(parser.status, 200);
     } finally {
       await stopServer(server);

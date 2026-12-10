@@ -7,8 +7,8 @@
 
 /// <reference path="../../../../../types.d.ts" />
 
-import { tokenizeInline } from '../../../../../parsers/old/inline-tokenizer.js';
-import { SyntaxNode } from '../../../../../parsers/old/syntax-node.js';
+import { tokenizeInline } from '../../../../../parser/inline-tokenizer.js';
+import { SyntaxNode } from '../../../../../parser/syntax-node.js';
 import { MediaModal } from './media-modal.js';
 
 /**

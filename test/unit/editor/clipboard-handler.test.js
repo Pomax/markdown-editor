@@ -4,8 +4,8 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parser } from '../../../src/parsers/old/dfa-parser.js';
-import { SyntaxNode } from '../../../src/parsers/old/syntax-node.js';
+import { parser } from '../../../src/parser/dfa-parser.js';
+import { SyntaxNode } from '../../../src/parser/syntax-node.js';
 import { ClipboardHandler } from '../../../src/web/scripts/editor/handlers/clipboard-handler.js';
 import { Editor } from '../../../src/web/scripts/editor/index.js';
 

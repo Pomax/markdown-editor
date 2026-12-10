@@ -8,7 +8,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { parser } from '../src/parsers/old/dfa-parser.js';
+import { parser } from '../src/parser/dfa-parser.js';
 
 const args = process.argv.slice(2);
 

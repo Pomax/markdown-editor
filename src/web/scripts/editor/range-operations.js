@@ -5,7 +5,7 @@
 
 /// <reference path="../../../types.d.ts" />
 
-import { SyntaxNode } from '../../../parsers/old/syntax-node.js';
+import { SyntaxNode } from '../../../parser/syntax-node.js';
 import { endOfOwnContent, getContentElement } from './managers/cursor-manager.js';
 import { RangeOperationsData } from './types.js';
 

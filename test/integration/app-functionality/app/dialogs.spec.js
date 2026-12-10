@@ -36,7 +36,7 @@ const loremContent = fs.readFileSync(loremPath, `utf-8`);
 const packageVersion = JSON.parse(
   fs.readFileSync(path.join(projectRoot, `package.json`), `utf-8`),
 ).version;
-const repository = `https://github.com/Pomax/Pomax-s-Markdown-Editor`;
+const repository = `https://github.com/Pomax/markdown-editor`;
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;

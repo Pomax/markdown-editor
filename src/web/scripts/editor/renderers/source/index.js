@@ -7,8 +7,8 @@
 
 /// <reference path="../../../../../types.d.ts" />
 
-import { parser } from '../../../../../parsers/old/dfa-parser.js';
-import { SyntaxNode } from '../../../../../parsers/old/syntax-node.js';
+import { parser } from '../../../../../parser/dfa-parser.js';
+import { SyntaxNode } from '../../../../../parser/syntax-node.js';
 import { absoluteOffsetToCursor } from '../../managers/cursor-persistence.js';
 import { SourceRendererV2Data } from '../../types.js';
 

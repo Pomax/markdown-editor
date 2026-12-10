@@ -1,9 +1,9 @@
 /**
  * @fileoverview Integration tests for switching tabs: after switching back
  * to a tab, the caret is where it was, clicking formatted text marks
- * the toolbar's buttons for that formatting as active, a hidden tab's page
- * stays out of view when it grows, and closing the last tab shows the ToC
- * of the empty document that replaces it.
+ * the toolbar's buttons for that formatting as active, the content area is
+ * not scrolled, a hidden tab's page stays out of view when it grows, and
+ * closing the last tab shows the ToC of the empty document that replaces it.
  */
 
 import fs from 'node:fs';
@@ -226,6 +226,31 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
   await clickInEditor(page, italicEl);
   await expect(italicBtn).toHaveClass(/active/);
   await expect(boldBtn).not.toHaveClass(/active/);
+});
+
+test(`the content area is not scrolled after switching tabs`, async () => {
+  await loadContent(page, readmeContent);
+  await setWritingView(page);
+  const tabs = page.locator(`#tab-bar .tab-button`);
+  const count = await tabs.count();
+
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await expect(tabs).toHaveCount(count + 1);
+  await page.evaluate(() => window.editorAPI?.setContent(`# Short\n\nText`));
+  await expect(page.locator(`#toc-sidebar .toc-active`)).toHaveCount(1);
+
+  await tabs.first().click();
+  await page.waitForTimeout(300);
+  await tabs.last().click();
+  await page.waitForTimeout(300);
+
+  const scrolled = await page.evaluate(() => ({
+    app: document.getElementById(`app`)?.scrollTop,
+    wrapper: document.getElementById(`content-wrapper`)?.scrollTop,
+  }));
+  await tabs.first().click();
+  await page.waitForTimeout(300);
+  expect(scrolled).toEqual({ app: 0, wrapper: 0 });
 });
 
 test(`a hidden tab's page stays out of view after it grows`, async () => {

@@ -9,7 +9,7 @@ import {
   decodeHTMLEntity,
   findMatchedTokenIndices,
   tokenizeInline,
-} from '../../../parsers/old/inline-tokenizer.js';
+} from '../../../parser/inline-tokenizer.js';
 
 /**
  * Given a raw markdown string and an offset into that raw string,

@@ -16,7 +16,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { parser } from '../../../../src/parsers/old/dfa-parser.js';
+import { parser } from '../../../../src/parser/dfa-parser.js';
 import { closeApp, launchApp, projectRoot } from '../../test-utils.js';
 
 const testFile = path.join(projectRoot, `test`, `fixtures`, `images.md`);
@@ -177,7 +177,7 @@ test(`an image that cannot load shows the image-not-found placeholder, and one t
 /**
  * The HTML each HTML element holding HTML of its own was written as, in
  * document order.
- * @param {import('../../../../src/parsers/old/syntax-node.js').SyntaxNode[]} nodes
+ * @param {import('../../../../src/parser/syntax-node.js').SyntaxNode[]} nodes
  * @returns {string[]}
  */
 function writtenHtml(nodes) {

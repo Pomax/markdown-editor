@@ -28,7 +28,7 @@
 
     /* The page of a tab that is not showing. */
     &.tab-hidden {
-        position: absolute;
+        position: fixed;
         width: var(--page-max-width);
         transform: translateX(calc(-100 * var(--page-max-width)));
     }

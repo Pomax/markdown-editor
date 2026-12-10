@@ -1,6 +1,6 @@
 /// <reference path="../../../../types.d.ts" />
 
-import { SyntaxNode } from '../../../../parsers/old/syntax-node.js';
+import { SyntaxNode } from '../../../../parser/syntax-node.js';
 
 /**
  * The text before and after a split of a list item's content, without the

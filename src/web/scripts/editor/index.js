@@ -14,9 +14,9 @@
 /// <reference path="../../../types.d.ts" />
 
 import { EditorData } from './types.js';
-import { collectStyles, parser } from '../../../parsers/old/dfa-parser.js';
-import { SyntaxNode } from '../../../parsers/old/syntax-node.js';
-import { SyntaxTree } from '../../../parsers/old/syntax-tree.js';
+import { collectStyles, parser } from '../../../parser/dfa-parser.js';
+import { SyntaxNode } from '../../../parser/syntax-node.js';
+import { SyntaxTree } from '../../../parser/syntax-tree.js';
 import { ClipboardHandler } from './handlers/clipboard-handler.js';
 import { InputHandler } from './handlers/input-handler.js';
 import { EventHandler } from './handlers/event-handler.js';

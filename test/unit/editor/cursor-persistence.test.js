@@ -13,9 +13,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
-import { parser } from '../../../src/parsers/old/dfa-parser.js';
-import { SyntaxNode } from '../../../src/parsers/old/syntax-node.js';
-import { SyntaxTree } from '../../../src/parsers/old/syntax-tree.js';
+import { parser } from '../../../src/parser/dfa-parser.js';
+import { SyntaxNode } from '../../../src/parser/syntax-node.js';
+import { SyntaxTree } from '../../../src/parser/syntax-tree.js';
 import { TableModal } from '../../../src/web/scripts/editor/content-types/table/table-modal.js';
 import { Editor } from '../../../src/web/scripts/editor/index.js';
 import {

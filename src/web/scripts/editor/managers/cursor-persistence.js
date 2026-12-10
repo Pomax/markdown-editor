@@ -8,8 +8,8 @@
  * persisted to restore the cursor on next launch.
  */
 
-import { SyntaxNode, separatorBetween } from '../../../../parsers/old/syntax-node.js';
-import { SyntaxTree } from '../../../../parsers/old/syntax-tree.js';
+import { SyntaxNode, separatorBetween } from '../../../../parser/syntax-node.js';
+import { SyntaxTree } from '../../../../parser/syntax-tree.js';
 import { TableModal } from '../content-types/table/table-modal.js';
 
 /**

@@ -20,7 +20,7 @@ import {
   setWritingView,
 } from '../../test-utils.js';
 
-import { parser } from '../../../../src/parsers/old/dfa-parser.js';
+import { parser } from '../../../../src/parser/dfa-parser.js';
 
 const readmeContent = fs.readFileSync(path.join(projectRoot, `README.md`), `utf-8`);
 

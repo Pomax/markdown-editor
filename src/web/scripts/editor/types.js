@@ -1,5 +1,5 @@
 /**
- * @typedef {import('../../../parsers/old/syntax-tree.js').SyntaxTree} SyntaxTree
+ * @typedef {import('../../../parser/syntax-tree.js').SyntaxTree} SyntaxTree
  * @typedef {import('./handlers/clipboard-handler.js').ClipboardHandler} ClipboardHandler
  * @typedef {import('./handlers/input-handler.js').InputHandler} InputHandler
  * @typedef {import('./handlers/event-handler.js').EventHandler} EventHandler

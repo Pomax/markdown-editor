@@ -7,9 +7,9 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import { SyntaxNode } from '../../../src/parsers/old/syntax-node.js';
-import { parser } from '../../../src/parsers/old/dfa-parser.js';
-import { SyntaxTree } from '../../../src/parsers/old/syntax-tree.js';
+import { SyntaxNode } from '../../../src/parser/syntax-node.js';
+import { parser } from '../../../src/parser/dfa-parser.js';
+import { SyntaxTree } from '../../../src/parser/syntax-tree.js';
 
 const README = readFileSync(resolve(`README.md`), `utf-8`);
 const README_LINES = README.split(`\n`);

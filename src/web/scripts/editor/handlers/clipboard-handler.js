@@ -19,12 +19,12 @@ const HTML_OPEN_RE = /<([a-z][a-z0-9]*)\b[^>]*>/gi;
  */
 const HTML_CLOSE_RE = /<\/([a-z][a-z0-9]*)\s*>/gi;
 
-import { decodeCharacterReferences } from '../../../../parsers/old/inline-tokenizer.js';
+import { decodeCharacterReferences } from '../../../../parser/inline-tokenizer.js';
 import {
   INLINE_CONTENT_TYPES,
   SyntaxNode,
   separatorBetween,
-} from '../../../../parsers/old/syntax-node.js';
+} from '../../../../parser/syntax-node.js';
 import { ClipboardHandlerData } from '../types.js';
 
 /**

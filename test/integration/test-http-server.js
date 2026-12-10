@@ -47,7 +47,7 @@ export async function startServer(PORT = 0) {
 
     if (urlPath === `/`) urlPath = `/web/index.html`;
 
-    if (urlPath.includes(`/src/parsers`)) {
+    if (urlPath.includes(`/src/parser`)) {
       urlPath = urlPath.replace(`/src`, ``);
     }
 

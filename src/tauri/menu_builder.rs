@@ -32,7 +32,7 @@ use crate::ipc_handler::{FileManagerState, Settings, WebContentsState};
 const SEP: char = std::path::MAIN_SEPARATOR;
 
 /// The repository the About box links to.
-const REPOSITORY_URL: &str = "https://github.com/Pomax/Pomax-s-Markdown-Editor";
+const REPOSITORY_URL: &str = "https://github.com/Pomax/markdown-editor";
 
 /// The Edit shortcuts the page handles itself. On Windows and Linux the
 /// page sees a key before the menu, so these are not registered there,
@@ -1951,7 +1951,7 @@ mod tests {
             about["detail"]
                 .as_str()
                 .unwrap()
-                .contains("github.com/Pomax/Pomax-s-Markdown-Editor")
+                .contains("github.com/Pomax/markdown-editor")
         );
     }
 

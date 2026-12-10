@@ -1,6 +1,6 @@
 /**
  * @fileoverview Unit test for scripts/stage-frontend.js: it stages
- * src/web and src/parsers/old into build/frontend as siblings, dropping
+ * src/web and src/parser into build/frontend as siblings, dropping
  * type declarations and node_modules, writes mermaid brotli-compressed
  * into build beside the staged copy and not into it, and once the build
  * is done the staged copy is deleted with the build folder, which then no
@@ -37,12 +37,9 @@ describe(`stage-frontend`, () => {
   before(() => stage());
   after(() => unstage());
 
-  it(`copies web and parsers/old side by side`, () => {
+  it(`copies web and parser side by side`, () => {
     assert.ok(existsSync(join(dest, `web`, `index.html`)), `web/index.html`);
-    assert.ok(
-      existsSync(join(dest, `parsers`, `old`, `dfa-parser.js`)),
-      `parsers/old/dfa-parser.js`,
-    );
+    assert.ok(existsSync(join(dest, `parser`, `dfa-parser.js`)), `parser/dfa-parser.js`);
   });
 
   it(`omits type declarations and node_modules`, () => {

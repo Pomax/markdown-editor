@@ -11,7 +11,7 @@
 
 /// <reference path="../../../../types.d.ts" />
 
-import { SyntaxNode } from '../../../../parsers/old/syntax-node.js';
+import { SyntaxNode } from '../../../../parser/syntax-node.js';
 import { insertTextAtCursor } from './insert.js';
 import { handleBackspace } from './backspace.js';
 import { handleDelete } from './delete.js';

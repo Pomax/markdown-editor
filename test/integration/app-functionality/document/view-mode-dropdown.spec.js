@@ -18,7 +18,7 @@ import {
   MOD,
   projectRoot,
 } from '../../test-utils.js';
-import { parser } from '../../../../src/parsers/old/dfa-parser.js';
+import { parser } from '../../../../src/parser/dfa-parser.js';
 
 const readmePath = path.join(projectRoot, `README.md`);
 const readmeContent = fs.readFileSync(readmePath, `utf-8`);

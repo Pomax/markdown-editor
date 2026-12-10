@@ -5,12 +5,12 @@
 
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { SyntaxNode } from '../../../src/parsers/old/syntax-node.js';
+import { SyntaxNode } from '../../../src/parser/syntax-node.js';
 import {
   contentSimilarity,
   matchChildren,
   updateMatchedNode,
-} from '../../../src/parsers/old/syntax-tree.js';
+} from '../../../src/parser/syntax-tree.js';
 
 describe(`contentSimilarity`, () => {
   it(`returns 1 for two empty strings`, () => {

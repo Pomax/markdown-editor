@@ -4,8 +4,8 @@
 
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { SyntaxNode } from '../../../src/parsers/old/syntax-node.js';
-import { SyntaxTree } from '../../../src/parsers/old/syntax-tree.js';
+import { SyntaxNode } from '../../../src/parser/syntax-node.js';
+import { SyntaxTree } from '../../../src/parser/syntax-tree.js';
 import { getWordCounts } from '../../../src/web/scripts/utility/word-count/word-count-modal.js';
 
 describe(`getWordCounts`, () => {

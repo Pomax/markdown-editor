@@ -1,7 +1,7 @@
 /**
  * @fileoverview Stages the frontend for a Tauri build.
  *
- * Copies src/web and src/parsers/old into build/frontend as siblings,
+ * Copies src/web and src/parser into build/frontend as siblings,
  * matching the layout the page's relative imports expect, and drops type
  * declarations and node_modules so they never reach the embedded assets.
  * The files the pages load from npm packages go into build/frontend/lib,
@@ -56,7 +56,7 @@ function compress(file) {
 }
 
 /**
- * Clears build/frontend and copies src/web, src/parsers/old and the files
+ * Clears build/frontend and copies src/web, src/parser and the files
  * the pages load from npm packages into it, and writes the compressed ones
  * into build.
  */
@@ -64,7 +64,7 @@ export function stage() {
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
   cpSync(join(root, `src`, `web`), join(dest, `web`), { recursive: true, filter: include });
-  cpSync(join(root, `src`, `parsers`, `old`), join(dest, `parsers`, `old`), {
+  cpSync(join(root, `src`, `parser`), join(dest, `parser`), {
     recursive: true,
     filter: include,
   });
