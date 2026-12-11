@@ -1,18 +1,13 @@
 //! File operations: the recent
 //! files list (dedup, move-to-front, capped at ten), Save As extension
 //! handling that pins Node's `path.extname`, lossy UTF-8 reads that keep a
-//! byte order mark, and the HTML export file names and stylesheet
-//! assembly. The dialog- and disk-driven parts live in the commands.
+//! byte order mark, and the HTML export file name. The dialog- and
+//! disk-driven parts live in the commands.
 
 use std::path::{Path, PathBuf};
 
 /// Maximum number of recent files to remember.
 pub const MAX_RECENT_FILES: usize = 10;
-
-/// The stylesheets that style the exported document, in load order.
-#[allow(dead_code)]
-pub const EXPORT_STYLESHEETS: [&str; 4] =
-    ["main.css", "editor.css", "writing-view.css", "media.css"];
 
 /// The backend file state: the open document path, whether it has
 /// unsaved changes, and the recent files list.
@@ -77,24 +72,6 @@ pub fn export_html_path(current: &Path) -> PathBuf {
     let dir = current.parent().unwrap_or_else(|| Path::new(""));
     let stem = current.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     dir.join(format!("{stem}.html"))
-}
-
-/// The exported stylesheet path: `default.css` next to the document.
-pub fn export_css_path(current: &Path) -> PathBuf {
-    current
-        .parent()
-        .unwrap_or_else(|| Path::new(""))
-        .join("default.css")
-}
-
-/// Assembles the exported `default.css`: the document stylesheets joined
-/// with newlines, followed by any extra CSS.
-pub fn assemble_css(sheets: &[String], extra: &str) -> String {
-    let mut all = sheets.to_vec();
-    if !extra.is_empty() {
-        all.push(extra.to_string());
-    }
-    all.join("\n")
 }
 
 #[cfg(test)]
@@ -162,16 +139,5 @@ mod tests {
             export_html_path(&current),
             PathBuf::from("docs").join("report.html")
         );
-        assert_eq!(
-            export_css_path(&current),
-            PathBuf::from("docs").join("default.css")
-        );
-    }
-
-    #[test]
-    fn assembles_css() {
-        let sheets = vec!["a {}".to_string(), "b {}".to_string()];
-        assert_eq!(assemble_css(&sheets, "c {}"), "a {}\nb {}\nc {}");
-        assert_eq!(assemble_css(&sheets, ""), "a {}\nb {}");
     }
 }

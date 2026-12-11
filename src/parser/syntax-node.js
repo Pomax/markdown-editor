@@ -1,4 +1,9 @@
-import { buildInlineTree, tokenizeInline } from './inline-tokenizer.js';
+import {
+  VOID_HTML_ELEMENTS,
+  buildInlineTree,
+  findMatchedTokenIndices,
+  tokenizeInline,
+} from './inline-tokenizer.js';
 
 /**
  * Node types whose content contains inline formatting and should be
@@ -704,6 +709,353 @@ export class SyntaxNode {
       }
     }
     return result;
+  }
+
+  /**
+   * Converts this node to HTML, with none of the editor's attributes or
+   * classes.  A code block is written as the HTML the code serializer makes
+   * of its content, and a math block or a mermaid code block as what the
+   * math or chart serializer makes of it.  A heading is a link to itself.
+   * An HTML block the writing view hides is left out: a comment, a void
+   * element, and an element with raw content such as a script.
+   * @param {HTMLSerializers} serializers
+   * @param {Map<string, number>} [headingIds] - How many headings were given each id so far.
+   * @returns {string}
+   */
+  toHTML(serializers, headingIds = new Map()) {
+    switch (this.type) {
+      case `heading1`:
+      case `heading2`:
+      case `heading3`:
+      case `heading4`:
+      case `heading5`:
+      case `heading6`: {
+        const level = this.type.slice(-1);
+        const id = SyntaxNode.uniqueHeadingId(this.toBareText(), headingIds);
+        const text = SyntaxNode.inlineToHTML(this.children, false);
+        return `<h${level} id="${id}"><a href="#${id}">${text}</a></h${level}>`;
+      }
+      case `paragraph`:
+        return `<p>${SyntaxNode.inlineToHTML(this.children)}</p>`;
+      case `blockquote`:
+        return `<blockquote>${SyntaxNode.blocksToHTML(this.children, serializers, headingIds)}</blockquote>`;
+      case `code-block`: {
+        const language = this.attributes.language || ``;
+        if (language === `mermaid`) return serializers.chart(this.content);
+        return `<pre><code>${serializers.code(this.content, language)}</code></pre>`;
+      }
+      case `math-block`:
+        return serializers.math(this.content);
+      case `list-item`:
+        return SyntaxNode.listsToHTML([this]).join(``);
+      case `horizontal-rule`:
+        return `<hr>`;
+      case `table`:
+        return SyntaxNode.tableToHTML(this.content);
+      case `html-block`: {
+        const {
+          tagName,
+          openingTag = ``,
+          closingTag = ``,
+          rawContent,
+          html = ``,
+        } = this.attributes;
+        const isVoid = closingTag === `` && this.children.length === 0;
+        if (tagName === `!--` || rawContent !== undefined || isVoid) return ``;
+        const own =
+          this.children.length === 1 &&
+          this.children[0].type === `paragraph` &&
+          this.children[0].attributes.bareText;
+        const content = own
+          ? SyntaxNode.inlineToHTML(this.children[0].children)
+          : SyntaxNode.blocksToHTML(this.children, serializers, headingIds);
+        return `${SyntaxNode.withControls(openingTag)}${SyntaxNode.withControls(html)}${content}${closingTag}`;
+      }
+      default:
+        return SyntaxNode.inlineToHTML([this]);
+    }
+  }
+
+  /**
+   * Joins the HTML of a sequence of sibling block nodes with newlines,
+   * with each run of list items written as the lists it nests into, and
+   * without the blocks that have no HTML.
+   * @param {SyntaxNode[]} blocks
+   * @param {HTMLSerializers} serializers
+   * @param {Map<string, number>} headingIds
+   * @returns {string}
+   */
+  static blocksToHTML(blocks, serializers, headingIds) {
+    /** @type {string[]} */
+    const parts = [];
+    let i = 0;
+    while (i < blocks.length) {
+      if (blocks[i].type === `list-item`) {
+        /** @type {SyntaxNode[]} */
+        const run = [];
+        while (i < blocks.length && blocks[i].type === `list-item`) {
+          run.push(blocks[i]);
+          i++;
+        }
+        parts.push(...SyntaxNode.listsToHTML(run));
+        continue;
+      }
+      const html = blocks[i].toHTML(serializers, headingIds);
+      if (html) parts.push(html);
+      i++;
+    }
+    return parts.join(`\n`);
+  }
+
+  /**
+   * Text with the characters HTML gives a meaning written as character
+   * references.
+   * @param {string} text
+   * @returns {string}
+   */
+  static escapeHTML(text) {
+    return text.replace(/&/g, `&amp;`).replace(/</g, `&lt;`).replace(/>/g, `&gt;`);
+  }
+
+  /**
+   * The HTML of inline nodes.  Without links, a link is written as its
+   * content only.
+   * @param {SyntaxNode[]} children
+   * @param {boolean} [withLinks]
+   * @returns {string}
+   */
+  static inlineToHTML(children, withLinks = true) {
+    const quoted = (/** @type {string} */ value) => value.replace(/"/g, `&quot;`);
+    const escaped = (/** @type {string} */ value) => quoted(SyntaxNode.escapeHTML(value));
+    let html = ``;
+    for (const child of children) {
+      const inner = SyntaxNode.inlineToHTML(child.children, withLinks);
+      switch (child.type) {
+        case `text`:
+          html += SyntaxNode.escapeHTML(child.content);
+          break;
+        case `inline-code`:
+          html += `<code>${SyntaxNode.escapeHTML(child.content)}</code>`;
+          break;
+        case `inline-image`: {
+          const src = escaped(child.attributes.src ?? ``);
+          const alt = escaped(child.attributes.alt ?? ``);
+          html += `<img src="${src}" alt="${alt}">`;
+          break;
+        }
+        case `bold`:
+          html += `<strong>${inner}</strong>`;
+          break;
+        case `bold-italic`:
+          html += `<strong><em>${inner}</em></strong>`;
+          break;
+        case `italic`:
+          html += `<em>${inner}</em>`;
+          break;
+        case `strikethrough`:
+          html += `<del>${inner}</del>`;
+          break;
+        case `link`:
+          html += withLinks
+            ? `<a href="${escaped(child.attributes.href ?? ``)}">${inner}</a>`
+            : inner;
+          break;
+        default: {
+          const tag = child.attributes.tag;
+          if (!tag) break;
+          if (tag === `a` && !withLinks) {
+            html += inner;
+            break;
+          }
+          /** @type {[string, string][]} */
+          const attrs = Object.entries(child.attributes.attrs ?? {}).map(([name, value]) => [
+            name,
+            quoted(value),
+          ]);
+          const text = attrs.length > 0 ? ` ${SyntaxNode.attributeText(attrs)}` : ``;
+          const opening = SyntaxNode.withControls(`<${tag}${text}>`);
+          html += VOID_HTML_ELEMENTS.has(tag) ? opening : `${opening}${inner}</${tag}>`;
+        }
+      }
+    }
+    return html;
+  }
+
+  /**
+   * HTML with `controls` on each `<video>` and `<audio>` tag in it that
+   * was written without them.
+   * @param {string} html
+   * @returns {string}
+   */
+  static withControls(html) {
+    return html.replace(
+      /<(video|audio)\b([^>]*?)(\s*\/?)>/gi,
+      (tag, /** @type {string} */ name, /** @type {string} */ attrs, /** @type {string} */ end) =>
+        /\scontrols(?=[\s=]|$)/i.test(attrs) ? tag : `<${name}${attrs} controls${end}>`,
+    );
+  }
+
+  /**
+   * Inline markdown with each link in it replaced by the link's text.
+   * @param {string} content
+   * @returns {string}
+   */
+  static withoutLinks(content) {
+    const tokens = tokenizeInline(content);
+    const matched = findMatchedTokenIndices(tokens);
+    return tokens
+      .filter((token, index) => {
+        const markdownLink = token.type === `link-open` || token.type === `link-close`;
+        const htmlLink =
+          (token.type === `html-open` || token.type === `html-close`) && token.tag === `a`;
+        return !(matched.has(index) && (markdownLink || htmlLink));
+      })
+      .map((token) => token.raw)
+      .join(``);
+  }
+
+  /**
+   * The id of a heading with the given text: the text in lower case, with
+   * each run of characters that are not letters or digits written as one
+   * hyphen, and a number after it when an earlier heading has the same id.
+   * @param {string} text
+   * @param {Map<string, number>} headingIds - How many headings were given each id so far.
+   * @returns {string}
+   */
+  static uniqueHeadingId(text, headingIds) {
+    const id =
+      text
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, `-`)
+        .replace(/^-|-$/g, ``) || `heading`;
+    const count = (headingIds.get(id) ?? 0) + 1;
+    headingIds.set(id, count);
+    return count === 1 ? id : `${id}-${count}`;
+  }
+
+  /**
+   * Computes, for each item of a run of consecutive list items, how deep
+   * it nests and whether it starts a new list.  An item indented further
+   * than the previous one opens a list inside the previous item; an item
+   * indented less closes lists until the depth matches; a change between
+   * ordered and unordered at the same depth starts a sibling list.
+   *
+   * @param {SyntaxNode[]} items
+   * @returns {ListLayoutEntry[]}
+   */
+  static listLayout(items) {
+    /** @type {{ indent: number, ordered: boolean }[]} */
+    const stack = [];
+    /** @type {ListLayoutEntry[]} */
+    const entries = [];
+    for (const node of items) {
+      const indent = node.attributes.indent || 0;
+      const ordered = !!node.attributes.ordered;
+      while (stack.length > 0 && stack[stack.length - 1].indent > indent) {
+        stack.pop();
+      }
+      const top = stack[stack.length - 1];
+      let startsList = false;
+      if (top && top.indent === indent && top.ordered !== ordered) {
+        stack.pop();
+        stack.push({ indent, ordered });
+        startsList = true;
+      } else if (!top || top.indent < indent) {
+        stack.push({ indent, ordered });
+        startsList = true;
+      }
+      entries.push({ node, depth: stack.length, ordered, startsList });
+    }
+    return entries;
+  }
+
+  /**
+   * The HTML of the top-level lists a run of consecutive list items nests
+   * into.  A checklist item starts with a checkbox that cannot be changed.
+   * @param {SyntaxNode[]} items
+   * @returns {string[]}
+   */
+  static listsToHTML(items) {
+    /** @typedef {{ ordered: boolean, items: { node: SyntaxNode, lists: HTMLList[] }[] }} HTMLList */
+    /** @type {HTMLList[]} */
+    const roots = [];
+    /** @type {HTMLList[]} open lists, index = depth - 1 */
+    const lists = [];
+    for (const entry of SyntaxNode.listLayout(items)) {
+      if (entry.startsList) {
+        lists.length = entry.depth - 1;
+        /** @type {HTMLList} */
+        const list = { ordered: entry.ordered, items: [] };
+        const parent = lists[entry.depth - 2]?.items.at(-1);
+        (parent ? parent.lists : roots).push(list);
+        lists.push(list);
+      } else {
+        lists.length = entry.depth;
+      }
+      lists[entry.depth - 1].items.push({ node: entry.node, lists: [] });
+    }
+    /**
+     * @param {HTMLList} list
+     * @returns {string}
+     */
+    const write = (list) => {
+      const tag = list.ordered ? `ol` : `ul`;
+      const written = list.items.map(({ node, lists: nested }) => {
+        const { checked } = node.attributes;
+        const checkbox =
+          typeof checked === `boolean`
+            ? `<input type="checkbox" disabled${checked ? ` checked` : ``}>`
+            : ``;
+        const content = SyntaxNode.inlineToHTML(node.children);
+        return `<li>${checkbox}${content}${nested.map(write).join(``)}</li>`;
+      });
+      return `<${tag}>${written.join(``)}</${tag}>`;
+    };
+    return roots.map(write);
+  }
+
+  /**
+   * The rows of a markdown table without its separator row: the text of
+   * each row's cells, and whether it is the head row, the table's first
+   * line.
+   * @param {string} content
+   * @returns {{ head: boolean, cells: string[] }[]}
+   */
+  static tableRows(content) {
+    const lines = content.split(`\n`).filter((line) => line.trim());
+    return lines.flatMap((line, i) => {
+      if (/^[\s|:-]+$/.test(line) && line.includes(`-`)) return [];
+      const cells = line
+        .split(`|`)
+        .filter((_, idx, arr) => idx > 0 && idx < arr.length - 1)
+        .map((cell) => cell.trim());
+      return [{ head: i === 0, cells }];
+    });
+  }
+
+  /**
+   * The HTML of a markdown table: its head row in a `thead`, and its other
+   * rows in a `tbody`.
+   * @param {string} content
+   * @returns {string}
+   */
+  static tableToHTML(content) {
+    const rows = SyntaxNode.tableRows(content);
+    const write = (/** @type {boolean} */ head) =>
+      rows
+        .filter((row) => row.head === head)
+        .map((row) => {
+          const tag = head ? `th` : `td`;
+          const cells = row.cells.map((cell) => {
+            const inline = new SyntaxNode(`paragraph`, cell).children;
+            return `<${tag}>${SyntaxNode.inlineToHTML(inline)}</${tag}>`;
+          });
+          return `<tr>${cells.join(``)}</tr>`;
+        })
+        .join(``);
+    const head = write(true);
+    const body = write(false);
+    return `<table>${head ? `<thead>${head}</thead>` : ``}${body ? `<tbody>${body}</tbody>` : ``}</table>`;
   }
 
   /**

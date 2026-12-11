@@ -10,6 +10,30 @@ import { beforeEach, describe, it } from 'node:test';
 import { collectStyles, parser } from '../../../src/parser/dfa-parser.js';
 import { tokenize } from '../../../src/parser/dfa-tokenizer.js';
 
+describe(`Links in headings of a parsed document`, () => {
+  it(`should keep only the text of a link in a heading`, async () => {
+    const tree = await parser.parseDocument(`## This is a [level 2](http://example.com) heading`);
+    assert.strictEqual(tree.children[0].type, `heading2`);
+    assert.strictEqual(tree.children[0].content, `This is a level 2 heading`);
+    assert.strictEqual(tree.toMarkdown(), `## This is a level 2 heading\n`);
+  });
+
+  it(`should keep the formatting of the link's text`, async () => {
+    const tree = await parser.parseDocument(`# A [**bold** link](http://example.com)`);
+    assert.strictEqual(tree.toMarkdown(), `# A **bold** link\n`);
+  });
+
+  it(`should keep only the text of a link in a heading inside a quote`, async () => {
+    const tree = await parser.parseDocument(`> ### A [link](http://example.com)`);
+    assert.strictEqual(tree.toMarkdown(), `> ### A link\n`);
+  });
+
+  it(`should leave a link outside a heading as written`, async () => {
+    const tree = await parser.parseDocument(`A [link](http://example.com)`);
+    assert.strictEqual(tree.toMarkdown(), `A [link](http://example.com)\n`);
+  });
+});
+
 describe(`DFA Tokenizer`, () => {
   it(`should tokenize an empty string to just EOF`, () => {
     const tokens = tokenize(``);

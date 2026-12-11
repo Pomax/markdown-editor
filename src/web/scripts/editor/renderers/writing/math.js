@@ -4,18 +4,27 @@
  */
 
 /**
- * The factor the size of KaTeX's math is multiplied by.
- */
-const MATH_SCALE = 0.85;
-
-/**
  * The LaTeX of the placeholder shown for math KaTeX cannot render.
  */
 const INVALID_MATH = String.raw`\text{invalid Math LaTeX}`;
 
 /**
- * The math KaTeX makes of LaTeX, not editable, at `MATH_SCALE` of the text
- * size, or the INVALID_MATH placeholder for LaTeX KaTeX cannot render.
+ * The HTML of the math KaTeX makes of LaTeX, or of the INVALID_MATH
+ * placeholder for LaTeX KaTeX cannot render.
+ * @param {string} latex
+ * @returns {string}
+ */
+export function mathHTML(latex) {
+  try {
+    return window.katex.renderToString(latex, { displayMode: true });
+  } catch {
+    return window.katex.renderToString(INVALID_MATH, { displayMode: true });
+  }
+}
+
+/**
+ * The math KaTeX makes of LaTeX, not editable, or the INVALID_MATH
+ * placeholder for LaTeX KaTeX cannot render.
  * @param {string} latex
  * @returns {HTMLElement}
  */
@@ -23,11 +32,6 @@ export function renderedMath(latex) {
   const math = document.createElement(`div`);
   math.className = `md-math`;
   math.contentEditable = `false`;
-  math.style.fontSize = `${MATH_SCALE}em`;
-  try {
-    window.katex.render(latex, math, { displayMode: true });
-  } catch {
-    window.katex.render(INVALID_MATH, math, { displayMode: true });
-  }
+  math.innerHTML = mathHTML(latex);
   return math;
 }

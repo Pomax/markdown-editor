@@ -225,13 +225,15 @@ export function collectStyles(tree) {
 class DFAParser {
   /**
    * Parses a whole document, as {@link DFAParser#parse} does, with the CSS
-   * of every style block moved into the tree's style element.
+   * of every style block moved into the tree's style element, and each
+   * link in a heading replaced by the link's text.
    * @param {string} markdown
    * @returns {Promise<SyntaxTree>}
    */
   async parseDocument(markdown) {
     const tree = await this.parse(markdown);
     collectStyles(tree);
+    tree.unlinkHeadings();
     return tree;
   }
 

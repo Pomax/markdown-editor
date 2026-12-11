@@ -53,7 +53,7 @@ Your markdown document, if it's anything like mine, is probably going to end up 
 
 #### You can just dump your doc to HTML.
 
-Want to stick your document online with this editor's styling, plus whatever you added as custom style? Export to HTML and you get a file that has the same file name as your `.md` file, but with an `.html` extension, as well as a `.css` file that it links to. Done, copy those to whatever online spot you need and your audience can read it your writing without ever needing to allow JS on that page.
+Want to stick your document online with this editor's styling, plus whatever you added as custom style? Export to HTML and you get a single file that has the same file name as your `.md` file, but with an `.html` extension, with all of its CSS inside it. Done, copy that to whatever online spot you need and your audience can read it your writing without ever needing to allow JS on that page.
 
 #### Progressive select-all
 

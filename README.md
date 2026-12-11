@@ -2,7 +2,7 @@
 
 A GitHub-flavoured markdown editor proof of concept built using the web stack and running in Tauri (a Rust alternative to Electron), built to make editing _actual_ documents (e.g. 50k+ word documents like [https://pomax.github.io/are-we-flying](https://pomax.github.io/are-we-flying)) relatively painless.
 
-<img src="./editor.png" style="width: 90%;" />
+![](./editor.png)
 
 ## Current version: v3.5.3
 

@@ -1,6 +1,6 @@
 /// <reference path="../../../../types.d.ts" />
 
-import { buildHtmlDocument, pageSettingsCss } from '../../utility/export/html-export.js';
+import { buildHtmlDocument } from '../../utility/export/html-export.js';
 import { PreferencesModal } from '../../utility/preferences/preferences-modal.js';
 import { WordCountModal } from '../../utility/word-count/word-count-modal.js';
 import { MenuHandlerData } from '../types.js';
@@ -175,8 +175,8 @@ export class MenuHandler extends MenuHandlerData {
   }
 
   /**
-   * Handles the Export > HTML action: writes the document as HTML, with
-   * a default.css, next to the current markdown file.
+   * Handles the Export > HTML action: writes the document as HTML next to
+   * the current markdown file.
    */
   async handleExportHtml() {
     if (!window.pageToBackendBridge) return;
@@ -187,10 +187,10 @@ export class MenuHandler extends MenuHandlerData {
       return;
     }
 
-    const html = buildHtmlDocument(this.editor, filePath);
+    const html = await buildHtmlDocument(this.editor, filePath);
     if (!html) return;
 
-    const result = await window.pageToBackendBridge.exportHtml(html, pageSettingsCss());
+    const result = await window.pageToBackendBridge.exportHtml(html);
     if (!result.success) {
       console.warn(result.message);
     }
