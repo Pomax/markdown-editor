@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { run } from '@tauri-apps/cli';
+import { removeUnusedCommands } from './build-executable.js';
 import { removeBuildLeftovers } from './build-leftovers.js';
 
 const thisFile = fileURLToPath(import.meta.url);
@@ -47,7 +48,10 @@ export const X11_RUNNER_BINARY = join(TEST_TARGET_DIR, `debug`, `x11-runner`);
 export async function buildTestApp() {
   process.env.CARGO_TARGET_DIR = TEST_TARGET_DIR;
   try {
-    await run([`build`, `--debug`, `--no-bundle`, `--features`, `test-hooks`], `build-test-app`);
+    await run(
+      [`build`, `--debug`, `--no-bundle`, `--features`, `test-hooks`, ...removeUnusedCommands()],
+      `build-test-app`,
+    );
   } finally {
     removeBuildLeftovers();
   }

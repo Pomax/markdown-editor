@@ -26,7 +26,7 @@ jobs:
           components: rustfmt
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: pwsh
-      - run: npm ci --ignore-scripts && npm run setup && npm test
+      - run: npm ci --ignore-scripts && npm run postinstall && npm run setup && npm test
 
   test-macos:
     needs: check-label
@@ -45,7 +45,7 @@ jobs:
           displayplacer list
           displayplacer "id:$(displayplacer list | grep -m1 'Persistent screen id' | cut -d' ' -f4) res:1600x1200"
           displayplacer list | grep -m1 'Resolution:'
-          npm ci --ignore-scripts && npm run setup && npm test
+          npm ci --ignore-scripts && npm run postinstall && npm run setup && npm test
 
   test-linux:
     needs: check-label
@@ -60,4 +60,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - run: npm ci --ignore-scripts && npm run setup && npm test
+      - run: npm ci --ignore-scripts && npm run postinstall && npm run setup && npm test
