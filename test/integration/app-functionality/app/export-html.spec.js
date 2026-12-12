@@ -1,17 +1,21 @@
 /**
  * @fileoverview Integration test for File > Export > HTML.
  *
- * Exporting writes `<name>.html` and `default.css` next to the loaded
- * markdown file, asking nothing when there is no such HTML file yet. The
- * HTML declares utf-8, uses the document's first heading as its title,
- * and links the stylesheet. The document's CSS is in a style element in
- * the head. An image written with a relative path keeps
- * that path in the export, whatever URL the page loaded it through. A
- * `<video>` or `<audio>` written without `controls` is saved without them
- * and exported with them. The export carries none of the marks on images,
- * video and audio that could not load. When
- * the HTML file exists, a box asks whether to replace it: Cancel writes
- * nothing, Replace writes both files.
+ * Exporting writes `<name>.html` next to the loaded markdown file, and no
+ * stylesheet, asking nothing when there is no such HTML file yet. The HTML
+ * declares utf-8 and uses the document's first heading as its title. It is
+ * written from the syntax tree, with none of the editor's attributes or
+ * classes, and each heading is a link to itself. Its CSS is in style
+ * elements in the head, in this order: the editor's CSS for documents, the
+ * CSS for highlighted code, for math and for charts, each only when the
+ * document has such blocks, and the document's own CSS. A code block is
+ * written highlighted, a math block as the math KaTeX makes of it, and a
+ * mermaid block as the chart mermaid draws, with no style element in the
+ * body. An image written with a relative path keeps that path. A `<video>`
+ * or `<audio>` written without `controls` is saved without them and
+ * exported with them. The export carries none of the marks on images,
+ * video and audio that could not load. When the HTML file exists, a box
+ * asks whether to replace it: Cancel writes nothing, Replace writes it.
  */
 
 import fs from 'node:fs/promises';
@@ -81,6 +85,25 @@ async function messageBoxCount() {
   return (await app.messageBoxes()).length;
 }
 
+/**
+ * The CSS of each style element in the head of an HTML document, in order.
+ * @param {string} html
+ * @returns {string[]}
+ */
+function headStyles(html) {
+  const head = html.slice(0, html.indexOf(`</head>`));
+  return [...head.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((match) => match[1]);
+}
+
+/**
+ * An HTML document from its body on.
+ * @param {string} html
+ * @returns {string}
+ */
+function bodyOf(html) {
+  return html.slice(html.indexOf(`<body>`));
+}
+
 /** The content of an HTML file that was there before the export. */
 const OLD_EXPORT = `<p>an earlier export</p>`;
 
@@ -114,7 +137,7 @@ function replaceBox(fileName) {
   };
 }
 
-test(`export writes the HTML and default.css next to the markdown file`, async () => {
+test(`export writes the HTML next to the markdown file, and no stylesheet`, async () => {
   // Record the path handed to the OS file browser instead of opening it.
   await app.recordRevealedItems();
   const shownBefore = await messageBoxCount();
@@ -122,26 +145,29 @@ test(`export writes the HTML and default.css next to the markdown file`, async (
   await app.sendMenuAction(`file:exportHtml`);
 
   await expect.poll(() => exists(htmlFile), { timeout: 5000 }).toBe(true);
-  await expect.poll(() => exists(cssFile), { timeout: 5000 }).toBe(true);
   expect(await messageBoxCount()).toBe(shownBefore);
 
   const html = await fs.readFile(htmlFile, `utf-8`);
   expect(html.startsWith(`<!DOCTYPE html>`)).toBe(true);
   expect(html).toContain(`<meta charset="utf-8">`);
   expect(html).toContain(`<title>Lorem Ipsum</title>`);
-  expect(html).toContain(`<link rel="stylesheet" href="default.css">`);
-  expect(html).toContain(`class="editor writing-view"`);
-  expect(html).toContain(`class="md-heading2"`);
+  expect(html).not.toContain(`<link`);
+  expect(html).toMatch(/<h([1-6]) id="lorem-ipsum"><a href="#lorem-ipsum">Lorem Ipsum<\/a><\/h\1>/);
   expect(html).toContain(`Main text`);
-  expect(html).not.toContain(`contenteditable="true"`);
+  expect(bodyOf(html)).not.toMatch(/data-node-id|contenteditable|class="|<style/);
 
-  const css = await fs.readFile(cssFile, `utf-8`);
-  expect(css).toContain(`.editor {`);
-  expect(css).toContain(`.writing-view {`);
-  expect(css).toContain(`--page-max-width`);
+  const styles = headStyles(html);
+  expect(styles).toHaveLength(1);
+  expect(styles[0]).toContain(`--page-max-width`);
+  expect(styles[0]).not.toMatch(/\.editor|\.writing-view|\.md-|data-node-id/);
+  expect(styles[0]).toContain(`:root { background-color: var(--color-bg-secondary); }`);
+  expect(styles[0]).toContain(`box-shadow: var(--shadow-page);`);
+  expect(styles[0]).toContain(`--shadow-page:`);
+  expect(styles[0]).toContain(`body:scope { margin: var(--spacing-lg) auto; }`);
 
   const shownItem = await app.revealedItem();
   expect(shownItem).toBe(htmlFile);
+  expect(await exists(cssFile)).toBe(false);
 });
 
 test(`export keeps the relative src of images`, async () => {
@@ -210,6 +236,44 @@ test(`export carries the document's CSS`, async ({}, testInfo) => {
   );
 });
 
+test(`export writes highlighted code, math and charts, with the CSS of each in a style element of its own`, async ({}, testInfo) => {
+  const markdown = testInfo.outputPath(`blocks.md`);
+  const html = testInfo.outputPath(`blocks.html`);
+  const chart = (/** @type {string} */ to) => `\`\`\`mermaid\ngraph TD\nA-->${to}\n\`\`\``;
+  await fs.writeFile(
+    markdown,
+    [
+      `# Blocks`,
+      `<style>\nh1 { color: rgb(1, 2, 3); }\n</style>`,
+      `\`\`\`js\nconst a = 1;\n\`\`\``,
+      `\\[\nx^2\n\\]`,
+      chart(`B`),
+      chart(`C`),
+    ].join(`\n\n`),
+  );
+  await openFile(markdown);
+
+  await app.sendMenuAction(`file:exportHtml`);
+  await expect.poll(() => exists(html), { timeout: 30000 }).toBe(true);
+  const written = await fs.readFile(html, `utf-8`);
+
+  const body = bodyOf(written);
+  expect(body).toContain(`<span class="sh-keyword">const</span>`);
+  expect(body).toContain(`class="katex-display"`);
+  expect(body).toMatch(/<svg [^>]*\bid="chart-1"/);
+  expect(body).toMatch(/<svg [^>]*\bid="chart-2"/);
+  expect(body).not.toMatch(/<style|mermaid-\d|data-node-id|graph TD/);
+
+  const styles = headStyles(written);
+  expect(styles).toHaveLength(5);
+  expect(styles[0]).toContain(`--page-max-width`);
+  expect(styles[1]).toContain(`.sh-keyword`);
+  expect(styles[2]).toContain(`.katex`);
+  expect(styles[2]).not.toContain(`url(fonts/`);
+  expect(styles[3]).toContain(`:is(#chart-1, #chart-2)`);
+  expect(styles[4]).toContain(`h1 { color: rgb(1, 2, 3); }`);
+});
+
 test(`export asks before replacing an existing HTML file, and Cancel writes nothing`, async ({}, testInfo) => {
   const { markdown, html, css } = await documentWithExport(testInfo, `cancelled`);
   await openFile(markdown);
@@ -238,5 +302,5 @@ test(`export replaces an existing HTML file when told to`, async ({}, testInfo) 
   await expect
     .poll(() => fs.readFile(html, `utf-8`), { timeout: 5000 })
     .toContain(`<title>Lorem Ipsum</title>`);
-  expect(await exists(css)).toBe(true);
+  expect(await exists(css)).toBe(false);
 });

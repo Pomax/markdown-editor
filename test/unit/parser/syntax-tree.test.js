@@ -6,6 +6,187 @@ import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
 import { SyntaxNode } from '../../../src/parser/syntax-node.js';
 import { SyntaxTree } from '../../../src/parser/syntax-tree.js';
+import { parser } from '../../../src/parser/dfa-parser.js';
+
+/**
+ * Serializers that write what they were given, in place of the syntax
+ * highlighter, KaTeX and mermaid.
+ * @returns {HTMLSerializers}
+ */
+function serializers() {
+  return {
+    code: (source, language) => `[code ${language}:${source}]`,
+    math: (latex) => `<span>[math ${latex}]</span>`,
+    chart: (source) => `<svg>[chart ${source}]</svg>`,
+  };
+}
+
+/**
+ * The HTML of a tree holding the given blocks.
+ * @param {SyntaxNode[]} blocks
+ * @returns {string}
+ */
+function htmlOf(blocks) {
+  const tree = new SyntaxTree();
+  for (const block of blocks) tree.appendChild(block);
+  return tree.toHTML(serializers());
+}
+
+/**
+ * A list item node.
+ * @param {string} content
+ * @param {NodeAttributes} attributes
+ * @returns {SyntaxNode}
+ */
+function listItem(content, attributes) {
+  const item = new SyntaxNode(`list-item`, content);
+  item.attributes = attributes;
+  return item;
+}
+
+describe(`toHTML`, () => {
+  it(`should write a heading as a link to itself`, () => {
+    assert.strictEqual(
+      htmlOf([new SyntaxNode(`heading2`, `This is a level 2 heading`)]),
+      `<h2 id="this-is-a-level-2-heading"><a href="#this-is-a-level-2-heading">This is a level 2 heading</a></h2>`,
+    );
+  });
+
+  it(`should write only the text of a link in a heading`, () => {
+    assert.strictEqual(
+      htmlOf([new SyntaxNode(`heading2`, `This is a [level 2](http://example.com) heading`)]),
+      `<h2 id="this-is-a-level-2-heading"><a href="#this-is-a-level-2-heading">This is a level 2 heading</a></h2>`,
+    );
+  });
+
+  it(`should give headings with the same text different ids`, () => {
+    assert.strictEqual(
+      htmlOf([new SyntaxNode(`heading1`, `Same`), new SyntaxNode(`heading2`, `Same`)]),
+      `<h1 id="same"><a href="#same">Same</a></h1>\n<h2 id="same-2"><a href="#same-2">Same</a></h2>`,
+    );
+  });
+
+  it(`should write inline formatting as plain elements`, () => {
+    const content = `A **bold** *italic* ~~struck~~ \`code\` [link](http://example.com) ![alt](image.png) <sub>low</sub>`;
+    assert.strictEqual(
+      htmlOf([new SyntaxNode(`paragraph`, content)]),
+      `<p>A <strong>bold</strong> <em>italic</em> <del>struck</del> <code>code</code> <a href="http://example.com">link</a> <img src="image.png" alt="alt"> <sub>low</sub></p>`,
+    );
+  });
+
+  it(`should escape text`, () => {
+    assert.strictEqual(
+      htmlOf([new SyntaxNode(`paragraph`, `1 < 2 & 3 > 2`)]),
+      `<p>1 &lt; 2 &amp; 3 &gt; 2</p>`,
+    );
+  });
+
+  it(`should nest lists`, () => {
+    assert.strictEqual(
+      htmlOf([
+        listItem(`one`, { indent: 0 }),
+        listItem(`two`, { indent: 1, ordered: true }),
+        listItem(`three`, { indent: 0 }),
+      ]),
+      `<ul><li>one<ol><li>two</li></ol></li><li>three</li></ul>`,
+    );
+  });
+
+  it(`should write checklist items with a checkbox`, () => {
+    assert.strictEqual(
+      htmlOf([
+        listItem(`done`, { indent: 0, checked: true }),
+        listItem(`open`, { indent: 0, checked: false }),
+      ]),
+      `<ul><li><input type="checkbox" disabled checked>done</li><li><input type="checkbox" disabled>open</li></ul>`,
+    );
+  });
+
+  it(`should write a quote with its blocks inside it`, () => {
+    const quote = new SyntaxNode(`blockquote`, ``);
+    quote.appendChild(new SyntaxNode(`paragraph`, `quoted`));
+    assert.strictEqual(htmlOf([quote]), `<blockquote><p>quoted</p></blockquote>`);
+  });
+
+  it(`should write a horizontal rule`, () => {
+    assert.strictEqual(htmlOf([new SyntaxNode(`horizontal-rule`, `---`)]), `<hr>`);
+  });
+
+  it(`should write a table with a head and a body`, () => {
+    const table = new SyntaxNode(`table`, `| a | b |\n| --- | --- |\n| 1 | **2** |`);
+    assert.strictEqual(
+      htmlOf([table]),
+      `<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td><strong>2</strong></td></tr></tbody></table>`,
+    );
+  });
+
+  it(`should write a code block as what the code serializer makes of it`, () => {
+    const code = new SyntaxNode(`code-block`, `let a = 1;`);
+    code.attributes = { language: `js`, fenceCount: 3 };
+    assert.strictEqual(htmlOf([code]), `<pre><code>[code js:let a = 1;]</code></pre>`);
+  });
+
+  it(`should write a math block as what the math serializer makes of it`, () => {
+    assert.strictEqual(htmlOf([new SyntaxNode(`math-block`, `x^2`)]), `<span>[math x^2]</span>`);
+  });
+
+  it(`should write a mermaid code block as what the chart serializer makes of it`, () => {
+    const chart = new SyntaxNode(`code-block`, `graph TD`);
+    chart.attributes = { language: `mermaid`, fenceCount: 3 };
+    assert.strictEqual(htmlOf([chart]), `<svg>[chart graph TD]</svg>`);
+  });
+
+  it(`should write an HTML block as the element it was written as`, async () => {
+    const tree = await parser.parseDocument(`<div class="note">\n\nText\n\n</div>`);
+    assert.strictEqual(tree.toHTML(serializers()), `<div class="note"><p>Text</p></div>`);
+  });
+
+  it(`should write an HTML element holding its own content`, async () => {
+    const tree = await parser.parseDocument(`<center>some **bold** text</center>`);
+    assert.strictEqual(
+      tree.toHTML(serializers()),
+      `<center>some <strong>bold</strong> text</center>`,
+    );
+  });
+
+  it(`should write details and its summary as those elements`, async () => {
+    const tree = await parser.parseDocument(
+      `<details>\n\n<summary>Sum</summary>\n\nBody\n\n</details>`,
+    );
+    assert.strictEqual(
+      tree.toHTML(serializers()),
+      `<details><summary>Sum</summary>\n<p>Body</p></details>`,
+    );
+  });
+
+  it(`should give video and audio controls`, async () => {
+    const tree = await parser.parseDocument(
+      `<video src="a.mp4"></video>\n\nAn inline <audio src="a.wav"></audio> element.`,
+    );
+    assert.strictEqual(
+      tree.toHTML(serializers()),
+      `<video src="a.mp4" controls></video>\n<p>An inline <audio src="a.wav" controls></audio> element.</p>`,
+    );
+  });
+
+  it(`should leave out scripts, comments and the document's style element`, async () => {
+    const tree = await parser.parseDocument(
+      `# Title\n\n<style>\nh1 { color: red; }\n</style>\n\n<script>\nalert(1)\n</script>\n\n<!-- note -->\n\nText`,
+    );
+    assert.strictEqual(
+      tree.toHTML(serializers()),
+      `<h1 id="title"><a href="#title">Title</a></h1>\n<p>Text</p>`,
+    );
+  });
+
+  it(`should write no editor markup`, async () => {
+    const tree = await parser.parseDocument(
+      `# Title\n\nA **bold** [link](http://example.com).\n\n- [x] item\n\n> quote\n\n\`\`\`js\nlet a;\n\`\`\`\n\n| a |\n| --- |\n| 1 |`,
+    );
+    const html = tree.toHTML(serializers());
+    assert.doesNotMatch(html, /data-|class=|contenteditable|node-\d/);
+  });
+});
 
 describe(`SyntaxNode`, () => {
   describe(`constructor`, () => {

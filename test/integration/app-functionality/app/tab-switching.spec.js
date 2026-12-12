@@ -256,8 +256,8 @@ test(`the content area is not scrolled after switching tabs`, async () => {
 test(`a hidden tab's page stays out of view after it grows`, async () => {
   await loadContent(page, `# Hidden\n\nText`);
   await setWritingView(page);
-  const hidden = await page.locator(`.editor:not(.tab-hidden)`).elementHandle();
-  if (!hidden) throw new Error(`no visible page`);
+  const hidden = page.locator(`.editor`, { hasText: `Hidden` });
+  await expect(hidden).not.toHaveClass(/tab-hidden/);
 
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
   await expect.poll(() => hidden.evaluate((el) => el.classList.contains(`tab-hidden`))).toBe(true);

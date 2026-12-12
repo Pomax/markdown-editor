@@ -163,6 +163,42 @@ html, body {
     padding: var(--spacing-lg);
 }
 
+.editor {
+    caret-color: var(--color-primary);
+    /* Each page is drawn in a compositor layer of its own. */
+    will-change: transform;
+
+    &:focus {
+        outline: none;
+        box-shadow: var(--shadow-page-focused);
+    }
+
+    &.focused {
+        box-shadow: var(--shadow-page-focused);
+    }
+
+    /* The page of a tab that is not showing. */
+    &.tab-hidden {
+        position: fixed;
+        width: var(--page-max-width);
+        transform: translateX(calc(-100 * var(--page-max-width)));
+    }
+}
+
+.editor-resize-handle {
+    position: fixed;
+    width: 6px;
+    cursor: ew-resize;
+    z-index: 10;
+
+    &:hover,
+    &.dragging {
+        background: var(--color-primary);
+        opacity: var(--handle-hover-opacity);
+        border-radius: var(--radius-sm);
+    }
+}
+
 ::selection {
     background-color: var(--color-primary);
     color: var(--color-on-primary);

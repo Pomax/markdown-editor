@@ -93,11 +93,14 @@ test.describe(`Math blocks in the writing view`, () => {
     const editor = page.locator(`#editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
 
-    const offset = await editor.locator(`.md-math-block .md-math`).evaluate((math) => {
-      const base = math.querySelector(`.katex-html > *`);
-      return Math.round(
-        (base?.getBoundingClientRect().left ?? -1) - math.getBoundingClientRect().left,
-      );
+    const offset = await editor.locator(`.md-math-block .katex-display`).evaluate((box) => {
+      const base = box.querySelector(`.katex-html > *`);
+      const style = getComputedStyle(box);
+      const inside =
+        box.getBoundingClientRect().left +
+        Number.parseFloat(style.borderLeftWidth) +
+        Number.parseFloat(style.paddingLeft);
+      return Math.round((base?.getBoundingClientRect().left ?? -1) - inside);
     });
     expect(offset).toBe(0);
   });

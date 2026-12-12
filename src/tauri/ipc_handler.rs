@@ -21,14 +21,6 @@ pub type FileManagerState = Mutex<FileManager>;
 /// The key of the redo setting.
 const REDO_WITH_SHIFT_Z: &str = "redoWithShiftZ";
 
-/// The document stylesheets embedded for HTML export, in load order.
-const EXPORT_CSS: [&str; 4] = [
-    include_str!("../web/styles/main.css"),
-    include_str!("../web/styles/editor.css"),
-    include_str!("../web/styles/writing-view.css"),
-    include_str!("../web/styles/media.css"),
-];
-
 /// Emits a `menu:action` event with `{ action, args }` to the page, or
 /// queues it until the bridge reports ready for the current page.
 pub fn emit_menu_action(
@@ -334,18 +326,13 @@ pub(crate) fn load_path(app: &AppHandle, file_path: &str) -> Value {
     }
 }
 
-/// `file:exportHtml`: writes the HTML and a default.css next to the
-/// current document, then reveals the HTML file. When the HTML file
+/// `file:exportHtml`: writes the HTML next to the current document,
+/// then reveals the HTML file. When the HTML file
 /// already exists, a box first asks whether to replace it, and Cancel
 /// writes nothing. Takes the app handle rather than the managed state,
 /// because an async command's future may not borrow it.
 #[tauri::command]
-pub async fn file_export_html(
-    html: String,
-    extra_css: String,
-    window: WebviewWindow,
-    app: AppHandle,
-) -> Value {
+pub async fn file_export_html(html: String, window: WebviewWindow, app: AppHandle) -> Value {
     let current = app
         .state::<FileManagerState>()
         .lock()
@@ -357,7 +344,6 @@ pub async fn file_export_html(
     };
     let current = std::path::Path::new(&current);
     let html_path = crate::file_manager::export_html_path(current);
-    let css_path = crate::file_manager::export_css_path(current);
     if html_path.exists() {
         let name = html_path
             .file_name()
@@ -367,11 +353,6 @@ pub async fn file_export_html(
         if !crate::message_box::export_replaces(response) {
             return json!({ "success": false, "message": "Export canceled" });
         }
-    }
-    let sheets: Vec<String> = EXPORT_CSS.iter().map(|sheet| sheet.to_string()).collect();
-    let css = crate::file_manager::assemble_css(&sheets, &extra_css);
-    if let Err(error) = std::fs::write(&css_path, css) {
-        return json!({ "success": false, "message": format!("Failed to export HTML: {error}") });
     }
     if let Err(error) = std::fs::write(&html_path, html) {
         return json!({ "success": false, "message": format!("Failed to export HTML: {error}") });

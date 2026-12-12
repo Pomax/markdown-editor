@@ -141,12 +141,12 @@
         margin-top: var(--button-bar-height, 0px);
     }
 
-    &:has(> .toolbar[data-position="right"]:not(.docked)) .editor {
-        margin-right: var(--button-bar-width, 0px);
-    }
-
     &:has(> .toolbar[data-position="bottom"]:not(.docked)) .editor {
         margin-bottom: var(--button-bar-height, 0px);
+    }
+
+    &:has(> .toolbar[data-position="right"]:not(.docked)) .editor {
+        margin-right: var(--button-bar-width, 0px);
     }
 
     &:has(> .toolbar[data-position="left"]:not(.docked)) .editor {

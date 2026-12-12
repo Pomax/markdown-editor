@@ -1,0 +1,52 @@
+/**
+ * The CSS of highlighted code in a document.
+ */
+
+@scope (.writing-view) {
+    .sh-keyword {
+        color: var(--sh-keyword);
+        font-weight: var(--font-weight-semibold);
+    }
+
+    .sh-string {
+        color: var(--sh-string);
+    }
+
+    .sh-comment {
+        color: var(--sh-comment);
+        font-style: italic;
+    }
+
+    .sh-number {
+        color: var(--sh-number);
+    }
+
+    .sh-operator {
+        color: var(--sh-operator);
+    }
+
+    .sh-punctuation {
+        color: var(--sh-punctuation);
+    }
+
+    .sh-function {
+        color: var(--sh-function);
+    }
+
+    .sh-type {
+        color: var(--sh-type);
+    }
+
+    .sh-constant {
+        color: var(--sh-constant);
+    }
+
+    .sh-attribute {
+        color: var(--sh-attribute);
+    }
+
+    .sh-tag {
+        color: var(--sh-tag);
+        font-weight: var(--font-weight-semibold);
+    }
+}

@@ -12,7 +12,7 @@
 // Void HTML elements (self-closing, no closing tag needed)
 
 /** @type {Set<string>} */
-const VOID_HTML_ELEMENTS = new Set([
+export const VOID_HTML_ELEMENTS = new Set([
   `area`,
   `base`,
   `br`,

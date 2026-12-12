@@ -172,6 +172,20 @@ function tokeniseGeneric(code, lang) {
 }
 
 /**
+ * The tokens of source code in a language, or the code as one text token
+ * when the language is not recognised.
+ *
+ * @param {string} code     - The source code to tokenise.
+ * @param {string} language - The language identifier (e.g. 'js', 'python').
+ * @returns {Array<{type: TokenType, text: string}>}
+ */
+export function highlightTokens(code, language) {
+  const lang = LANGUAGES.get(language.toLowerCase());
+  if (!lang) return [{ type: `text`, text: code }];
+  return lang.tokenise ? lang.tokenise(code, lang) : tokeniseGeneric(code, lang);
+}
+
+/**
  * Highlights source code and returns a DocumentFragment containing
  * `<span class="sh-{tokenType}">` elements and plain text nodes.
  *
@@ -190,14 +204,7 @@ export function highlight(code, language) {
     return fragment;
   }
 
-  const lang = LANGUAGES.get(language.toLowerCase());
-
-  if (!lang) {
-    fragment.appendChild(document.createTextNode(code));
-    return fragment;
-  }
-
-  const tokens = lang.tokenise ? lang.tokenise(code, lang) : tokeniseGeneric(code, lang);
+  const tokens = highlightTokens(code, language);
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];

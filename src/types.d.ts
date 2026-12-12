@@ -186,7 +186,7 @@ interface PageToBackendBridge {
     drawMermaid?(source: string): Promise<{ svg: string | null } | { error: string }>;
     saveFile(content: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
     saveFileAs(content: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
-    exportHtml(html: string, extraCss: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
+    exportHtml(html: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
     loadFile(): Promise<{ success: boolean; content?: string; filePath?: string; message?: string }>;
     loadFilePath(filePath: string): Promise<{ success: boolean; content?: string; filePath?: string; message?: string }>;
     newFile(): Promise<{ success: boolean }>;
@@ -226,6 +226,19 @@ interface ListLayoutEntry {
     ordered: boolean;
     /** Whether this item opens a new list element. */
     startsList: boolean;
+}
+
+/**
+ * What writes, as HTML, the blocks of a syntax tree that are not written
+ * as their source.
+ */
+interface HTMLSerializers {
+    /** The HTML of a code block's content, highlighted. */
+    code(source: string, language: string): string;
+    /** The HTML of a math block. */
+    math(latex: string): string;
+    /** The HTML of the chart drawn from a mermaid code block's source. */
+    chart(source: string): string;
 }
 
 /**
@@ -589,7 +602,7 @@ interface Formatter {
 interface Window {
     editorAPI?: EditorAPI;
     pageToBackendBridge?: PageToBackendBridge;
-    katex: { render(tex: string, element: HTMLElement, options?: { displayMode?: boolean }): void };
+    katex: { renderToString(tex: string, options?: { displayMode?: boolean }): string };
     mermaid: {
         initialize(config: { startOnLoad?: boolean }): void;
         render(id: string, text: string): Promise<{ svg: string }>;

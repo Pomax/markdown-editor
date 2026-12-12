@@ -223,8 +223,7 @@
     loadFilePath: (/** @type {string} */ filePath) => invoke(`file_load_path`, { filePath }),
     saveFile: (/** @type {string} */ content) => invoke(`file_save`, { content }),
     saveFileAs: (/** @type {string} */ content) => invoke(`file_save_as`, { content }),
-    exportHtml: (/** @type {string} */ html, /** @type {string} */ extraCss) =>
-      invoke(`file_export_html`, { html, extraCss }),
+    exportHtml: (/** @type {string} */ html) => invoke(`file_export_html`, { html }),
     setUnsavedChanges: (/** @type {boolean} */ hasChanges) =>
       invoke(`file_set_unsaved_changes`, { hasChanges }),
     confirmClose: () => invoke(`file_confirm_close`),

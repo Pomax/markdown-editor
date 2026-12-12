@@ -4,6 +4,7 @@
  * checkboxes, and the re-rendering of the runs a change touches.
  */
 
+import { SyntaxNode } from '../../../../../parser/syntax-node.js';
 import { renderInlineContent } from './inline.js';
 
 /**
@@ -39,42 +40,6 @@ export function removeEmptyLists(el, blockParent) {
 }
 
 /**
- * Computes, for each item of a run of consecutive list items, how deep
- * it nests and whether it starts a new list.  An item indented further
- * than the previous one opens a list inside the previous item; an item
- * indented less closes lists until the depth matches; a change between
- * ordered and unordered at the same depth starts a sibling list.
- *
- * @param {SyntaxNode[]} items
- * @returns {ListLayoutEntry[]}
- */
-function layoutListRun(items) {
-  /** @type {{ indent: number, ordered: boolean }[]} */
-  const stack = [];
-  /** @type {ListLayoutEntry[]} */
-  const entries = [];
-  for (const node of items) {
-    const indent = node.attributes.indent || 0;
-    const ordered = !!node.attributes.ordered;
-    while (stack.length > 0 && stack[stack.length - 1].indent > indent) {
-      stack.pop();
-    }
-    const top = stack[stack.length - 1];
-    let startsList = false;
-    if (top && top.indent === indent && top.ordered !== ordered) {
-      stack.pop();
-      stack.push({ indent, ordered });
-      startsList = true;
-    } else if (!top || top.indent < indent) {
-      stack.push({ indent, ordered });
-      startsList = true;
-    }
-    entries.push({ node, depth: stack.length, ordered, startsList });
-  }
-  return entries;
-}
-
-/**
  * @param {import('./index.js').WritingRenderer} renderer
  * @param {SyntaxNode[]} items
  * @param {string | undefined} currentNodeId - The focused node's id
@@ -85,7 +50,7 @@ export function renderListRun(renderer, items, currentNodeId) {
   const roots = [];
   /** @type {HTMLElement[]} open list elements, index = depth - 1 */
   const lists = [];
-  for (const entry of layoutListRun(items)) {
+  for (const entry of SyntaxNode.listLayout(items)) {
     if (entry.startsList) {
       lists.length = entry.depth - 1;
       const list = document.createElement(entry.ordered ? `ol` : `ul`);
@@ -116,7 +81,7 @@ function computeListDepth(siblings, node) {
   const idx = siblings.indexOf(node);
   let start = idx;
   while (start > 0 && siblings[start - 1].type === `list-item`) start--;
-  const entries = layoutListRun(siblings.slice(start, idx + 1));
+  const entries = SyntaxNode.listLayout(siblings.slice(start, idx + 1));
   return entries[entries.length - 1].depth;
 }
 

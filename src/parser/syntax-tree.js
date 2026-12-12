@@ -768,6 +768,34 @@ export class SyntaxTree {
   }
 
   /**
+   * Converts the tree to HTML: its blocks as {@link SyntaxNode#toHTML}
+   * writes them, without the style element.
+   * @param {HTMLSerializers} serializers
+   * @returns {string}
+   */
+  toHTML(serializers) {
+    return SyntaxNode.blocksToHTML(this.children, serializers, new Map());
+  }
+
+  /**
+   * Replaces each link in a heading, at any depth, with the link's text.
+   */
+  unlinkHeadings() {
+    /** @param {SyntaxNode[]} nodes */
+    const visit = (nodes) => {
+      for (const node of nodes) {
+        if (/^heading[1-6]$/.test(node.type)) {
+          const content = SyntaxNode.withoutLinks(node.content);
+          if (content !== node.content) node.content = content;
+        } else if (!INLINE_CONTENT_TYPES.has(node.type)) {
+          visit(node.children);
+        }
+      }
+    };
+    visit(this.children);
+  }
+
+  /**
    * Returns the plain visible text of the entire document with all
    * formatting and syntax stripped.  Used by the search system for
    * writing-view matching.

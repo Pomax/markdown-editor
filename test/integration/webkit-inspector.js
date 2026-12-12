@@ -225,28 +225,28 @@ export class WebKitInspector {
    * Evaluates an expression in the page as a user gesture, as Playwright's
    * evaluate does, waits for it if it is a promise, and resolves with its
    * value, or rejects with the text of what it threw. The expression runs
-   * during the call itself, where the gesture holds. The value comes back
-   * as JSON, as `returnByValue` gives it.
+   * during the call itself, where the gesture holds, and the page answers
+   * that same call with the value: a task the expression queues in the
+   * page runs after the answer is sent. The value comes back as JSON, as
+   * `returnByValue` gives it.
    * @param {string} expression
    * @returns {Promise<any>}
    */
   async evaluate(expression) {
     const settled = `(() => { try { return Promise.resolve((${expression})); } catch (error) { return Promise.reject(error); } })().catch((error) => { throw String(error && error.stack ? error.stack : error); })`;
-    const evaluated = await this.send(`Runtime.evaluate`, {
-      expression: settled,
-      returnByValue: false,
+    const page = await this.send(`Runtime.evaluate`, { expression: `window` });
+    const { objectId } = page.result;
+    const called = await this.send(`Runtime.callFunctionOn`, {
+      objectId,
+      functionDeclaration: `function() { return ${settled}; }`,
+      returnByValue: true,
+      awaitPromise: true,
       emulateUserGesture: true,
       doNotPauseOnExceptionsAndMuteConsole: true,
     });
-    if (evaluated.wasThrown) throw new Error(thrownText(evaluated.result));
-    const promiseObjectId = evaluated.result.objectId;
-    const awaited = await this.send(`Runtime.awaitPromise`, {
-      promiseObjectId,
-      returnByValue: true,
-    });
-    this.send(`Runtime.releaseObject`, { objectId: promiseObjectId }).catch(() => {});
-    if (awaited.wasThrown) throw new Error(thrownText(awaited.result));
-    return awaited.result.value;
+    this.send(`Runtime.releaseObject`, { objectId }).catch(() => {});
+    if (called.wasThrown) throw new Error(thrownText(called.result));
+    return called.result.value;
   }
 
   /**

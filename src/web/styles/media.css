@@ -181,16 +181,6 @@
     }
 }
 
-.editor img {
-    max-width: 100%;
-    height: auto;
-}
-
-.editor video,
-.editor audio {
-    max-width: 100%;
-}
-
 :root[data-audio-play-button] .editor audio {
     pointer-events: none;
 }
@@ -206,9 +196,4 @@
 
 .editor img[data-load-failed] {
     content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='100' viewBox='0 0 200 100'%3E%3Crect x='0.5' y='0.5' width='199' height='99' fill='%23f3f3f3' stroke='%23999'/%3E%3Ctext x='100' y='55' text-anchor='middle' font-family='sans-serif' font-size='16' fill='%23666'%3Eimage not found%3C/text%3E%3C/svg%3E");
-}
-
-figcaption {
-    font-size: 85%;
-    font-style: italic;
 }
