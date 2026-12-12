@@ -57,6 +57,13 @@ describe(`stage-frontend`, () => {
     assert.ok(brotliDecompressSync(packed).equals(bundle), `the unpacked bytes are the bundle's`);
   });
 
+  it(`writes a mermaid that has no KaTeX of its own`, () => {
+    const packed = readFileSync(join(root, `build`, `mermaid.min.js.br`));
+    const mermaid = brotliDecompressSync(packed).toString(`utf-8`);
+    assert.ok(!mermaid.includes(`KaTeX parse error`), `no KaTeX in mermaid`);
+    assert.ok(mermaid.includes(`window.katex`), `mermaid uses the page's KaTeX`);
+  });
+
   it(`stages no mermaid into the frontend's lib folder`, () => {
     assert.ok(existsSync(join(dest, `lib`)), `build/frontend/lib`);
     assert.ok(!existsSync(join(dest, `lib`, `mermaid`)), `no build/frontend/lib/mermaid`);

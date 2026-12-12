@@ -39,6 +39,45 @@ test.afterAll(async () => {
 /** The source of a diagram mermaid draws. */
 const GRAPH = `graph TD; A-->B`;
 
+/** The source of a diagram of each kind the mermaid bundle has. */
+const KINDS = {
+  flowchart: `flowchart LR\nA@{ shape: circle, label: "One" } -->|to| B["\`**bold**\`"]\nsubgraph S\nB --> C\nend`,
+  'flowchart with settings': `---\ntitle: Title\nconfig:\n  look: handDrawn\n  layout: elk\n---\nflowchart TD\nA --> B`,
+  sequence: `sequenceDiagram\nAlice->>Bob: Hi\nBob-->>Alice: Hello`,
+  class: `classDiagram\nAnimal <|-- Duck\nAnimal : +int age`,
+  state: `stateDiagram-v2\n[*] --> Still\nStill --> [*]`,
+  er: `erDiagram\nCUSTOMER ||--o{ ORDER : places`,
+  gantt: `gantt\ndateFormat YYYY-MM-DD\nsection A\nTask :a1, 2026-01-01, 3d`,
+  pie: `pie\n"Dogs" : 3\n"Cats" : 2`,
+  git: `gitGraph\ncommit\nbranch dev\ncommit`,
+  journey: `journey\ntitle Day\nsection Work\nTea: 5: Me`,
+  timeline: `timeline\n2002 : One\n2004 : Two`,
+  quadrant: `quadrantChart\nx-axis Low --> High\ny-axis Low --> High\nA: [0.3, 0.6]`,
+  xychart: `xychart-beta\nx-axis [a, b]\nbar [1, 2]`,
+  requirement: `requirementDiagram\nrequirement r {\nid: 1\ntext: t\nrisk: high\nverifymethod: test\n}`,
+  kanban: `kanban\ntodo[Todo]\n  t1[Task]@{ assigned: 'me' }`,
+  block: `block-beta\ncolumns 2\na b`,
+  packet: `packet-beta\n0-15: "Source"\n16-31: "Target"`,
+  sankey: `sankey-beta\nA,B,10`,
+  c4: `C4Context\nPerson(a, "A")\nSystem(b, "B")\nRel(a, b, "uses")`,
+  radar: `radar-beta\naxis a, b, c\ncurve x{1, 2, 3}`,
+  treemap: `treemap-beta\n"A"\n  "B": 10`,
+  info: `info`,
+  'use case': `usecase-beta\nactor User\nUser --> Login(Log in)`,
+  swimlane: `swimlane-beta LR\nsubgraph Lane\nA --> B\nend`,
+  agentflow: `agentflow-beta\nA --> B`,
+  'tree view': `treeView-beta\n"root"\n  "child"`,
+  'event modeling': `eventmodeling\n\ntf 01 ui Screen\ntf 02 cmd Add`,
+  ishikawa: `ishikawa-beta\nProblem\n  Cause\n    Detail`,
+  venn: `venn-beta\nset A\nset B\nunion A,B`,
+  wardley: `wardley-beta\ntitle Map\ncomponent Tea [0.5, 0.5]`,
+  cynefin: `cynefin-beta\nclear\n  "Item"`,
+  railroad: `railroad-beta\nrule = choice(terminal("a"), terminal("b")) ;`,
+  'railroad ebnf': `railroad-ebnf-beta\nrule = "a" | "b" ;`,
+  'railroad abnf': `railroad-abnf-beta\nrule = "a" / "b" ;`,
+  'railroad peg': `railroad-peg-beta\nrule <- "a" / "b" ;`,
+};
+
 test.describe(`Mermaid blocks in the writing view`, () => {
   test(`a document without a mermaid block does not load mermaid`, async ({ browser }) => {
     const served = await openServedPage(browser);
@@ -70,6 +109,24 @@ test.describe(`Mermaid blocks in the writing view`, () => {
       `false`,
     );
     await expect(editor.locator(`.md-code-block code`)).toHaveCount(0);
+  });
+
+  test(`the bundle draws a diagram of each kind it has`, async () => {
+    test.setTimeout(30_000);
+    const drawn = await page.evaluate(async (kinds) => {
+      /** @type {Record<string, string>} */
+      const results = {};
+      for (const [index, [kind, source]] of Object.entries(kinds).entries()) {
+        try {
+          const { svg } = await window.mermaid.render(`kind-${index}`, source);
+          results[kind] = svg.startsWith(`<svg`) ? `drawn` : svg;
+        } catch (error) {
+          results[kind] = String(error);
+        }
+      }
+      return results;
+    }, KINDS);
+    expect(drawn).toEqual(Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, `drawn`])));
   });
 
   test(`clicking a diagram puts the cursor at the start of its block, which shows its source tagged mermaid`, async () => {

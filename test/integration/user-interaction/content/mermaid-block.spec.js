@@ -97,6 +97,23 @@ test.describe(`Mermaid blocks in the app`, () => {
     expect(served).toBe(createHash(`sha256`).update(bundle).digest(`hex`));
   });
 
+  test(`math in a mermaid label is drawn with the app's KaTeX`, async () => {
+    await setWritingView(page);
+    await loadContent(page, `\`\`\`mermaid\ngraph TD; A["$$x^2$$"]-->B\n\`\`\`\n\nafter`);
+
+    const editor = page.locator(`#editor`);
+    await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
+    await expectDiagramDrawn(page);
+
+    const math = await page.evaluate(
+      () =>
+        document
+          .querySelector(`#editor .md-code-block .md-mermaid`)
+          ?.shadowRoot?.querySelector(`svg math msup`)?.textContent,
+    );
+    expect(math).toBe(`x2`);
+  });
+
   /**
    * Loads a document of a paragraph, a mermaid block and a paragraph, waits
    * for the diagram, puts the caret in the paragraph holding `start`,

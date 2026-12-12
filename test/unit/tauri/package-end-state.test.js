@@ -24,6 +24,7 @@ describe(`package.json end state`, () => {
       '@tauri-apps/cli': `^2`,
       '@types/node': `^22`,
       codemirror: `^6.0.2`,
+      esbuild: `^0.28.2`,
       eslint: `^10.0.3`,
       jsdom: `^28.1.0`,
       katex: `^0.19.1`,

@@ -19,7 +19,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -147,6 +147,27 @@ export function releaseTarget(flag, build) {
 }
 
 /**
+ * The arguments that make Tauri's build leave out the commands that no
+ * capability allows. Tauri looks for capabilities only in a folder beside
+ * tauri.conf.json, so the ones in src/tauri/capabilities are passed to it
+ * as configuration.
+ * @returns {string[]}
+ */
+export function removeUnusedCommands() {
+  const dir = join(root, `src`, `tauri`, `capabilities`);
+  const capabilities = readdirSync(dir).map((name) => {
+    const capability = JSON.parse(readFileSync(join(dir, name), `utf-8`));
+    delete capability.$schema;
+    return capability;
+  });
+  const config = {
+    build: { removeUnusedCommands: true },
+    app: { security: { capabilities } },
+  };
+  return [`--config`, JSON.stringify(config)];
+}
+
+/**
  * Builds the release app for the given or current platform and copies it
  * to that platform's folder under dist/.
  * @returns {Promise<void>}
@@ -170,7 +191,7 @@ async function buildExecutable() {
   }
   Object.assign(process.env, target.env);
   try {
-    await run(target.args, `build-executable`);
+    await run([...target.args, ...removeUnusedCommands()], `build-executable`);
   } finally {
     removeBuildLeftovers();
   }
