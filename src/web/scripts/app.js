@@ -41,6 +41,13 @@ class App extends AppData {
       navigator.platform.startsWith(`Win`),
     );
 
+    // WebKitGTK, the webview on Linux, has the rules of the page's `@scope`
+    // rules written once more without `@scope`, by a module only it loads.
+    if (navigator.platform.includes(`Linux`) && navigator.vendor.startsWith(`Apple`)) {
+      const scopes = await import(`./editor/renderers/writing/webkitgtk-scopes.js`);
+      scopes.repeatScopedRulesOfPage();
+    }
+
     this.settings = window.pageToBackendBridge?.settings ?? this.settings;
     this.applyPageSettings();
 

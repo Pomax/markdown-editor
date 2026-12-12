@@ -38,6 +38,21 @@ const SESSION_BUS_CONFIG = fileURLToPath(new URL(`session-bus.conf`, import.meta
 const SCREEN = `2560x1600x24`;
 
 /**
+ * How long after a button press GTK counts a press of the same button
+ * near it as the next click of a double or triple click, in milliseconds:
+ * GTK's default `gtk-double-click-time`.
+ * @type {number}
+ */
+const MULTI_CLICK_MS = 400;
+
+/**
+ * How near a press is for GTK to count it so, in pixels: GTK's default
+ * `gtk-double-click-distance`.
+ * @type {number}
+ */
+const MULTI_CLICK_DISTANCE = 5;
+
+/**
  * A running Xvfb server and its session bus: the display name, the bus's
  * address, and a way to stop both.
  * @typedef {object} VirtualDisplay
@@ -77,7 +92,10 @@ function startSessionBus() {
 /**
  * The environment of a process that runs on a virtual display: the
  * current one without Wayland, with the display, its session bus, GTK on
- * X11, software rendering and no accessibility bridge.
+ * X11, software rendering and no accessibility bridge. The display has no
+ * GPU, so WebKitGTK paints without GL compositing: it paints what changed
+ * and sends that to the window, where GL compositing in software draws
+ * and sends the whole window for every frame.
  * @param {{ name: string, busAddress?: string }} display
  * @returns {NodeJS.ProcessEnv}
  */
@@ -91,6 +109,7 @@ export function displayEnvironment(display) {
     GDK_BACKEND: `x11`,
     LIBGL_ALWAYS_SOFTWARE: `1`,
     WEBKIT_SKIA_ENABLE_CPU_RENDERING: `1`,
+    WEBKIT_DISABLE_COMPOSITING_MODE: `1`,
     NO_AT_BRIDGE: `1`,
   };
 }
@@ -198,6 +217,9 @@ export function runCommand(display, pid, command, args) {
  * through one X11 runner that serves every command, started with the
  * first command and ended by `close`. On a virtual display the input is
  * XTEST input; on the user's desktop it goes through the desktop portal.
+ * GTK counts the clicks of real presses itself, by how soon and how near
+ * each press follows the last, so a `click` or `down` command near the
+ * last press waits until GTK counts its first press as a first click.
  */
 export class X11Input {
   /** @type {string} */
@@ -214,6 +236,13 @@ export class X11Input {
 
   /** @type {ServingRunner | undefined} */
   #runner;
+
+  /**
+   * The last button press sent: where in the window's client area, with
+   * which button, and when its command was answered.
+   * @type {{ x: number, y: number, button: string, at: number } | undefined}
+   */
+  #lastPress;
 
   /**
    * @param {string} display - The app's display name.
@@ -288,19 +317,53 @@ export class X11Input {
   }
 
   /**
+   * Waits until GTK counts a press as a first click: until its
+   * double-click time has passed since the last press, when that was a
+   * press of the same button within its double-click distance.
+   * @param {{ x: number, y: number, button: string }} press
+   */
+  async #startNewClick({ x, y, button }) {
+    const last = this.#lastPress;
+    if (
+      !last ||
+      last.button !== button ||
+      Math.abs(last.x - x) > MULTI_CLICK_DISTANCE ||
+      Math.abs(last.y - y) > MULTI_CLICK_DISTANCE
+    ) {
+      return;
+    }
+    const until = last.at + MULTI_CLICK_MS;
+    while (performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, until - performance.now()));
+    }
+  }
+
+  /**
    * Runs one runner command. A key command that finds the window without
-   * the input focus gives it the focus and runs once more.
+   * the input focus gives it the focus and runs once more. A `click` or
+   * `down` command starts a new click.
    * @param {string} command
    * @param {...(string | number)} args
    * @returns {Promise<any>}
    */
   async run(command, ...args) {
+    const press =
+      command === `click` || command === `down`
+        ? {
+            x: Number(args[0]),
+            y: Number(args[1]),
+            button: String(args[command === `click` ? 3 : 2] ?? `left`),
+          }
+        : undefined;
+    if (press) await this.#startNewClick(press);
     try {
       return await this.#send(command, args);
     } catch (error) {
       if (!String(error).includes(`does not have the input focus`)) throw error;
       await this.#send(`focus`, []);
-      return this.#send(command, args);
+      return await this.#send(command, args);
+    } finally {
+      if (press) this.#lastPress = { ...press, at: performance.now() };
     }
   }
 

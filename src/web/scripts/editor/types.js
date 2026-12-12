@@ -308,9 +308,16 @@ export class TableOfContentsData {
   /** @type {Map<string, string>} */
   nodeToHeadingId = new Map();
   /**
+   * Whether the document changed, with its headings as they were, since
+   * the heading each node is under was last worked out.
+   * @type {boolean}
+   */
+  nodesChanged = false;
+  /**
    * The outline last built for each editor container, with the heading
-   * each of its nodes is under.
-   * @type {WeakMap<HTMLElement, { outline: Element, nodeToHeadingId: Map<string, string> }>}
+   * each of its nodes is under and the headings it was built from, as
+   * JSON.
+   * @type {WeakMap<HTMLElement, { outline: Element, nodeToHeadingId: Map<string, string>, headings: string }>}
    */
   outlines = new WeakMap();
   /**
