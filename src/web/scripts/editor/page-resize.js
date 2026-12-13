@@ -19,6 +19,8 @@
 
 import { applyPageWidth } from '../utility/preferences/preferences-modal.js';
 
+const { pageToBackendBridge } = window;
+
 /** Minimum page width in pixels. */
 export const MIN_WIDTH_PX = 300;
 
@@ -249,10 +251,10 @@ function attachDrag(editorRef, handle, side, otherHandle) {
  * @param {number} widthPx - Width in pixels
  */
 async function persistPageWidth(widthPx) {
-  if (!window.pageToBackendBridge) return;
+  if (!pageToBackendBridge) return;
   const pageWidth = { useFixed: false, width: widthPx, unit: `px` };
   try {
-    await window.pageToBackendBridge.setSetting(`pageWidth`, pageWidth);
+    await pageToBackendBridge.setSetting(`pageWidth`, pageWidth);
   } catch {
     // Non-critical — ignore
   }

@@ -8,6 +8,8 @@
 
 import { TableOfContentsData } from '../../editor/types.js';
 
+const { pageToBackendBridge } = window;
+
 /**
  * Table of Contents sidebar component.
  */
@@ -594,10 +596,10 @@ export class TableOfContents extends TableOfContentsData {
    * Saves the current sidebar width to the settings database.
    */
   async persistWidth() {
-    if (!window.pageToBackendBridge) return;
+    if (!pageToBackendBridge) return;
     const width = this.getWidth();
     try {
-      await window.pageToBackendBridge.setSetting(`tocWidth`, width);
+      await pageToBackendBridge.setSetting(`tocWidth`, width);
     } catch {
       // Non-critical — ignore
     }

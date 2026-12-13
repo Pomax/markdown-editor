@@ -4,6 +4,8 @@
  * drew of it.
  */
 
+const { pageToBackendBridge } = window;
+
 /**
  * The text of the placeholder shown for a diagram mermaid cannot parse.
  */
@@ -122,7 +124,7 @@ export async function drawInThisPage(source) {
  * @returns {Promise<void>}
  */
 async function drawMermaid(source) {
-  const drawElsewhere = window.pageToBackendBridge?.drawMermaid;
+  const drawElsewhere = pageToBackendBridge.drawMermaid;
   if (!drawElsewhere) {
     mermaidDiagrams.set(source, await drawInThisPage(source));
     return;

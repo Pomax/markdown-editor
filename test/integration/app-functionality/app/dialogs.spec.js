@@ -176,7 +176,7 @@ test(`Save As records the dialog, appends .md and writes the file`, async ({}, t
 
   const result = await saveAs(`Saved through the dialog.`);
   expect(result.success).toBe(true);
-  expect(result.filePath).toBe(`${target}.md`);
+  expect(result.filePath).toBe(path.toNamespacedPath(fs.realpathSync.native(`${target}.md`)));
   expect(fs.readFileSync(`${target}.md`, `utf-8`)).toBe(`Saved through the dialog.`);
 
   const dialogs = await app.fileDialogs();
@@ -214,7 +214,7 @@ test(`Save writes to the current file without a dialog`, async ({}, testInfo) =>
   const before = (await app.fileDialogs()).length;
   const result = await save(`Second version.`);
   expect(result.success).toBe(true);
-  expect(result.filePath).toBe(currentPath);
+  expect(result.filePath).toBe(path.toNamespacedPath(fs.realpathSync.native(currentPath)));
   expect(fs.readFileSync(currentPath, `utf-8`)).toBe(`Second version.`);
 
   const after = (await app.fileDialogs()).length;
@@ -226,7 +226,7 @@ test(`Load records the dialog and opens the chosen file`, async () => {
 
   const result = await load();
   expect(result.success).toBe(true);
-  expect(result.filePath).toBe(loremPath);
+  expect(result.filePath).toBe(path.toNamespacedPath(fs.realpathSync.native(loremPath)));
   expect(result.content).toBe(loremContent);
 
   const dialogs = await app.fileDialogs();
@@ -240,7 +240,7 @@ test(`Load records the dialog and opens the chosen file`, async () => {
   expect(last.properties).toEqual([`openFile`]);
 
   const recent = await recentFiles();
-  expect(recent.files).toContain(loremPath);
+  expect(recent.files).toContain(path.toNamespacedPath(fs.realpathSync.native(loremPath)));
 });
 
 test(`a cancelled Load changes nothing`, async () => {

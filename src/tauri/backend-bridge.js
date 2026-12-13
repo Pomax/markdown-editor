@@ -105,23 +105,14 @@
   const displayOriginals = new Map();
 
   /**
-   * The local file a value names: a file URL's decoded path, a Windows
-   * drive path in either slash style, or an absolute POSIX path; null for
-   * anything else.
+   * The local file a value names: a Windows drive path in either slash
+   * style, with or without the `\\?\` prefix, or an absolute POSIX path;
+   * null for anything else.
    * @param {string} value
    * @returns {string | null}
    */
   const localPath = (value) => {
-    if (/^file:\/\//i.test(value)) {
-      let path = value.slice(`file://`.length);
-      try {
-        path = decodeURIComponent(path);
-      } catch {
-        return null;
-      }
-      if (/^\/[A-Za-z]:[\\/]/.test(path)) return path.slice(1);
-      return path.startsWith(`/`) ? path : null;
-    }
+    if (value.startsWith(`\\\\?\\`)) return localPath(value.slice(4));
     if (/^[A-Za-z]:[\\/]/.test(value)) return value;
     if (value.startsWith(`/`) && !value.startsWith(`//`)) return value;
     return null;
@@ -221,6 +212,9 @@
     newDocument: () => invoke(`file_new`),
     loadFile: () => invoke(`file_load`),
     loadFilePath: (/** @type {string} */ filePath) => invoke(`file_load_path`, { filePath }),
+    loadRelativeDocument: (/** @type {string} */ documentPath, /** @type {string} */ href) =>
+      invoke(`file_load_relative`, { documentPath, href }),
+    openUrl: (/** @type {string} */ url) => invoke(`url_open`, { url }),
     saveFile: (/** @type {string} */ content) => invoke(`file_save`, { content }),
     saveFileAs: (/** @type {string} */ content) => invoke(`file_save_as`, { content }),
     exportHtml: (/** @type {string} */ html) => invoke(`file_export_html`, { html }),

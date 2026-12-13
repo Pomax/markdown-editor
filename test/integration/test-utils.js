@@ -25,7 +25,7 @@ import { request } from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
 import { TEST_APP_BINARY } from '../../scripts/build-test-app.js';
 import { startServer, stopServer } from './test-http-server.js';
@@ -41,13 +41,11 @@ const __dirname = path.dirname(__filename);
 export const projectRoot = path.join(__dirname, `..`, `..`);
 
 /**
- * The fixture image as a file URL, for documents whose images must load
+ * The fixture image's absolute path, for documents whose images must load
  * in every webview: WebKitGTK can lay out an image that fails to load
  * with no width.
  */
-export const FIXTURE_IMAGE = pathToFileURL(
-  path.join(projectRoot, `test`, `fixtures`, `image.png`),
-).href;
+export const FIXTURE_IMAGE = path.join(projectRoot, `test`, `fixtures`, `image.png`);
 
 /** Standard viewport: 1920×1280 (typical desktop). */
 export const VIEWPORT = { width: 1920, height: 1280 };

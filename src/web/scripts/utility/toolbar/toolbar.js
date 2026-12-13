@@ -11,6 +11,8 @@ import { StyleEditorWindow } from '../style-editor/style-editor-window.js';
 import { ToolbarButton } from './toolbar-button.js';
 import { ToolbarData } from '../../editor/types.js';
 
+const { pageToBackendBridge } = window;
+
 /**
  * Toolbar component for the markdown editor.
  */
@@ -426,8 +428,8 @@ export class Toolbar extends ToolbarData {
       id: `file-open`,
       label: `Open File`,
       handler: async () => {
-        if (!window.pageToBackendBridge) return;
-        const result = await window.pageToBackendBridge.loadFile();
+        if (!pageToBackendBridge) return;
+        const result = await pageToBackendBridge.loadFile();
         if (result?.success && result.content !== undefined) {
           document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
         }

@@ -17,11 +17,13 @@ import { parser } from '../../../src/parser/dfa-parser.js';
 import { SyntaxNode } from '../../../src/parser/syntax-node.js';
 import { SyntaxTree } from '../../../src/parser/syntax-tree.js';
 import { TableModal } from '../../../src/web/scripts/editor/content-types/table/table-modal.js';
-import { Editor } from '../../../src/web/scripts/editor/index.js';
 import {
   absoluteOffsetToCursor,
   cursorToAbsoluteOffset,
 } from '../../../src/web/scripts/editor/managers/cursor-persistence.js';
+
+/** @type {any} */ (globalThis).window = {};
+const { Editor } = await import(`../../../src/web/scripts/editor/index.js`);
 
 const { getPrefixLength, buildMarkdownLine } = Editor.prototype;
 

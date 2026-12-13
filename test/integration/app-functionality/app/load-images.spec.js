@@ -40,7 +40,7 @@ test(`images in a loaded markdown file resolve and load successfully`, async () 
   expect(count).toBeGreaterThan(0);
 
   // Wait for every image to finish loading (or erroring) before we
-  // check naturalWidth — images loaded via file:// still need time.
+  // check naturalWidth.
   await page.evaluate(() =>
     Promise.all(
       [...document.querySelectorAll(`#editor img`)].map((img) =>

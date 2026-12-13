@@ -85,9 +85,9 @@ test(`image syntax round-trips through source view correctly`, async () => {
 
   // Switch to source view — should show raw markdown
   await setSourceView(page);
-  await expect(page.locator(`#editor textarea`)).toHaveValue(
-    /!\[alt\]\(file:\/\/\S+\/image\.png\)/,
-  );
+  await expect
+    .poll(() => page.locator(`#editor textarea`).inputValue())
+    .toContain(`![alt](${FIXTURE_IMAGE})`);
 
   // Switch back to writing view — image should still render
   await setWritingView(page);

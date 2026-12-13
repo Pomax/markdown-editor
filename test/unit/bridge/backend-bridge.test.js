@@ -44,6 +44,8 @@ const EXPECTED_MEMBERS = [
   `newDocument`,
   `loadFile`,
   `loadFilePath`,
+  `loadRelativeDocument`,
+  `openUrl`,
   `saveFile`,
   `saveFileAs`,
   `exportHtml`,
@@ -258,19 +260,6 @@ describe(`Tauri bridge`, () => {
     );
     assert.strictEqual(reloaded.window.pageToBackendBridge.settings.toolbarPosition, `left`);
   });
-  it(`turns a file URL into a media URL of its decoded path`, () => {
-    const { window } = runBridge(APP_ORIGIN);
-    const { toDisplayUrl } = window.pageToBackendBridge;
-    assert.strictEqual(
-      toDisplayUrl(`file:///C:/images/my%20photo.png`),
-      `${MEDIA_ORIGIN}/${encodeURIComponent(`C:/images/my photo.png`)}`,
-    );
-    assert.strictEqual(
-      toDisplayUrl(`file:///home/user/photo.png`),
-      `${MEDIA_ORIGIN}/${encodeURIComponent(`/home/user/photo.png`)}`,
-    );
-  });
-
   it(`turns a Windows drive path in either slash style into a media URL`, () => {
     const { window } = runBridge(APP_ORIGIN);
     const { toDisplayUrl } = window.pageToBackendBridge;
@@ -313,7 +302,6 @@ describe(`Tauri bridge`, () => {
     const { window } = runBridge(APP_ORIGIN);
     const { toDisplayUrl, fromDisplayUrl } = window.pageToBackendBridge;
     for (const original of [
-      `file:///C:/images/my%20photo.png`,
       `C:\\images\\photo.png`,
       `C:/images/photo.png`,
       `/home/user/photo.png`,

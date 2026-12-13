@@ -18,6 +18,8 @@ import { TableOfContents } from './utility/toc/toc.js';
 import { Toolbar } from './utility/toolbar/toolbar.js';
 import { AppData } from './editor/types.js';
 
+const { pageToBackendBridge } = window;
+
 /**
  * Main application class.
  * Coordinates all editor components.
@@ -48,7 +50,7 @@ class App extends AppData {
       scopes.repeatScopedRulesOfPage();
     }
 
-    this.settings = window.pageToBackendBridge?.settings ?? this.settings;
+    this.settings = pageToBackendBridge.settings ?? this.settings;
     this.applyPageSettings();
 
     // Get container elements
@@ -264,12 +266,7 @@ class App extends AppData {
       const height = Math.ceil(window.innerHeight - documentArea.clientHeight + needed.height);
       if (`${width}x${height}` === sent) return;
       sent = `${width}x${height}`;
-      window.pageToBackendBridge?.setWindowMinimum(
-        width,
-        height,
-        window.innerWidth,
-        window.innerHeight,
-      );
+      pageToBackendBridge.setWindowMinimum(width, height, window.innerWidth, window.innerHeight);
     };
     const observer = new ResizeObserver(update);
     observer.observe(documentArea);
@@ -332,7 +329,7 @@ class App extends AppData {
     const toc = this.numberingShown(`tocNumbering`);
     document.body.classList.toggle(`with-section-numbering`, sections);
     this.toc?.setNumbered(toc);
-    window.pageToBackendBridge?.notifyNumbering(toc, sections);
+    pageToBackendBridge.notifyNumbering(toc, sections);
   }
 
   /**
@@ -758,20 +755,20 @@ class App extends AppData {
       ? this.editor.hasUnsavedChanges
       : (this.documentStates.get(tabId)?.modified ?? false);
 
-    if (isModified && window.pageToBackendBridge) {
+    if (isModified && pageToBackendBridge) {
       // If we're closing a background tab, switch to it first so
       // the user can see what they're being asked about.
       if (!isActive) {
         this.switchToTab(tabId);
       }
 
-      const { action } = await window.pageToBackendBridge.confirmClose();
+      const { action } = await pageToBackendBridge.confirmClose();
 
       if (action === `cancel`) return;
 
       if (action === `save`) {
         const content = this.editor.getMarkdown();
-        const result = await window.pageToBackendBridge.saveFile(content);
+        const result = await pageToBackendBridge.saveFile(content);
         if (!result.success) return; // save dialog was cancelled
       }
       // 'discard' falls through to the removal below
@@ -843,7 +840,7 @@ class App extends AppData {
    * content hash for session restore.
    */
   notifyOpenFiles() {
-    if (!this.tabBar || !window.pageToBackendBridge) return;
+    if (!this.tabBar || !pageToBackendBridge) return;
 
     const labels = getDisambiguatedLabels(this.tabBar.tabs);
     const activeTabId = this.tabBar.activeTabId;
@@ -898,7 +895,7 @@ class App extends AppData {
       return entry;
     });
 
-    return window.pageToBackendBridge.notifyOpenFiles(files);
+    return pageToBackendBridge.notifyOpenFiles(files);
   }
 
   /**

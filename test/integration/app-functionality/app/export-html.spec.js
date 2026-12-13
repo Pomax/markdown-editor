@@ -166,7 +166,7 @@ test(`export writes the HTML next to the markdown file, and no stylesheet`, asyn
   expect(styles[0]).toContain(`body:scope { margin: var(--spacing-lg) auto; }`);
 
   const shownItem = await app.revealedItem();
-  expect(shownItem).toBe(htmlFile);
+  expect(shownItem).toBe(path.toNamespacedPath(await fs.realpath(htmlFile)));
   expect(await exists(cssFile)).toBe(false);
 });
 

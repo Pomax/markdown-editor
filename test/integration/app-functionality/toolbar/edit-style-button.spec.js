@@ -75,7 +75,7 @@ async function openPanel() {
  * Closes the panel and waits until the document's page knows it has closed.
  */
 async function closePanel() {
-  await page.evaluate(() => window.pageToBackendBridge?.closeStyleEditor());
+  await page.evaluate(() => window.pageToBackendBridge.closeStyleEditor());
   await expectPanelClosed();
 }
 
@@ -94,7 +94,7 @@ async function expectPanelClosed() {
  */
 async function chooseRedoKey(withShiftZ) {
   await page.evaluate(
-    (value) => window.pageToBackendBridge?.setSetting(`redoWithShiftZ`, value),
+    (value) => window.pageToBackendBridge.setSetting(`redoWithShiftZ`, value),
     withShiftZ,
   );
 }

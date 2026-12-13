@@ -1,8 +1,7 @@
 //! Image helpers: the rename name
 //! check that refuses anything but a plain file name, and the
 //! document-relative image path conversion that pins Node's
-//! `path.relative` for Windows, including the `file:///` prefix and the
-//! case-insensitive comparison.
+//! `path.relative` for Windows, including the case-insensitive comparison.
 
 /// Whether a name is a plain file name: non-empty, with no path
 /// separator and not a current- or parent-directory reference.
@@ -43,7 +42,7 @@ pub fn to_relative(image_path: &str, document_path: &str) -> String {
     if image_path.is_empty() || document_path.is_empty() {
         return image_path.to_string();
     }
-    let (image_drive, image_segments) = split_path(&strip_file_url(image_path));
+    let (image_drive, image_segments) = split_path(image_path);
     let (document_drive, mut document_segments) = split_path(document_path);
     // The document folder is the document path without its file name.
     document_segments.pop();
@@ -59,15 +58,6 @@ pub fn to_relative(image_path: &str, document_path: &str) -> String {
         }
     }
     format!("./{}", image_segments[document_segments.len()..].join("/"))
-}
-
-/// Strips a `file:///` prefix and percent-decodes the rest, leaving any
-/// other path untouched.
-fn strip_file_url(path: &str) -> String {
-    match path.strip_prefix("file:///") {
-        Some(rest) => percent_decode(rest),
-        None => path.to_string(),
-    }
 }
 
 /// Splits a path into its drive (for example `C:`, or empty) and its
@@ -158,18 +148,10 @@ mod tests {
     }
 
     #[test]
-    fn to_relative_is_case_insensitive_and_strips_a_file_url() {
+    fn to_relative_is_case_insensitive() {
         assert_eq!(
             to_relative("C:\\Docs\\img\\a.png", "c:\\docs\\note.md"),
             "./img/a.png"
-        );
-        assert_eq!(
-            to_relative("file:///C:/docs/img/a.png", "C:\\docs\\note.md"),
-            "./img/a.png"
-        );
-        assert_eq!(
-            to_relative("file:///C:/docs/my%20img/a.png", "C:\\docs\\note.md"),
-            "./my img/a.png"
         );
     }
 

@@ -23,8 +23,12 @@ import {
   setWritingView,
 } from '../../test-utils.js';
 
-const loremPath = path.join(projectRoot, `test`, `fixtures`, `lorem.md`);
-const readmePath = path.join(projectRoot, `README.md`);
+const loremPath = path.toNamespacedPath(
+  fs.realpathSync.native(path.join(projectRoot, `test`, `fixtures`, `lorem.md`)),
+);
+const readmePath = path.toNamespacedPath(
+  fs.realpathSync.native(path.join(projectRoot, `README.md`)),
+);
 
 /**
  * The Edit shortcuts the page handles itself, which the menu
@@ -252,7 +256,7 @@ function selectionText() {
  * @returns {Promise<string[]>} The recent files list.
  */
 async function recentFiles() {
-  const result = await page.evaluate(() => window.pageToBackendBridge?.getRecentFiles());
+  const result = await page.evaluate(() => window.pageToBackendBridge.getRecentFiles());
   return result?.files ?? [];
 }
 
@@ -336,7 +340,7 @@ async function expectMenuToMatch(filePath, files) {
  */
 async function chooseRedoKey(withShiftZ) {
   await page.evaluate(
-    (value) => window.pageToBackendBridge?.setSetting(`redoWithShiftZ`, value),
+    (value) => window.pageToBackendBridge.setSetting(`redoWithShiftZ`, value),
     withShiftZ,
   );
 }

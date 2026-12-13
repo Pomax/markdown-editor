@@ -194,6 +194,10 @@ body.with-section-numbering .writing-view {
     }
   }
 
+  a {
+    cursor: pointer;
+  }
+
   .md-list-item {
     &.md-checklist-item {
       list-style-type: none;

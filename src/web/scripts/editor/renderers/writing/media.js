@@ -3,6 +3,8 @@
  * source through, and what a rendered `<video>` or `<audio>` element gets.
  */
 
+const { pageToBackendBridge } = window;
+
 /**
  * The URL an element loads a source through: the bridge's display URL,
  * which serves a local file through the media protocol, or the source
@@ -11,7 +13,7 @@
  * @returns {string}
  */
 export function displaySrc(src) {
-  return window.pageToBackendBridge?.toDisplayUrl(src) ?? src;
+  return pageToBackendBridge.toDisplayUrl(src) ?? src;
 }
 
 /**

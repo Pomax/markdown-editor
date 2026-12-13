@@ -26,6 +26,8 @@ fn main() {
             "file_set_unsaved_changes",
             "file_get_recent_files",
             "file_load_path",
+            "file_load_relative",
+            "url_open",
             "image_browse",
             "image_rename",
             "media_browse",

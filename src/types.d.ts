@@ -178,6 +178,7 @@ interface PageToBackendBridge {
     toDisplayUrl(url: string): string;
     fromDisplayUrl(url: string): string;
     toFolderUrl(filePath: string): string | null;
+    openUrl(url: string): Promise<void>;
     onMenuAction(callback: (action: string, ...args: any[]) => void): () => void;
     showTabContextMenu(filePath: string | null, x: number, y: number): Promise<void>;
     setUnsavedChanges(hasChanges: boolean): void;
@@ -189,6 +190,7 @@ interface PageToBackendBridge {
     exportHtml(html: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
     loadFile(): Promise<{ success: boolean; content?: string; filePath?: string; message?: string }>;
     loadFilePath(filePath: string): Promise<{ success: boolean; content?: string; filePath?: string; message?: string }>;
+    loadRelativeDocument(documentPath: string, href: string): Promise<{ success: boolean; content?: string; filePath?: string; message?: string }>;
     newFile(): Promise<{ success: boolean }>;
     confirmDialog(options: { type?: string; title?: string; message: string; detail?: string; buttons?: string[]; defaultId?: number; cancelId?: number }): Promise<{ response: number }>;
     reload(): Promise<{ success: boolean }>;
@@ -601,7 +603,7 @@ interface Formatter {
 
 interface Window {
     editorAPI?: EditorAPI;
-    pageToBackendBridge?: PageToBackendBridge;
+    pageToBackendBridge: PageToBackendBridge;
     katex: { renderToString(tex: string, options?: { displayMode?: boolean }): string };
     mermaid: {
         initialize(config: { startOnLoad?: boolean }): void;

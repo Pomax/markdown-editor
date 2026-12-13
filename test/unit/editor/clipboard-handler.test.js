@@ -7,7 +7,9 @@ import { describe, it } from 'node:test';
 import { parser } from '../../../src/parser/dfa-parser.js';
 import { SyntaxNode } from '../../../src/parser/syntax-node.js';
 import { ClipboardHandler } from '../../../src/web/scripts/editor/handlers/clipboard-handler.js';
-import { Editor } from '../../../src/web/scripts/editor/index.js';
+
+/** @type {any} */ (globalThis).window = {};
+const { Editor } = await import(`../../../src/web/scripts/editor/index.js`);
 
 /**
  * A clipboard handler for an editor that shows the tree with the range

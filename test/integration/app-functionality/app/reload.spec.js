@@ -43,7 +43,7 @@ test(`reload restores a saved file from disk`, async () => {
   ]);
 
   // Trigger reload via the IPC API
-  await page.evaluate(() => window.pageToBackendBridge?.reload());
+  await page.evaluate(() => window.pageToBackendBridge.reload());
 
   // Wait for the page to fully reload and the editor to re-initialise
   await page.waitForFunction(

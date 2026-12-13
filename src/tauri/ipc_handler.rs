@@ -296,19 +296,57 @@ pub fn file_load_path(file_path: String, app: AppHandle) -> Value {
     result
 }
 
+/// `file:loadRelative`: the file a relative link in a document names, in
+/// the document's folder: its tab is switched to when it is open, and
+/// otherwise it is loaded as `file:loadPath` loads a file.
+#[tauri::command]
+pub fn file_load_relative(document_path: String, href: String, app: AppHandle) -> Value {
+    let Some(folder) = std::path::Path::new(&document_path).parent() else {
+        return json!({ "success": false });
+    };
+    let Ok(canonical) = std::fs::canonicalize(folder.join(&href)) else {
+        return json!({ "success": false });
+    };
+    let file_path = canonical.to_string_lossy().into_owned();
+    let open = app
+        .state::<crate::menu_builder::MenuState>()
+        .lock()
+        .expect("menu lock")
+        .reported_files
+        .iter()
+        .any(|file| file["filePath"] == file_path.as_str());
+    if !open {
+        return file_load_path(file_path, app);
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let web_contents = app.state::<WebContentsState>();
+        let switch = vec![json!({ "filePath": file_path })];
+        emit_menu_action(&window, web_contents.inner(), "view:switchFile", switch);
+    }
+    json!({ "success": false })
+}
+
+/// `url:open`: opens a URL with what the system opens it with.
+#[tauri::command]
+pub fn url_open(url: String, app: AppHandle) {
+    crate::webview_settings::open_external(&app, &url);
+}
+
 /// Loads a file by path: it becomes the
 /// current file and moves to the front of the recent files, and a file
 /// that fails to load is dropped from them.
 pub(crate) fn load_path(app: &AppHandle, file_path: &str) -> Value {
     let file_manager = app.state::<FileManagerState>();
-    match std::fs::read(file_path) {
-        Ok(bytes) => {
+    let loaded = std::fs::canonicalize(file_path)
+        .and_then(|path| Ok((std::fs::read(&path)?, path.to_string_lossy().into_owned())));
+    match loaded {
+        Ok((bytes, file_path)) => {
             let content = crate::file_manager::read_utf8_lossy(&bytes);
             let recent = {
                 let mut manager = file_manager.lock().expect("file manager lock");
-                manager.current_file_path = Some(file_path.to_string());
+                manager.current_file_path = Some(file_path.clone());
                 manager.has_unsaved_changes = false;
-                crate::file_manager::add_recent(&mut manager.recent_files, file_path);
+                crate::file_manager::add_recent(&mut manager.recent_files, &file_path);
                 manager.recent_files.clone()
             };
             persist_recent(&app.state::<Settings>(), &recent);
@@ -384,24 +422,7 @@ pub(crate) fn load_with_dialog(window: &WebviewWindow, app: &AppHandle) -> Value
     let Some(file_path) = show_open_dialog(window, options) else {
         return json!({ "success": false, "message": "Load canceled" });
     };
-    match std::fs::read(&file_path) {
-        Ok(bytes) => {
-            let content = crate::file_manager::read_utf8_lossy(&bytes);
-            let file_manager = app.state::<FileManagerState>();
-            let recent = {
-                let mut manager = file_manager.lock().expect("file manager lock");
-                manager.current_file_path = Some(file_path.clone());
-                manager.has_unsaved_changes = false;
-                crate::file_manager::add_recent(&mut manager.recent_files, &file_path);
-                manager.recent_files.clone()
-            };
-            persist_recent(&app.state::<Settings>(), &recent);
-            json!({ "success": true, "content": content, "filePath": file_path })
-        }
-        Err(error) => {
-            json!({ "success": false, "message": format!("Failed to load file: {error}") })
-        }
-    }
+    load_path(app, &file_path)
 }
 
 /// `file:save`: writes to the current file, or shows a Save As dialog
@@ -477,6 +498,8 @@ pub(crate) fn save_as(content: String, window: &WebviewWindow, app: &AppHandle) 
     let file_path = crate::file_manager::save_as_path(&picked);
     match std::fs::write(&file_path, &content) {
         Ok(()) => {
+            let file_path = std::fs::canonicalize(&file_path)
+                .map_or(file_path, |path| path.to_string_lossy().into_owned());
             let recent = {
                 let mut manager = file_manager.lock().expect("file manager lock");
                 manager.current_file_path = Some(file_path.clone());

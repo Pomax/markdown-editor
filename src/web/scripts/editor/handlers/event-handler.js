@@ -8,6 +8,9 @@
 import { SyntaxNode } from '../../../../parser/syntax-node.js';
 import { CodeLanguageModal } from '../content-types/code-block/code-language/code-language-modal.js';
 import { EventHandlerData } from '../types.js';
+import { holdsExactly } from './keyboard-handler.js';
+
+const { pageToBackendBridge } = window;
 
 /**
  * The blocks drawn as math or as a mermaid diagram, which hold no caret.
@@ -195,10 +198,7 @@ export class EventHandler extends EventHandlerData {
     this.editor.editorInteractionPending = true;
     this.editor.arrowMove = undefined;
 
-    this.mouseDownAnchor =
-      event.target instanceof HTMLElement && event.target.tagName === `A`
-        ? event.target
-        : undefined;
+    this.mouseDownAnchor = event.target instanceof HTMLAnchorElement ? event.target : undefined;
 
     this.mouseDownLanguageTag =
       event.target instanceof HTMLElement && event.target.hasAttribute(`data-lang`)
@@ -207,14 +207,16 @@ export class EventHandler extends EventHandlerData {
   }
 
   /**
-   * Handles click events: syncs the tree cursor from wherever the user
-   * clicked, and opens the image, link or language modal when one of
-   * those was clicked, or the audio modal when the click landed on an
-   * audio element's box but not on the element.  The active block is
-   * re-rendered on pointer up, by updateActiveBlock.
+   * Handles click events: has the backend open what a link links to when
+   * it is clicked with Ctrl held, or Cmd on macOS, and otherwise syncs the tree cursor
+   * from wherever the user clicked, and opens the image, link or language
+   * modal when one of those was clicked, or the audio modal when the click
+   * landed on an audio element's box but not on the element.  The active
+   * block is re-rendered on pointer up, by updateActiveBlock.
    * @param {MouseEvent} event
    */
   async handleClick(event) {
+    const target = /** @type {HTMLElement} */ (event.target);
     if (this.editor.viewMode === `source`) return;
 
     this.editor.rangeOperations.resetSelectAllLevel();
@@ -228,7 +230,6 @@ export class EventHandler extends EventHandlerData {
     // Check this before any cursor syncing — void elements like <img>
     // don't hold text selections, so syncCursorFromDOM would resolve
     // to a neighbouring node instead.
-    const target = /** @type {HTMLElement} */ (event.target);
     const audio =
       this.editor.viewMode === `writing` && !(target instanceof HTMLAudioElement)
         ? this.audioAt(event)
@@ -318,22 +319,39 @@ export class EventHandler extends EventHandlerData {
 
     this.editor.selectionManager.updateFromDOM();
 
-    // In writing view, clicking a link prevents navigation and opens
-    // the edit modal so the user can change the text or URL.
+    // In writing view, Ctrl-clicking a link, or Cmd-clicking it on macOS,
+    // opens what it links to, and clicking it opens the edit modal so the
+    // user can change the text or URL.
     // Falls back to the reference captured in handleMouseDown.
     if (this.editor.viewMode === `writing`) {
-      const anchor =
-        (event.target instanceof HTMLElement && event.target.tagName === `A` && event.target) ||
-        this.mouseDownAnchor;
+      const anchor = (target instanceof HTMLAnchorElement && target) || this.mouseDownAnchor;
       this.mouseDownAnchor = undefined;
       if (anchor) {
         event.preventDefault();
         const node = this.editor.getCurrentBlockNode();
-        if (node) {
-          this.editor.linkHelper.openLinkModalForNode(
-            node,
-            /** @type {HTMLAnchorElement} */ (anchor),
-          );
+        const link = this.editor.syntaxTree?.findNodeById(anchor.dataset.nodeId ?? ``);
+        if (holdsExactly(event, { ctrl: true })) {
+          const href = link?.attributes.href ?? ``;
+
+          // Absolute links are bad writing. Ignore them.
+          if (href.startsWith(`/`) || href.startsWith(`\\`) || href[1] === `:`) return;
+
+          // URLs get opened in a browser
+          if (href.startsWith(`http://`) || href.startsWith(`https://`)) {
+            return pageToBackendBridge.openUrl(href);
+          }
+
+          // relative markdown links open as new tabs, if not already open
+          if (href.endsWith(`.md`) || href.endsWith(`.markdown`)) {
+            const documentPath = this.editor.currentFilePath;
+            if (!documentPath) return;
+            const result = await pageToBackendBridge.loadRelativeDocument(documentPath, href);
+            if (result.success) {
+              document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
+            }
+          }
+        } else if (node) {
+          this.editor.linkHelper.openLinkModalForNode(node, anchor);
         }
         return;
       }
@@ -421,8 +439,8 @@ export class EventHandler extends EventHandlerData {
     if (markdownFiles.length) {
       event.preventDefault();
       for (const file of markdownFiles) {
-        const filePath = window.pageToBackendBridge?.getPathForFile(file) ?? file.name;
-        const result = await window.pageToBackendBridge?.loadFilePath(filePath);
+        const filePath = pageToBackendBridge.getPathForFile(file) ?? file.name;
+        const result = await pageToBackendBridge.loadFilePath(filePath);
         if (result?.success) {
           document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
         }
@@ -444,7 +462,7 @@ export class EventHandler extends EventHandlerData {
 
     for (const file of imageFiles) {
       // The bridge knows the real filesystem path of a dropped file.
-      const filePath = window.pageToBackendBridge?.getPathForFile(file) ?? file.name;
+      const filePath = pageToBackendBridge.getPathForFile(file) ?? file.name;
 
       await this.insertDroppedImage(filePath, file.name);
     }
@@ -466,16 +484,10 @@ export class EventHandler extends EventHandlerData {
     const currentNode = this.editor.getCurrentBlockNode();
     const alt = fileName.replace(/\.[^.]+$/, ``);
 
-    // Convert the absolute path to a file:// URL so the image resolves
-    // regardless of where the current document is saved.
-    const fileUrl = filePath.startsWith(`file://`)
-      ? filePath
-      : `file:///${filePath.replace(/\\/g, `/`)}`;
-
     // Use a relative path when the setting is enabled
     const src = this.editor.ensureLocalPaths
-      ? await this.editor.imageHelper.toRelativeImagePath(fileUrl)
-      : fileUrl;
+      ? await this.editor.imageHelper.toRelativeImagePath(filePath)
+      : filePath;
 
     const imageNode = new SyntaxNode(`paragraph`, SyntaxNode.imageMarkup({ alt, src }));
 

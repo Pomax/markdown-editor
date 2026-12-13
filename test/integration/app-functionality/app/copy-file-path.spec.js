@@ -37,7 +37,7 @@ test(`Copy File Path copies the active file path to the clipboard`, async () => 
   // promise is returned so the backend has handled it before the menu
   // is used.
   await page.evaluate((fp) => {
-    return window.pageToBackendBridge?.notifyOpenFiles([
+    return window.pageToBackendBridge.notifyOpenFiles([
       { id: `tab-1`, filePath: fp, label: `README.md`, active: true },
     ]);
   }, readmePath);
