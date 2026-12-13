@@ -148,6 +148,34 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     const value = await getTextareaValue(page);
     expect(value).toBe(`x<sup>2</sup>\n`);
   });
+
+  for (const [buttonId, partly, whole, plain = `Bug fix`] of [
+    [`bold`, `**B**ug fix`, `**Bug fix**`],
+    [`bold`, `<b>B</b>ug fix`, `**Bug fix**`],
+    [`bold`, `***B***ug fix`, `***B*ug fix**`, `*B*ug fix`],
+    [`bold`, `**one** two\nthree`, `**one two\nthree**`, `one two\nthree`],
+    [`italic`, `*B*ug fix`, `*Bug fix*`],
+    [`strikethrough`, `~~B~~ug fix`, `~~Bug fix~~`],
+    [`subscript`, `<sub>B</sub>ug fix`, `<sub>Bug fix</sub>`],
+    [`superscript`, `<sup>B</sup>ug fix`, `<sup>Bug fix</sup>`],
+    [`code`, `\`B\`ug fix`, `\`Bug fix\``],
+  ]) {
+    test(`${buttonId} button on ${partly} formats all of it, and clicking again removes that`, async () => {
+      await loadContent(page, partly);
+      await setSourceView(page);
+      const textarea = page.locator(`#editor.source-view-v2 textarea`);
+      await textarea.focus();
+      await textarea.evaluate(
+        (/** @type {HTMLTextAreaElement} */ el, length) => el.setSelectionRange(0, length),
+        partly.length,
+      );
+
+      await clickToolbarButton(page, buttonId);
+      expect(await getTextareaValue(page)).toBe(`${whole}\n`);
+      await clickToolbarButton(page, buttonId);
+      expect(await getTextareaValue(page)).toBe(`${plain}\n`);
+    });
+  }
 });
 
 test.describe(`Source toolbar — block formatting via button click`, () => {

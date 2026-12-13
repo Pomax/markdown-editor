@@ -691,7 +691,8 @@ export class Toolbar extends ToolbarData {
    * When the cursor is inside inline formatting, `node` is the inline
    * child (e.g. a `bold` SyntaxNode).  We walk up to the block parent
    * to determine block-level state (heading, list, etc.) and collect
-   * the set of active inline formats along the way.
+   * the set of active inline formats along the way.  With a selection, the
+   * active formats are the ones that all of the selected text has.
    *
    * @param {SyntaxNode | undefined} node - The current node
    */
@@ -757,7 +758,11 @@ export class Toolbar extends ToolbarData {
 
       // Inline format active state.
       if (config.action.startsWith(`format:`)) {
-        button.setActive(activeFormats.has(config.id));
+        button.setActive(
+          this.editor.treeRange
+            ? this.editor.selectionHasFormat(config.id)
+            : activeFormats.has(config.id),
+        );
       }
     }
   }

@@ -444,18 +444,26 @@ export class SyntaxTree {
   }
 
   /**
-   * Applies formatting to a selection within a node.  If the selection
-   * start falls inside an existing span of the same format, the format
-   * is toggled off (delimiters removed) instead.
+   * Applies formatting to a selection within a node.  If all of the
+   * selected text has the format already, the format is toggled off
+   * (delimiters removed) instead.
    *
    * @param {SyntaxNode} node - The node containing the selection
    * @param {number} startOffset - Start offset within node.content (raw)
    * @param {number} endOffset - End offset within node.content (raw)
    * @param {string} format - The format to apply
+   * @param {boolean} [toggleOff] - Whether to remove an existing span
    * @returns {number} The raw offset where the cursor should be placed
    *                   after the operation (end of the affected text).
    */
-  applyFormat(node, startOffset, endOffset, format) {
+  applyFormat(
+    node,
+    startOffset,
+    endOffset,
+    format,
+    toggleOff = startOffset === endOffset ||
+      this.isFormatted(node.content, startOffset, endOffset, format),
+  ) {
     const content = node.content;
     let selStart = startOffset;
     let selEnd = endOffset;
@@ -479,9 +487,9 @@ export class SyntaxTree {
       selEnd = bounds.end;
     }
 
-    // Toggle-off: check if the selection overlaps an existing span ─
-    const span = this.findFormatSpan(content, selStart, selEnd, format);
-    if (span) {
+    const hasSelection = startOffset !== endOffset;
+    const span = this.findFormatSpan(content, selStart, selEnd, format, hasSelection);
+    if (span && toggleOff) {
       // Remove closing delimiter first (higher offset) then opening,
       // so that removing the first doesn't shift the second's position.
       const withoutClose = content.substring(0, span.closeStart) + content.substring(span.closeEnd);
@@ -490,6 +498,12 @@ export class SyntaxTree {
       // Cursor goes to end of the now-unformatted text.
       const contentLen = span.closeStart - span.openEnd;
       return span.openStart + contentLen;
+    }
+    if (span) {
+      const cleared = this.withoutFormat(content, selStart, selEnd, format);
+      node.content = cleared.content;
+      selStart = cleared.selStart;
+      selEnd = cleared.selEnd;
     }
 
     // Mutual exclusion: sub ↔ sup — strip the opposite first
@@ -554,6 +568,63 @@ export class SyntaxTree {
   }
 
   /**
+   * Whether all of the text in a selection has a format.
+   * @param {string} content  - The raw node content
+   * @param {number} selStart - Selection start (raw offset)
+   * @param {number} selEnd   - Selection end (raw offset)
+   * @param {string} format
+   * @returns {boolean}
+   */
+  isFormatted(content, selStart, selEnd, format) {
+    const span = this.findFormatSpan(content, selStart, selEnd, format, true);
+    return (
+      span !== null &&
+      !this.hasText(content, selStart, span.openStart) &&
+      !this.hasText(content, span.closeEnd, selEnd)
+    );
+  }
+
+  /**
+   * Whether there is anything but delimiters and blanks between two offsets.
+   * @param {string} content - The raw node content
+   * @param {number} start
+   * @param {number} end
+   * @returns {boolean}
+   */
+  hasText(content, start, end) {
+    let tokenEnd = 0;
+    return tokenizeInline(content).some((token) => {
+      const tokenStart = tokenEnd;
+      tokenEnd += token.raw.length;
+      if (token.type.endsWith(`-open`) || token.type.endsWith(`-close`)) return false;
+      const from = Math.max(tokenStart, start);
+      const to = Math.min(tokenEnd, end);
+      return from < to && content.slice(from, to).trim() !== ``;
+    });
+  }
+
+  /**
+   * Removes every span of a format that overlaps a selection, and widens
+   * the selection to all of the text those spans had in them.
+   * @param {string} content  - The raw node content
+   * @param {number} selStart - Selection start (raw offset)
+   * @param {number} selEnd   - Selection end (raw offset)
+   * @param {string} format
+   * @returns {{ content: string, selStart: number, selEnd: number }}
+   */
+  withoutFormat(content, selStart, selEnd, format) {
+    const span = this.findFormatSpan(content, selStart, selEnd, format, true);
+    if (!span) return { content, selStart, selEnd };
+    const { openStart, openEnd, closeStart, closeEnd } = span;
+    return this.withoutFormat(
+      content.slice(0, openStart) + content.slice(openEnd, closeStart) + content.slice(closeEnd),
+      Math.min(selStart, openStart),
+      Math.max(selEnd, closeEnd) - (openEnd - openStart) - (closeEnd - closeStart),
+      format,
+    );
+  }
+
+  /**
    * Searches for an existing format span whose content region overlaps
    * the selection [selStart, selEnd].  Returns the raw positions of the
    * open/close delimiters, or `null` if no matching span is found.
@@ -569,10 +640,11 @@ export class SyntaxTree {
    * @param {number} selStart - Selection start (raw offset)
    * @param {number} selEnd   - Selection end (raw offset)
    * @param {string} format   - 'bold' | 'italic' | 'strikethrough' | 'code'
+   * @param {boolean} [inBoldItalic] - Whether to find bold and italic in `***`
    * @returns {{ openStart: number, openEnd: number,
    *             closeStart: number, closeEnd: number } | null}
    */
-  findFormatSpan(content, selStart, selEnd, format) {
+  findFormatSpan(content, selStart, selEnd, format, inBoldItalic = false) {
     const tokens = tokenizeInline(content);
 
     // Code is a single token, not a paired open/close
@@ -598,16 +670,18 @@ export class SyntaxTree {
     }
 
     // Paired delimiters: bold / italic / strikethrough
-    /** @type {Record<string, { open: string, close: string, htmlTags?: string[] }>} */
+    /** @type {Record<string, { open: string, close: string, inBoldItalic?: number, htmlTags?: string[] }>} */
     const typeMap = {
       bold: {
         open: `bold-open`,
         close: `bold-close`,
+        inBoldItalic: 2,
         htmlTags: [`strong`, `b`],
       },
       italic: {
         open: `italic-open`,
         close: `italic-close`,
+        inBoldItalic: 1,
         htmlTags: [`em`, `i`],
       },
       strikethrough: {
@@ -661,9 +735,17 @@ export class SyntaxTree {
       const tokenStart = rawPos;
       rawPos += token.raw.length;
 
-      if (token.type === spec.open) {
-        opens.push({ rawStart: tokenStart, rawEnd: rawPos });
-      } else if (token.type === spec.close && opens.length > 0) {
+      // Of the three stars around bold italic text, a format has its own.
+      const stars =
+        inBoldItalic && token.type.startsWith(`bold-italic-`) ? spec.inBoldItalic : undefined;
+      const length = stars ?? token.raw.length;
+
+      if (token.type === spec.open || (stars && token.type === `bold-italic-open`)) {
+        opens.push({ rawStart: rawPos - length, rawEnd: rawPos });
+      } else if (
+        (token.type === spec.close || (stars && token.type === `bold-italic-close`)) &&
+        opens.length > 0
+      ) {
         const open = /** @type {{ rawStart: number, rawEnd: number }} */ (opens.pop());
         // Content region is between open-end (open.rawEnd) and
         // close-start (tokenStart).  Check overlap with selection.
@@ -672,7 +754,7 @@ export class SyntaxTree {
             openStart: open.rawStart,
             openEnd: open.rawEnd,
             closeStart: tokenStart,
-            closeEnd: rawPos,
+            closeEnd: tokenStart + length,
           };
         }
       }

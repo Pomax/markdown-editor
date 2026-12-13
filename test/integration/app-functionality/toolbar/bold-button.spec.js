@@ -15,11 +15,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
+  MOD,
   closeApp,
   getSourceLineText,
   launchApp,
   loadContent,
   projectRoot,
+  selectionInLine,
   setSourceView,
   setWritingView,
 } from '../../test-utils.js';
@@ -219,8 +221,60 @@ test.describe(`bold middle word, paragraph 2`, () => {
   });
 });
 
-test.describe(`Cursor position after bold`, () => {
-  test(`cursor is at end of bolded word, not start of line`, async () => {
+for (const [name, partly, bold, plain] of [
+  [`one block`, `**B**ug fix\n`, `**Bug fix**\n`, `Bug fix\n`],
+  [`partly bold italic text`, `***B***ug fix\n`, `***B*ug fix**\n`, `*B*ug fix\n`],
+  [
+    `several blocks`,
+    `# **T**itle\n\n- **one**\n- two\n\n\`\`\`js\nlet a;\n\`\`\`\n\nlast\n`,
+    `# **Title**\n\n- **one**\n- **two**\n\n\`\`\`js\nlet a;\n\`\`\`\n\n**last**\n`,
+    `# Title\n\n- one\n- two\n\n\`\`\`js\nlet a;\n\`\`\`\n\nlast\n`,
+  ],
+]) {
+  test(`a partly bold selection of ${name} becomes bold, and then plain, with one undo for each`, async () => {
+    const getMarkdown = () => page.evaluate(() => window.editorAPI?.getContent());
+    const boldButton = page.locator(`[data-button-id="bold"]`);
+    const selectEverything = async () => {
+      await page.locator(`#editor`).focus();
+      await page.evaluate(() => {
+        const editor = /** @type {HTMLElement} */ (document.querySelector(`#editor`));
+        const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, (node) =>
+          node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+        );
+        const first = /** @type {Text} */ (walker.nextNode());
+        let last = first;
+        while (walker.nextNode()) last = /** @type {Text} */ (walker.currentNode);
+        window.getSelection()?.setBaseAndExtent(first, 0, last, last.length);
+      });
+      await page.waitForTimeout(200);
+    };
+    const getSelectedText = () => page.evaluate(() => `${window.getSelection()}`);
+    await loadContent(page, partly);
+    await setWritingView(page);
+
+    await selectEverything();
+    const selected = await getSelectedText();
+    await expect(boldButton).not.toHaveClass(/active/);
+    await clickBoldButton(page);
+    expect(await getMarkdown()).toBe(bold);
+    expect(await getSelectedText()).toBe(selected);
+
+    await expect(boldButton).toHaveClass(/active/);
+    // Changes less than 300 ms apart are undone together.
+    await page.waitForTimeout(300);
+    await clickBoldButton(page);
+    expect(await getMarkdown()).toBe(plain);
+    expect(await getSelectedText()).toBe(selected);
+
+    await page.keyboard.press(`${MOD}+z`);
+    await expect.poll(getMarkdown).toBe(bold);
+    await page.keyboard.press(`${MOD}+z`);
+    await expect.poll(getMarkdown).toBe(partly);
+  });
+}
+
+test.describe(`Selection after bold`, () => {
+  test(`the bolded middle word stays selected`, async () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
@@ -229,39 +283,10 @@ test.describe(`Cursor position after bold`, () => {
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickBoldButton(page);
 
-    // In writing view the cursor should be collapsed right after the
-    // bolded word.  Read the DOM selection offset inside the editor.
-    const cursorInfo = await page.evaluate(() => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return;
-      const range = sel.getRangeAt(0);
-      // Walk up to the [data-node-id] element to compute the total text
-      // offset from the start of the line.
-      const line = range.startContainer.parentElement?.closest(`[data-node-id]`);
-      if (!line) return;
-      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-      let offset = 0;
-      let node = walker.nextNode();
-      while (node) {
-        if (node === range.startContainer) {
-          return {
-            offset: offset + range.startOffset,
-            collapsed: sel.isCollapsed,
-          };
-        }
-        offset += node.textContent?.length ?? 0;
-        node = walker.nextNode();
-      }
-    });
-
-    expect(cursorInfo).toBeDefined();
-    expect(cursorInfo?.collapsed).toBe(true);
-    // "text1 text1" = 11 chars — cursor should be right after the
-    // bolded word (rendered text has no ** markers in writing view).
-    expect(cursorInfo?.offset).toBe(11);
+    expect(await selectionInLine(page)).toEqual({ before: `text1 `, selected: `text1` });
   });
 
-  test(`cursor is at end of first bolded word`, async () => {
+  test(`the bolded first word stays selected`, async () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
@@ -269,31 +294,23 @@ test.describe(`Cursor position after bold`, () => {
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickBoldButton(page);
 
-    const cursorInfo = await page.evaluate(() => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return;
-      const range = sel.getRangeAt(0);
-      const line = range.startContainer.parentElement?.closest(`[data-node-id]`);
-      if (!line) return;
-      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-      let offset = 0;
-      let node = walker.nextNode();
-      while (node) {
-        if (node === range.startContainer) {
-          return {
-            offset: offset + range.startOffset,
-            collapsed: sel.isCollapsed,
-          };
-        }
-        offset += node.textContent?.length ?? 0;
-        node = walker.nextNode();
-      }
-    });
+    expect(await selectionInLine(page)).toEqual({ before: ``, selected: `text1` });
+  });
 
-    expect(cursorInfo).toBeDefined();
-    expect(cursorInfo?.collapsed).toBe(true);
-    // "text1" = 5 chars — cursor right after the bolded word.
-    expect(cursorInfo?.offset).toBe(5);
+  test(`bold works on the word at the cursor after the Edit menu undoes it`, async () => {
+    const getMarkdown = () => page.evaluate(() => window.editorAPI?.getContent());
+    await loadContent(page, `text1 text1 text1`);
+    await setWritingView(page);
+
+    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    await dblclickWord(page, firstLine, `text1`, `middle`);
+    await clickBoldButton(page);
+    await app.sendMenuAction(`edit:undo`);
+    await expect.poll(getMarkdown).toBe(`text1 text1 text1\n`);
+    await page.waitForTimeout(300);
+
+    await clickBoldButton(page);
+    expect(await getMarkdown()).toBe(`text1 **text1** text1\n`);
   });
 });
 

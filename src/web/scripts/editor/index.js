@@ -15,7 +15,7 @@
 
 import { EditorData } from './types.js';
 import { collectStyles, parser } from '../../../parser/dfa-parser.js';
-import { SyntaxNode } from '../../../parser/syntax-node.js';
+import { INLINE_CONTENT_TYPES, SyntaxNode } from '../../../parser/syntax-node.js';
 import { SyntaxTree } from '../../../parser/syntax-tree.js';
 import { ClipboardHandler } from './handlers/clipboard-handler.js';
 import { InputHandler } from './handlers/input-handler.js';
@@ -24,6 +24,7 @@ import { CursorManager } from './managers/cursor-manager.js';
 import { SelectionManager } from './managers/selection-manager.js';
 import { UndoManager, caretAfterRedo, caretAfterUndo } from './managers/undo-manager.js';
 import { absoluteOffsetToCursor, cursorToAbsoluteOffset } from './managers/cursor-persistence.js';
+import { rawOffsetToRenderedOffset, renderedOffsetToRawOffset } from './offset-mapping.js';
 import { EditOperations } from './edit-operations/index.js';
 import { RangeOperations } from './range-operations.js';
 import { TableManager } from './content-types/table/table-manager.js';
@@ -1004,6 +1005,7 @@ export class Editor extends EditorData {
     const hints = current.replaceChangedChildren(tree);
     this.setDocumentStyle(tree.style.attributes.rawContent ?? ``);
     current.treeCursor = this.cursorAtOffset(caret);
+    this.treeRange = undefined;
     this.renderNodesAndPlaceCursor(hints);
     this.setUnsavedChanges(true);
   }
@@ -1378,7 +1380,40 @@ export class Editor extends EditorData {
   }
 
   /**
-   * Applies formatting to the current selection.
+   * The blocks with inline markup that the selection has text of, with the
+   * offsets of the selected part of each.
+   * @returns {{ node: SyntaxNode, start: number, end: number }[]}
+   */
+  getSelectedParts() {
+    if (!this.treeRange) return [];
+    const { startNodeId, startOffset, endNodeId, endOffset } = this.treeRange;
+    return this.getNodesInRange(startNodeId, endNodeId)
+      .filter((node) => INLINE_CONTENT_TYPES.has(node.type))
+      .map((node) => ({
+        node,
+        start: node.id === startNodeId ? startOffset : 0,
+        end: node.id === endNodeId ? endOffset : node.content.length,
+      }))
+      .filter(({ node, start, end }) => this.syntaxTree.hasText(node.content, start, end));
+  }
+
+  /**
+   * Whether all of the selected text has a format.
+   * @param {string} format
+   * @returns {boolean}
+   */
+  selectionHasFormat(format) {
+    const parts = this.getSelectedParts();
+    return (
+      parts.length > 0 &&
+      parts.every(({ node, start, end }) =>
+        this.syntaxTree.isFormatted(node.content, start, end, format),
+      )
+    );
+  }
+
+  /**
+   * Applies formatting to the current selection, which stays selected.
    * @param {string} format
    */
   applyFormat(format) {
@@ -1389,24 +1424,35 @@ export class Editor extends EditorData {
     const nodeId = this.getBlockNodeId();
     const node = this.getCurrentBlockNode();
     if (!nodeId || !node || !this.syntaxTree?.treeCursor) return;
-    let startOffset;
-    let endOffset;
-
-    if (this.treeRange) {
-      // Non-collapsed selection — use the range offsets.
-      // For now we only support single-node selections.
-      if (this.treeRange.startNodeId !== nodeId || this.treeRange.endNodeId !== nodeId) return;
-      startOffset = this.treeRange.startOffset;
-      endOffset = this.treeRange.endOffset;
-    } else {
-      // Collapsed cursor — pass the cursor position; applyFormat will
-      // detect the word boundaries or existing format span.
-      startOffset = this.syntaxTree.treeCursor.offset;
-      endOffset = this.syntaxTree.treeCursor.offset;
-    }
-
     const beforeContent = this.getMarkdown();
-    const newCursorOffset = this.syntaxTree.applyFormat(node, startOffset, endOffset, format);
+    const updated = [];
+    const { treeRange } = this;
+    const severalBlocks =
+      treeRange && (treeRange.startNodeId !== nodeId || treeRange.endNodeId !== nodeId);
+
+    // Formatting does not change the text that is shown, so the selection
+    // is kept by its place in that text.
+    const shownRange =
+      treeRange && (severalBlocks || INLINE_CONTENT_TYPES.has(node.type))
+        ? this.cursorManager.convertRange(treeRange, rawOffsetToRenderedOffset)
+        : undefined;
+
+    if (severalBlocks) {
+      const toggleOff = this.selectionHasFormat(format);
+      for (const { node, start, end } of this.getSelectedParts()) {
+        this.syntaxTree.applyFormat(node, start, end, format, toggleOff);
+        updated.push(node.id);
+      }
+      if (updated.length === 0) return;
+    } else {
+      // Without a selection, pass the cursor position; applyFormat will
+      // detect the word boundaries or existing format span.
+      const { treeCursor } = this.syntaxTree;
+      const startOffset = treeRange?.startOffset ?? treeCursor.offset;
+      const endOffset = treeRange?.endOffset ?? treeCursor.offset;
+      treeCursor.offset = this.syntaxTree.applyFormat(node, startOffset, endOffset, format);
+      updated.push(nodeId);
+    }
 
     this.undoManager.recordChange({
       type: `format`,
@@ -1414,12 +1460,21 @@ export class Editor extends EditorData {
       after: this.getMarkdown(),
     });
 
-    // Place cursor at the end of the formatted/unformatted text and
-    // collapse the selection — the old range is no longer valid.
-    if (this.syntaxTree?.treeCursor) this.syntaxTree.treeCursor.offset = newCursorOffset;
-    this.treeRange = undefined;
+    this.treeRange =
+      shownRange && this.cursorManager.convertRange(shownRange, renderedOffsetToRawOffset);
+    if (this.treeRange) {
+      const { startNodeId, startOffset } = this.treeRange;
+      this.syntaxTree.treeCursor = {
+        nodeId: startNodeId,
+        blockNodeId: startNodeId,
+        offset: startOffset,
+      };
+    }
 
-    this.renderNodesAndPlaceCursor({ updated: [nodeId] });
+    this.renderNodes({ updated });
+    this.isRendering = true;
+    this.placeSelection();
+    this.isRendering = false;
     this.setUnsavedChanges(true);
   }
 

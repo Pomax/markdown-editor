@@ -6,7 +6,7 @@
  *   2. Italic middle word in first paragraph (correct placement, no trailing space)
  *   3. Italic first word in second paragraph (should not affect first paragraph)
  *   4. Italic middle word in second paragraph (should apply to correct node)
- *   5. Cursor position after italicizing
+ *   5. Selection after italicizing
  *   6. Collapsed cursor: italic word under caret / un-italic
  */
 
@@ -19,6 +19,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
+  selectionInLine,
   setSourceView,
   setWritingView,
 } from '../../test-utils.js';
@@ -198,8 +199,8 @@ test.describe(`Italic middle word, paragraph 2`, () => {
   });
 });
 
-test.describe(`Cursor position after italic`, () => {
-  test(`cursor is at end of italicized middle word`, async () => {
+test.describe(`Selection after italic`, () => {
+  test(`the italicized middle word stays selected`, async () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
@@ -207,34 +208,10 @@ test.describe(`Cursor position after italic`, () => {
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickItalicButton(page);
 
-    const cursorInfo = await page.evaluate(() => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return;
-      const range = sel.getRangeAt(0);
-      const line = range.startContainer.parentElement?.closest(`[data-node-id]`);
-      if (!line) return;
-      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-      let offset = 0;
-      let node = walker.nextNode();
-      while (node) {
-        if (node === range.startContainer) {
-          return {
-            offset: offset + range.startOffset,
-            collapsed: sel.isCollapsed,
-          };
-        }
-        offset += node.textContent?.length ?? 0;
-        node = walker.nextNode();
-      }
-    });
-
-    expect(cursorInfo).toBeDefined();
-    expect(cursorInfo?.collapsed).toBe(true);
-    // "text1 text1" = 11 chars
-    expect(cursorInfo?.offset).toBe(11);
+    expect(await selectionInLine(page)).toEqual({ before: `text1 `, selected: `text1` });
   });
 
-  test(`cursor is at end of italicized first word`, async () => {
+  test(`the italicized first word stays selected`, async () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
@@ -242,30 +219,7 @@ test.describe(`Cursor position after italic`, () => {
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickItalicButton(page);
 
-    const cursorInfo = await page.evaluate(() => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return;
-      const range = sel.getRangeAt(0);
-      const line = range.startContainer.parentElement?.closest(`[data-node-id]`);
-      if (!line) return;
-      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-      let offset = 0;
-      let node = walker.nextNode();
-      while (node) {
-        if (node === range.startContainer) {
-          return {
-            offset: offset + range.startOffset,
-            collapsed: sel.isCollapsed,
-          };
-        }
-        offset += node.textContent?.length ?? 0;
-        node = walker.nextNode();
-      }
-    });
-
-    expect(cursorInfo).toBeDefined();
-    expect(cursorInfo?.collapsed).toBe(true);
-    expect(cursorInfo?.offset).toBe(5);
+    expect(await selectionInLine(page)).toEqual({ before: ``, selected: `text1` });
   });
 });
 

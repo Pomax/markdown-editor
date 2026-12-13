@@ -117,6 +117,46 @@ export function decodeCharacterReferences(input) {
 //  Tokenizer
 
 /**
+ * Reads `***` as a `**` and a `*` when it closes bold and italic that were
+ * opened apart, as in `**a *b***`, or opens bold and italic that are closed
+ * apart, as in `***a* b**`.
+ * @param {string} input
+ * @param {number} start - The index of the first star
+ * @param {InlineToken[]} tokens - The tokens before it
+ * @returns {InlineToken[] | undefined} The two tokens, or undefined when the
+ *   three stars belong together.
+ */
+function separateStars(input, start, tokens) {
+  const bold = tokens.findLastIndex((t) => t.type.startsWith(`bold-`) && t.raw === `**`);
+  const italic = tokens.findLastIndex((t) => t.type.startsWith(`italic-`) && t.raw === `*`);
+  const boldOpen = tokens[bold]?.type === `bold-open`;
+  const italicOpen = tokens[italic]?.type === `italic-open`;
+
+  if (boldOpen && italicOpen && /\S/.test(input[start - 1])) {
+    /** @type {InlineToken[]} */
+    const closes = [
+      { type: `italic-close`, raw: `*` },
+      { type: `bold-close`, raw: `**` },
+    ];
+    return italic > bold ? closes : closes.reverse();
+  }
+  if (boldOpen || italicOpen) return undefined;
+
+  const rest = input.slice(start + 3);
+  const inner = /^[^*]*[^\s*](\*\*?)(?!\*)/.exec(rest);
+  if (!inner) return undefined;
+  const italicInside = inner[1] === `*`;
+  const outerClose = italicInside ? /[^\s*]\*\*\*?(?!\*)/ : /[^\s*](?:\*|\*\*\*)(?!\*)/;
+  if (!outerClose.test(rest.slice(inner[0].length))) return undefined;
+  /** @type {InlineToken[]} */
+  const opens = [
+    { type: `bold-open`, raw: `**` },
+    { type: `italic-open`, raw: `*` },
+  ];
+  return italicInside ? opens : opens.reverse();
+}
+
+/**
  * Tokenizes a string of inline markdown + HTML into a flat token list.
  *
  * @param {string} input
@@ -172,7 +212,9 @@ export function tokenizeInline(input) {
             (u) => u.type === `bold-italic-close` && tokens.indexOf(u) > tokens.indexOf(t),
           ),
       );
-      tokens.push({ type: isClose ? `bold-italic-close` : `bold-italic-open`, raw: `***` });
+      const separate = isClose ? undefined : separateStars(input, i, tokens);
+      if (separate) tokens.push(...separate);
+      else tokens.push({ type: isClose ? `bold-italic-close` : `bold-italic-open`, raw: `***` });
       i += 3;
       textStart = i;
       continue;
