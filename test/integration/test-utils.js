@@ -846,6 +846,26 @@ export async function getSourceLineText(pg, index) {
 }
 
 /**
+ * The selected text in the writing view, and the text before it in the
+ * top-level block that it starts in.
+ * @param {import('@playwright/test').Page} pg
+ * @returns {Promise<{ before: string, selected: string } | undefined>}
+ */
+export async function selectionInLine(pg) {
+  return pg.evaluate(() => {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return undefined;
+    const range = selection.getRangeAt(0);
+    const line = range.startContainer.parentElement?.closest(`#editor > [data-node-id]`);
+    if (!line) return undefined;
+    const head = document.createRange();
+    head.setStart(line, 0);
+    head.setEnd(range.startContainer, range.startOffset);
+    return { before: head.toString(), selected: selection.toString() };
+  });
+}
+
+/**
  * The fixture that is a normal markdown document, with every kind of
  * block and inline markup in it.
  */

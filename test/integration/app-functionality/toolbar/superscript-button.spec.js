@@ -6,7 +6,7 @@
  *   2. Superscript middle word in first paragraph
  *   3. Superscript first word in second paragraph
  *   4. Superscript middle word in second paragraph
- *   5. Cursor position after superscript
+ *   5. Selection after superscript
  *   6. Collapsed cursor: superscript word under caret
  */
 
@@ -18,6 +18,7 @@ import {
   launchApp,
   loadContent,
   projectRoot,
+  selectionInLine,
   setSourceView,
   setWritingView,
 } from '../../test-utils.js';
@@ -99,8 +100,8 @@ async function clickSuperscriptButton(pg) {
   await pg.waitForTimeout(200);
 }
 
-test.describe(`Cursor position after superscript`, () => {
-  test(`cursor is at end of superscripted middle word`, async () => {
+test.describe(`Selection after superscript`, () => {
+  test(`the superscripted middle word stays selected`, async () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
@@ -108,31 +109,7 @@ test.describe(`Cursor position after superscript`, () => {
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickSuperscriptButton(page);
 
-    const cursorInfo = await page.evaluate(() => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return;
-      const range = sel.getRangeAt(0);
-      const line = range.startContainer.parentElement?.closest(`[data-node-id]`);
-      if (!line) return;
-      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-      let offset = 0;
-      let node = walker.nextNode();
-      while (node) {
-        if (node === range.startContainer) {
-          return {
-            offset: offset + range.startOffset,
-            collapsed: sel.isCollapsed,
-          };
-        }
-        offset += node.textContent?.length ?? 0;
-        node = walker.nextNode();
-      }
-    });
-
-    expect(cursorInfo).toBeDefined();
-    expect(cursorInfo?.collapsed).toBe(true);
-    // "text1 text1" = 11 chars
-    expect(cursorInfo?.offset).toBe(11);
+    expect(await selectionInLine(page)).toEqual({ before: `text1 `, selected: `text1` });
   });
 });
 

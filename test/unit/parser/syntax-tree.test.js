@@ -465,6 +465,70 @@ describe(`SyntaxTree`, () => {
     });
   });
 
+  describe(`applyFormat on a selection`, () => {
+    /**
+     * A paragraph's content after a format is applied to a part of it.
+     * @param {string} content
+     * @param {string} selected
+     * @param {string} format
+     * @returns {string}
+     */
+    function formatted(content, selected, format) {
+      const node = new SyntaxNode(`paragraph`, content);
+      const start = content.indexOf(selected);
+      tree.applyFormat(node, start, start + selected.length, format);
+      return node.content;
+    }
+
+    for (const [format, partly, whole] of [
+      [`bold`, `**B**ug fix`, `**Bug fix**`],
+      [`bold`, `<b>B</b>ug fix`, `**Bug fix**`],
+      [`italic`, `*B*ug fix`, `*Bug fix*`],
+      [`strikethrough`, `~~B~~ug fix`, `~~Bug fix~~`],
+      [`code`, `\`B\`ug fix`, `\`Bug fix\``],
+      [`subscript`, `<sub>B</sub>ug fix`, `<sub>Bug fix</sub>`],
+      [`superscript`, `<sup>B</sup>ug fix`, `<sup>Bug fix</sup>`],
+    ]) {
+      it(`should make all of ${partly} ${format}, and then plain`, () => {
+        assert.strictEqual(formatted(partly, partly, format), whole);
+        assert.strictEqual(formatted(whole, whole, format), `Bug fix`);
+      });
+    }
+
+    for (const [format, partly, whole, plain] of [
+      [`bold`, `***B***ug fix`, `***B*ug fix**`, `*B*ug fix`],
+      [`bold`, `**B**ug *fix*`, `**Bug *fix***`, `Bug *fix*`],
+      [`italic`, `***B***ug fix`, `***B**ug fix*`, `**B**ug fix`],
+      [`italic`, `*B*ug **fix**`, `*Bug **fix***`, `Bug **fix**`],
+    ]) {
+      it(`should make all of ${partly} ${format}, and then remove only that`, () => {
+        assert.strictEqual(formatted(partly, partly, format), whole);
+        assert.strictEqual(formatted(whole, whole, format), plain);
+      });
+    }
+
+    it(`should replace every bold span in the selection`, () => {
+      const content = `a **b** c <b>d</b> e`;
+      assert.strictEqual(formatted(content, content, `bold`), `**a b c d e**`);
+    });
+
+    it(`should keep the rest of a span bold that is only partly selected`, () => {
+      assert.strictEqual(
+        formatted(`**one two** three`, `two** three`, `bold`),
+        `**one two three**`,
+      );
+    });
+
+    it(`should remove bold when only blanks in the selection are not bold`, () => {
+      assert.strictEqual(formatted(`a **bold** b`, ` **bold** `, `bold`), `a bold b`);
+    });
+
+    it(`should take bold or italic off bold italic text`, () => {
+      assert.strictEqual(formatted(`a ***both*** b`, `both`, `bold`), `a *both* b`);
+      assert.strictEqual(formatted(`a ***both*** b`, `both`, `italic`), `a **both** b`);
+    });
+  });
+
   describe(`toMarkdown`, () => {
     it(`should convert tree to markdown`, () => {
       tree.appendChild(new SyntaxNode(`heading1`, `Title`));

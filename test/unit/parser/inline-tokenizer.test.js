@@ -47,6 +47,28 @@ describe(`tokenizeInline`, () => {
     assert.equal(tokens[4].type, `text`);
   });
 
+  for (const [markdown, types] of [
+    [`***a*b**`, [`bold-open`, `italic-open`, `text`, `italic-close`, `text`, `bold-close`]],
+    [`***a**b*`, [`italic-open`, `bold-open`, `text`, `bold-close`, `text`, `italic-close`]],
+    [`**a*b***`, [`bold-open`, `text`, `italic-open`, `text`, `italic-close`, `bold-close`]],
+    [`*a**b***`, [`italic-open`, `text`, `bold-open`, `text`, `bold-close`, `italic-close`]],
+    [`***a *b* c***`, [`bold-italic-open`, `text`, `bold-italic-close`]],
+    [
+      `**a ***b*** c**`,
+      [`bold-open`, `text`, `bold-italic-open`, `text`, `bold-italic-close`, `text`, `bold-close`],
+    ],
+    [`***a*`, [`bold-italic-open`, `text`]],
+  ]) {
+    it(`tokenizes ${markdown} as ${types.join(`, `)}`, () => {
+      const tokens = tokenizeInline(markdown);
+      assert.deepEqual(
+        tokens.map((token) => token.type),
+        types,
+      );
+      assert.equal(tokens.map((token) => token.raw).join(``), markdown);
+    });
+  }
+
   it(`treats **** (four or more asterisks) as plain text`, () => {
     const tokens = tokenizeInline(`a **** b`);
     assert.equal(tokens.length, 1);

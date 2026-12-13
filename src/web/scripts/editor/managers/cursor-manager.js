@@ -336,6 +336,25 @@ export class CursorManager extends CursorManagerData {
   }
 
   /**
+   * A range with its offsets converted between markdown and the text shown
+   * for it, in the blocks that render inline formatting.
+   * @param {TreeRange} range
+   * @param {(content: string, offset: number) => number} convert
+   * @returns {TreeRange}
+   */
+  convertRange(range, convert) {
+    const converted = (/** @type {string} */ nodeId, /** @type {number} */ offset) => {
+      const node = this.editor.syntaxTree?.findNodeById(nodeId);
+      return node && this.hasInlineFormatting(node.type) ? convert(node.content, offset) : offset;
+    };
+    return {
+      ...range,
+      startOffset: converted(range.startNodeId, range.startOffset),
+      endOffset: converted(range.endNodeId, range.endOffset),
+    };
+  }
+
+  /**
    * Places the DOM cursor at the position described by `editor.syntaxTree.treeCursor`.
    * Always resolves to the block-level DOM element for cursor placement,
    * since the offset is relative to the block node's raw content.

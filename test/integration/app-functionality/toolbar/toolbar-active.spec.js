@@ -14,6 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
+  END,
+  HOME,
   clickInEditor,
   clickWritingViewBetween,
   closeApp,
@@ -98,6 +100,29 @@ test(`quote button is active when the cursor is in a quote, and not when it is o
   await clickWritingViewBetween(page, `pla`, `in`);
   await expect.poll(() => isButtonActive(page, `blockquote`)).toBe(false);
 });
+
+for (const [buttonId, markdown] of [
+  [`bold`, `**B**ug fix`],
+  [`bold`, `***B***ug fix`],
+  [`italic`, `*B*ug fix`],
+  [`strikethrough`, `~~B~~ug fix`],
+  [`subscript`, `<sub>B</sub>ug fix`],
+  [`superscript`, `<sup>B</sup>ug fix`],
+  [`code`, `\`B\`ug fix`],
+]) {
+  test(`${buttonId} button is active with B selected in ${markdown}, and not with more selected`, async () => {
+    await loadContent(page, markdown);
+    await setWritingView(page);
+    await clickWritingViewBetween(page, `Bug f`, `ix`);
+
+    await page.keyboard.press(HOME);
+    await page.keyboard.press(`Shift+ArrowRight`);
+    await expect.poll(() => isButtonActive(page, buttonId)).toBe(true);
+
+    await page.keyboard.press(`Shift+${END}`);
+    await expect.poll(() => isButtonActive(page, buttonId)).toBe(false);
+  });
+}
 
 test(`bold button is active when cursor is inside bold text`, async () => {
   await loadContent(page, fixtureContent);

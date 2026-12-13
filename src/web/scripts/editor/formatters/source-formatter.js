@@ -68,6 +68,11 @@ const LIST_PREFIXES = {
 };
 
 /**
+ * Matches text that has the start of another block after its first line.
+ */
+const BLOCK_AFTER_FIRST_LINE = /\n\s*(?:\n|[-+*] |\d+\. |#{1,6} |[>|]|```)/;
+
+/**
  * Returns the start and end indices of the line containing `pos`
  * within `text`.
  * @param {string} text
@@ -260,22 +265,23 @@ export class SourceFormatter extends SourceFormatterData {
     const hasSelection = selectionStart !== selectionEnd;
 
     if (hasSelection) {
-      this.toggleInlineSelection(textarea, value, selectionStart, selectionEnd, delims);
+      this.toggleInlineSelection(textarea, value, selectionStart, selectionEnd, format);
     } else {
       this.toggleInlineCollapsed(textarea, value, selectionStart, delims);
     }
   }
 
   /**
-   * Toggles inline formatting around a non-collapsed selection.
+   * Toggles inline formatting around a non-collapsed selection.  Formatting
+   * a selection in one block replaces the same formatting inside it.
    * @param {HTMLTextAreaElement} textarea
    * @param {string} text
    * @param {number} start
    * @param {number} end
-   * @param {{ open: string, close: string }} delims
+   * @param {string} format
    */
-  toggleInlineSelection(textarea, text, start, end, delims) {
-    const { open, close } = delims;
+  toggleInlineSelection(textarea, text, start, end, format) {
+    const { open, close } = INLINE_DELIMITERS[format];
     const beforeSel = text.substring(start - open.length, start);
     const afterSel = text.substring(end, end + close.length);
 
@@ -296,15 +302,13 @@ export class SourceFormatter extends SourceFormatterData {
         leadingSpace.length,
         selected.length - trailingSpace.length || undefined,
       );
-      const wrapped = leadingSpace + open + trimmed + close + trailingSpace;
-      applyTextareaEdit(
-        textarea,
-        start,
-        end,
-        wrapped,
-        start + leadingSpace.length + open.length,
-        end + open.length - trailingSpace.length,
-      );
+      const { syntaxTree } = this.renderer.editor;
+      const inner = BLOCK_AFTER_FIRST_LINE.test(trimmed)
+        ? trimmed
+        : syntaxTree.withoutFormat(trimmed, 0, trimmed.length, format).content;
+      const wrapped = leadingSpace + open + inner + close + trailingSpace;
+      const innerStart = start + leadingSpace.length + open.length;
+      applyTextareaEdit(textarea, start, end, wrapped, innerStart, innerStart + inner.length);
     }
   }
 
