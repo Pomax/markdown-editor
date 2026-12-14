@@ -15,8 +15,12 @@ jobs:
     steps:
       - run: echo "CI not skipped"
 
-  test-windows:
+  zizmor:
     needs: check-label
+    uses: ./.github/workflows/zizmor.yml
+
+  test-windows:
+    needs: [check-label, zizmor]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -35,7 +39,7 @@ jobs:
       - run: npm ci --ignore-scripts && npm run postinstall && npm run setup && npm test
 
   test-macos:
-    needs: check-label
+    needs: [check-label, zizmor]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -57,7 +61,7 @@ jobs:
           npm ci --ignore-scripts && npm run postinstall && npm run setup && npm test
 
   test-linux:
-    needs: check-label
+    needs: [check-label, zizmor]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -73,17 +77,3 @@ jobs:
           components: rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: npm ci --ignore-scripts && npm run postinstall && npm run setup && npm test
-
-  zizmor:
-    needs: check-label
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          advanced-security: false
-          annotations: true
