@@ -42,6 +42,20 @@ Again, see the full [feature list](./docs/features.md) for all the details, but 
 - Mermaid diagram support, for code blocks with the `mermaid` language tag.
 - Syntax highlighting in code.
 
+### "Something's weird"
+
+Please file an issue, and one of three things will happen:
+
+1. Damn, yes, that bugs me too, I'm going to get that fixed as soon as I can.
+1. That's not a thing I run into, but good point. Let me add it to the backlog and I'll get to it as part of backlog processing. No promise on when that'll be, though.
+1. Unfortunately, that is not a thing I need or even want, so I'm closing this issue.
+
+Examples of the first are things like "why isn't enter on an empty list element closing the list?". Indeed, that's super bad and it's a good thing that got fixed.
+
+The second category are things like "I'd like to be able to customize the editor's built in styling". Definitely handy, but nowhere near as important as everything else that's already a bug or enhancement.
+
+That third category may seem unfair because you may need or want these things, but if they conflict with what I need or want, they're simply not happening. For example, links inside headings are never happening even if _you_ have a legitimate use-case for that, because _my_ use-case is that headings always become links in web context. Nor will I be adding pre-allocating cosmetic styling via hotkeys: while in office applications you might hit "ctrl/cmd+I" or "ctrl/cmd+B" to start an italic or bold stretch, this is markdown: just write `_` or `**`, it's not any slower.
+
 ## Running from source
 
 There are prebuilt executables for the typical platforms, but if you're on a different platform from those or you just want to run the project from source, compiled on your own machine, go for it.
