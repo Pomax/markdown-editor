@@ -17,6 +17,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      - uses: Swatinem/rust-cache@v2
       - run: npm ci --ignore-scripts && npm run postinstall
       - name: Install UPX
         shell: cmd
@@ -42,6 +43,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      - uses: Swatinem/rust-cache@v2
       - run: npm ci --ignore-scripts && npm run postinstall
       - run: npm run dist:mac
       - uses: actions/upload-artifact@v7
@@ -62,6 +64,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      - uses: Swatinem/rust-cache@v2
       - run: npm ci --ignore-scripts && npm run postinstall
       - run: npm run dist:linux
       - uses: actions/upload-artifact@v7
