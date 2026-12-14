@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   zizmor:
-    uses: ./.github/workflows/zizmor.yml
+    uses: $/.github/workflows/zizmor.yml
 
   build-windows:
     needs: zizmor

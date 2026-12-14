@@ -17,7 +17,7 @@ jobs:
 
   zizmor:
     needs: check-label
-    uses: ./.github/workflows/zizmor.yml
+    uses: $/.github/workflows/zizmor.yml
 
   test-windows:
     needs: [check-label, zizmor]
