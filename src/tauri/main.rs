@@ -123,6 +123,8 @@ fn main() {
             ipc_handler::file_set_unsaved_changes,
             ipc_handler::file_get_recent_files,
             ipc_handler::file_load_path,
+            ipc_handler::file_load_relative,
+            ipc_handler::url_open,
             ipc_handler::image_browse,
             ipc_handler::media_browse,
             ipc_handler::image_rename,
@@ -507,14 +509,16 @@ fn cli_file_path() -> Option<String> {
 /// for the renderer, or nothing when it cannot be read.
 fn load_recent_file(app: &tauri::AppHandle, file_path: &str) -> Option<Value> {
     use tauri::Manager;
-    let bytes = std::fs::read(file_path).ok()?;
+    let file_path = std::fs::canonicalize(file_path).ok()?;
+    let bytes = std::fs::read(&file_path).ok()?;
+    let file_path = file_path.to_string_lossy().into_owned();
     let content = file_manager::read_utf8_lossy(&bytes);
     let recent = {
         let state = app.state::<ipc_handler::FileManagerState>();
         let mut manager = state.lock().expect("file manager lock");
-        manager.current_file_path = Some(file_path.to_string());
+        manager.current_file_path = Some(file_path.clone());
         manager.has_unsaved_changes = false;
-        file_manager::add_recent(&mut manager.recent_files, file_path);
+        file_manager::add_recent(&mut manager.recent_files, &file_path);
         manager.recent_files.clone()
     };
     {

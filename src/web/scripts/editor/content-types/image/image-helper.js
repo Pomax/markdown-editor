@@ -10,6 +10,8 @@ import { tokenizeInline } from '../../../../../parser/inline-tokenizer.js';
 import { ImageModal } from './image-modal.js';
 import { ImageHelperData } from '../../types.js';
 
+const { pageToBackendBridge } = window;
+
 /**
  * An image in a block's markdown: where its markup starts and ends (a link
  * around nothing but the image included), where its source is, the
@@ -47,16 +49,15 @@ export class ImageHelper extends ImageHelperData {
    * Returns the original path unchanged if no document is open or the image
    * is not downstream of the document's folder.
    *
-   * Handles both raw filesystem paths and `file:///` URLs.
    * Delegates to the backend, which compares the paths the way the
    * filesystem does.
    *
-   * @param {string} imagePath - The absolute image path or file:// URL
+   * @param {string} imagePath - The absolute image path
    * @returns {Promise<string>} A relative path (using forward slashes) or the original value
    */
   async toRelativeImagePath(imagePath) {
-    if (!this.editor.currentFilePath || !imagePath || !window.pageToBackendBridge) return imagePath;
-    return window.pageToBackendBridge.toRelativeImagePath(imagePath, this.editor.currentFilePath);
+    if (!this.editor.currentFilePath || !imagePath || !pageToBackendBridge) return imagePath;
+    return pageToBackendBridge.toRelativeImagePath(imagePath, this.editor.currentFilePath);
   }
 
   /**
@@ -260,10 +261,10 @@ export class ImageHelper extends ImageHelperData {
     let src = result.src;
 
     // Handle file rename if the filename changed
-    if (result.rename && window.pageToBackendBridge) {
+    if (result.rename && pageToBackendBridge) {
       const originalFilename = this.extractFilename(src);
       if (result.rename !== originalFilename) {
-        const renameResult = await window.pageToBackendBridge.renameImage(
+        const renameResult = await pageToBackendBridge.renameImage(
           this.resolveImagePath(src),
           result.rename,
         );
@@ -307,16 +308,12 @@ export class ImageHelper extends ImageHelperData {
 
   /**
    * Resolves an image src to an absolute file path for rename operations.
-   * Strips file:/// prefix and decodes URI encoding.
+   * Decodes URI encoding.
    * @param {string} src
    * @returns {string}
    */
   resolveImagePath(src) {
-    let resolved = src;
-    if (resolved.startsWith(`file:///`)) {
-      resolved = resolved.slice(8);
-    }
-    resolved = decodeURIComponent(resolved);
+    let resolved = decodeURIComponent(src);
     resolved = resolved.replace(/\//g, `\\`);
     return resolved;
   }

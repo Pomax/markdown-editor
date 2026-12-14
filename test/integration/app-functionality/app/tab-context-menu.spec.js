@@ -6,6 +6,7 @@
  * with the pointer position instead of popping it up.
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { closeApp, launchApp, projectRoot } from '../../test-utils.js';
@@ -69,7 +70,9 @@ test(`Copy File Path copies the path of the tab that was right-clicked`, async (
   await expect(tab(`details.md`)).toHaveClass(/active/);
   await rightClickTab(`README.md`);
   expect(await app.contextMenu.click(`Copy File Path`)).toBe(true);
-  await expect.poll(() => app.clipboard.readText()).toBe(readmePath);
+  await expect
+    .poll(() => app.clipboard.readText())
+    .toBe(path.toNamespacedPath(fs.realpathSync.native(readmePath)));
 
   await rightClickTab(`details.md`);
   expect(await app.contextMenu.click(`Copy File Path`)).toBe(true);

@@ -37,6 +37,8 @@ import { WritingRenderer } from './renderers/writing/index.js';
 import { TreeFormatter } from './formatters/tree-formatter.js';
 import { SourceFormatter } from './formatters/source-formatter.js';
 
+const { pageToBackendBridge } = window;
+
 const VIEW_MODES = [`writing`, `source`];
 
 /**
@@ -64,7 +66,7 @@ export class Editor extends EditorData {
    */
   set currentFilePath(filePath) {
     this.#filePath = filePath;
-    const href = filePath ? window.pageToBackendBridge?.toFolderUrl(filePath) : null;
+    const href = filePath ? pageToBackendBridge.toFolderUrl(filePath) : null;
     let base = document.head.querySelector(`base`);
     if (!href) {
       base?.remove();
@@ -1523,8 +1525,8 @@ export class Editor extends EditorData {
    */
   setUnsavedChanges(hasChanges) {
     this.hasUnsavedChanges = hasChanges;
-    if (window.pageToBackendBridge) {
-      window.pageToBackendBridge.setUnsavedChanges(hasChanges);
+    if (pageToBackendBridge) {
+      pageToBackendBridge.setUnsavedChanges(hasChanges);
     }
     this.updateWindowTitle();
   }

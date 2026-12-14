@@ -8,7 +8,7 @@ import { KeyboardHandlerData } from '../types.js';
 
 /**
  * Whether the given modifier keys are held, and no others.
- * @param {KeyboardEvent} event
+ * @param {KeyboardEvent | MouseEvent} event
  * @param {Modifiers} [modifiers]
  * @returns {boolean}
  */

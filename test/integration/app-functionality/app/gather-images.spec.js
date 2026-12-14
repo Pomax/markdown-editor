@@ -10,7 +10,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { closeApp, launchApp, loadContent } from '../../test-utils.js';
 
@@ -104,7 +103,7 @@ test(`copies an outside image into the document folder and rewrites it`, async (
   const outsideImage = path.join(outsideDir, `pic.png`);
   fs.writeFileSync(outsideImage, `image bytes`);
 
-  await loadContent(page, `![pic](${pathToFileURL(outsideImage).href})\n`);
+  await loadContent(page, `![pic](${outsideImage})\n`);
   await saveDocumentAs(path.join(docDir, `doc.md`));
   await gather();
 
@@ -122,7 +121,7 @@ test(`names the copy -2 when the name is taken by a different file`, async ({}, 
   const outsideImage = path.join(outsideDir, `pic.png`);
   fs.writeFileSync(outsideImage, `a different, longer image`);
 
-  await loadContent(page, `![pic](${pathToFileURL(outsideImage).href})\n`);
+  await loadContent(page, `![pic](${outsideImage})\n`);
   await saveDocumentAs(path.join(docDir, `doc.md`));
   const shown = await gather();
 

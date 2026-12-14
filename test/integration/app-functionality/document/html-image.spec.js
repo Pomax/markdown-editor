@@ -3,7 +3,7 @@
  * image modal: its style and class fields show the img's style and class,
  * and editing them updates the parse tree, the rendered image and the
  * markdown. The images are a fixture
- * image given as a file URL, so they load in every webview.
+ * image given by its absolute path, so they load in every webview.
  */
 
 import { expect, test } from '@playwright/test';

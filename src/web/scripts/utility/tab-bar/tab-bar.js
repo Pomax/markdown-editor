@@ -1,3 +1,5 @@
+const { pageToBackendBridge } = window;
+
 /**
  * How far, in CSS pixels, a pressed tab is moved sideways before it is
  * dragged instead of clicked.
@@ -281,7 +283,7 @@ export class TabBar extends TabBarData {
     if (!tabButton) return;
     e.preventDefault();
     const tab = this.tabs.find((t) => t.id === tabButton.dataset.tabId);
-    window.pageToBackendBridge?.showTabContextMenu(tab?.filePath ?? null, e.clientX, e.clientY);
+    pageToBackendBridge.showTabContextMenu(tab?.filePath ?? null, e.clientX, e.clientY);
   }
 
   /**

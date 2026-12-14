@@ -117,7 +117,7 @@ export class SourceRendererV2Data {
 export class EventHandlerData {
   /** @type {Editor} */
   editor;
-  /** @type {HTMLElement | undefined} */
+  /** @type {HTMLAnchorElement | undefined} */
   mouseDownAnchor;
   /** @type {HTMLElement | undefined} */
   mouseDownLanguageTag;

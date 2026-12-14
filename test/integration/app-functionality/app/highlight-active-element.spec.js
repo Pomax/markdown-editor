@@ -109,9 +109,7 @@ test(`unticked, nothing changes for the block with the cursor`, async () => {
 
 test(`the choice is kept for the next start`, async () => {
   test.setTimeout(30_000);
-  await page.evaluate(() =>
-    window.pageToBackendBridge?.setSetting(`highlightActiveElement`, false),
-  );
+  await page.evaluate(() => window.pageToBackendBridge.setSetting(`highlightActiveElement`, false));
   await closeApp(app);
   ({ app, page } = await launchApp());
   await expect

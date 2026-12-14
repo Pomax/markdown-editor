@@ -5,66 +5,81 @@ on:
     tags:
       - 'v*.*.*'
 
+permissions:
+  contents: read
+
 jobs:
+  zizmor:
+    uses: $/.github/workflows/zizmor.yml
+
   build-windows:
+    needs: zizmor
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: lts/*
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - run: npm ci --ignore-scripts && npm run postinstall
       - name: Install UPX
-        shell: cmd
+        shell: pwsh
         run: |
-          curl -fsSL -o "%RUNNER_TEMP%\upx.zip" https://github.com/upx/upx/releases/download/v5.2.1/upx-5.2.1-win64.zip || exit /b 1
-          "%SystemRoot%\System32\tar.exe" -xf "%RUNNER_TEMP%\upx.zip" -C "%RUNNER_TEMP%" || exit /b 1
-          echo %RUNNER_TEMP%\upx-5.2.1-win64>>"%GITHUB_PATH%"
+          Invoke-WebRequest -Uri https://github.com/upx/upx/releases/download/v5.2.1/upx-5.2.1-win64.zip -OutFile "$env:RUNNER_TEMP\upx.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\upx.zip" -DestinationPath $env:RUNNER_TEMP
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\upx-5.2.1-win64"
       - run: npm run dist:win
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: build-windows
           path: dist/windows/*
           retention-days: 1
 
   build-macos:
+    needs: zizmor
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: lts/*
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - run: npm ci --ignore-scripts && npm run postinstall
       - run: npm run dist:mac
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: build-macos
           path: dist/macos/*
           retention-days: 1
 
   build-linux:
+    needs: zizmor
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: lts/*
-          cache: npm
+          package-manager-cache: false
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - run: npm ci --ignore-scripts && npm run postinstall
       - run: npm run dist:linux
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: build-linux
           path: dist/ubuntu/*
@@ -76,27 +91,30 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Get version from package.json
         id: version
         run: echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: build-windows
           path: artifacts
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: build-macos
           path: artifacts
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: build-linux
           path: artifacts
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          TAG="v${{ steps.version.outputs.version }}"
+          TAG="v${VERSION}"
 
           # Delete existing release and tag if they exist
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true

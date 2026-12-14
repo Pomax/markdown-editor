@@ -91,7 +91,7 @@ async function headingNumberShows() {
  */
 function storedSetting(key) {
   return page.evaluate(
-    async (name) => (await window.pageToBackendBridge?.getSetting(name))?.value,
+    async (name) => (await window.pageToBackendBridge.getSetting(name))?.value,
     key,
   );
 }

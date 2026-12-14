@@ -105,6 +105,8 @@ const DEFAULT_REDO_WITH_SHIFT_Z = true;
 import { PreferencesModalData } from '../../editor/types.js';
 import { isMac } from '../toolbar/toolbar-button.js';
 
+const { pageToBackendBridge } = window;
+
 /**
  * The modifier key of shortcuts, as the Undo section names it.
  * @type {string}
@@ -1022,9 +1024,9 @@ export class PreferencesModal extends PreferencesModalData {
       redoWithShiftZ,
     };
     Object.assign(this.settings, changed);
-    if (window.pageToBackendBridge) {
+    if (pageToBackendBridge) {
       for (const [key, value] of Object.entries(changed)) {
-        await window.pageToBackendBridge.setSetting(key, value);
+        await pageToBackendBridge.setSetting(key, value);
       }
     }
     document.dispatchEvent(new CustomEvent(`settings:changed`));

@@ -114,7 +114,7 @@ test(`page width is persisted to settings after drag`, async () => {
   await simulateDrag(page, `right`, 30);
 
   const setting = await page.evaluate(async () => {
-    const result = await window.pageToBackendBridge?.getSetting(`pageWidth`);
+    const result = await window.pageToBackendBridge.getSetting(`pageWidth`);
     return result?.value;
   });
 

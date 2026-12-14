@@ -4,7 +4,11 @@
 
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { MIN_WIDTH_PX, computeNewWidth } from '../../../src/web/scripts/editor/page-resize.js';
+
+/** @type {any} */ (globalThis).window = {};
+const { MIN_WIDTH_PX, computeNewWidth } = await import(
+  `../../../src/web/scripts/editor/page-resize.js`
+);
 
 describe(`computeNewWidth`, () => {
   const defaults = {

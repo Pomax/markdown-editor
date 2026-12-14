@@ -12,8 +12,8 @@ const platform = os.platform();
 
 const config = {
   retries: 0,
-  timeout: platform === `darwin` ? 20_000 : 5_000,
-  workers: 1,
+  timeout: 10_000,
+  workers: 4,
 };
 
 /**
@@ -27,7 +27,7 @@ if (CI_RUN) {
   Object.assign(config, {
     retries: 1,
     workers: 1,
-    timeout: 30_000,
+    timeout: 10_000,
   });
 }
 

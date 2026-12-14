@@ -3,8 +3,8 @@
  *
  * A linked image is `[![alt](src)](href)` — an image wrapped in a link.
  * Clicking it in writing mode should open the image edit modal (not navigate).
- * The image is a fixture image given as a file URL, so it loads in every
- * webview.
+ * The image is a fixture image given by its absolute path, so it loads in
+ * every webview.
  */
 
 import { expect, test } from '@playwright/test';

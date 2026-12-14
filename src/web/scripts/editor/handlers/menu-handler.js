@@ -5,6 +5,8 @@ import { PreferencesModal } from '../../utility/preferences/preferences-modal.js
 import { WordCountModal } from '../../utility/word-count/word-count-modal.js';
 import { MenuHandlerData } from '../types.js';
 
+const { pageToBackendBridge } = window;
+
 /**
  * Handles menu actions from the main process.
  */
@@ -23,15 +25,13 @@ export class MenuHandler extends MenuHandlerData {
    * Initializes the menu handler.
    */
   initialize() {
-    if (!window.pageToBackendBridge) {
+    if (!pageToBackendBridge) {
       console.warn(`pageToBackendBridge not available, menu handler will not work`);
       return;
     }
 
     // Register for menu actions
-    this.cleanupMenuListener = window.pageToBackendBridge.onMenuAction(
-      this.handleMenuAction.bind(this),
-    );
+    this.cleanupMenuListener = pageToBackendBridge.onMenuAction(this.handleMenuAction.bind(this));
   }
 
   /**
@@ -148,10 +148,10 @@ export class MenuHandler extends MenuHandlerData {
    * Handles the Save action.
    */
   async handleSave() {
-    if (!window.pageToBackendBridge) return;
+    if (!pageToBackendBridge) return;
 
     const content = this.editor.getMarkdown();
-    const result = await window.pageToBackendBridge.saveFile(content);
+    const result = await pageToBackendBridge.saveFile(content);
 
     if (result.success) {
       this.editor.currentFilePath = result.filePath;
@@ -163,10 +163,10 @@ export class MenuHandler extends MenuHandlerData {
    * Handles the Save As action.
    */
   async handleSaveAs() {
-    if (!window.pageToBackendBridge) return;
+    if (!pageToBackendBridge) return;
 
     const content = this.editor.getMarkdown();
-    const result = await window.pageToBackendBridge.saveFileAs(content);
+    const result = await pageToBackendBridge.saveFileAs(content);
 
     if (result.success) {
       this.editor.currentFilePath = result.filePath;
@@ -179,7 +179,7 @@ export class MenuHandler extends MenuHandlerData {
    * the current markdown file.
    */
   async handleExportHtml() {
-    if (!window.pageToBackendBridge) return;
+    if (!pageToBackendBridge) return;
 
     const filePath = this.editor.currentFilePath;
     if (!filePath) {
@@ -190,7 +190,7 @@ export class MenuHandler extends MenuHandlerData {
     const html = await buildHtmlDocument(this.editor, filePath);
     if (!html) return;
 
-    const result = await window.pageToBackendBridge.exportHtml(html);
+    const result = await pageToBackendBridge.exportHtml(html);
     if (!result.success) {
       console.warn(result.message);
     }

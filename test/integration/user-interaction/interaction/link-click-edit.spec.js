@@ -2,14 +2,27 @@
  * @fileoverview Integration tests for link interactions in writing mode.
  *
  * Verifies that:
+ * - A link in writing mode shows the pointer
  * - Clicking a link in writing mode does NOT navigate away
  * - Clicking a link opens the link edit modal pre-filled
  * - Editing the link via the modal updates the parse tree
  * - Cancelling the modal preserves the original link
+ * - Ctrl-clicking, or Cmd-clicking on macOS, a link to a .md or .markdown
+ *   file opens that file in a new tab and shows it, or shows the tab it is
+ *   open in, and Ctrl-clicking a mailto link or a link to a text file does
+ *   nothing
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { clickInEditor, closeApp, launchApp, loadContent } from '../../test-utils.js';
+import {
+  clickInEditor,
+  closeApp,
+  launchApp,
+  loadContent,
+  setWritingView,
+} from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
@@ -178,4 +191,130 @@ test.describe(`Link with nested formatting`, () => {
     const cancelBtn = page.locator(`.link-btn--cancel`);
     await cancelBtn.click();
   });
+});
+
+/**
+ * The elements a selector finds in the document that is shown.
+ * @param {string} selector
+ * @returns {import('@playwright/test').Locator}
+ */
+function shown(selector) {
+  return page.locator(`.editor:not(.tab-hidden) ${selector}`);
+}
+
+/**
+ * Clicks an element with Ctrl held, or Cmd on macOS.
+ * @param {import('@playwright/test').Locator} element
+ */
+async function modifierClick(element) {
+  await element.evaluate((target, mac) => {
+    target.dispatchEvent(
+      new MouseEvent(`click`, { bubbles: true, cancelable: true, ctrlKey: !mac, metaKey: mac }),
+    );
+  }, process.platform === `darwin`);
+}
+
+/**
+ * @returns {import('@playwright/test').Locator} The label of the active tab.
+ */
+function activeTab() {
+  return page.locator(`#tab-bar .tab-button.active .tab-label`);
+}
+
+/**
+ * @returns {import('@playwright/test').Locator} The tabs.
+ */
+function tabs() {
+  return page.locator(`#tab-bar .tab-button`);
+}
+
+/**
+ * Loads a file through File > Load, and waits for its tab to be the active one.
+ * @param {string} filePath
+ */
+async function load(filePath) {
+  await app.setFileDialogResult(filePath);
+  await app.menu.click([`File`, `Load...`]);
+  await expect(activeTab()).toHaveText(path.basename(filePath));
+  await setWritingView(page);
+}
+
+test(`a link in writing mode shows the pointer`, async () => {
+  await loadContent(page, LINK_MD);
+  await setWritingView(page);
+  await expect(shown(`[data-node-id].md-paragraph a`)).toHaveCSS(`cursor`, `pointer`);
+});
+
+test.describe(`Ctrl-click, or Cmd-click on macOS, on a link`, () => {
+  for (const extension of [`md`, `markdown`]) {
+    test(`to a .${extension} file opens that file in a new tab and shows it`, async ({}, testInfo) => {
+      fs.writeFileSync(testInfo.outputPath(`linked.${extension}`), `# Linked\n`);
+      const linking = testInfo.outputPath(`linking-${extension}.md`);
+      fs.writeFileSync(linking, `See [the linked file](linked.${extension}).\n`);
+      await load(linking);
+      const before = await tabs().count();
+
+      await modifierClick(shown(`[data-node-id].md-paragraph a`));
+
+      await expect(activeTab()).toHaveText(`linked.${extension}`);
+      await expect(tabs()).toHaveCount(before + 1);
+      await expect
+        .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
+        .toBe(`# Linked\n`);
+      await expect(page.locator(`.link-dialog`)).not.toBeVisible();
+    });
+  }
+
+  test(`to a markdown file in the folder above opens that file in a new tab and shows it`, async ({}, testInfo) => {
+    fs.writeFileSync(testInfo.outputPath(`above.md`), `# Above\n`);
+    fs.mkdirSync(testInfo.outputPath(`below`), { recursive: true });
+    const linking = testInfo.outputPath(`below`, `below.md`);
+    fs.writeFileSync(linking, `See [the file above](../above.md).\n`);
+    await load(linking);
+    const before = await tabs().count();
+
+    await modifierClick(shown(`[data-node-id].md-paragraph a`));
+
+    await expect(activeTab()).toHaveText(`above.md`);
+    await expect(tabs()).toHaveCount(before + 1);
+    await expect.poll(() => page.evaluate(() => window.editorAPI?.getContent())).toBe(`# Above\n`);
+  });
+
+  for (const href of [`open.md`, `./open.md`, `../here/open.md`]) {
+    test(`to a file that is open, linked as ${href}, shows its tab and opens no other`, async ({}, testInfo) => {
+      fs.mkdirSync(testInfo.outputPath(`here`), { recursive: true });
+      const open = testInfo.outputPath(`here`, `open.md`);
+      const opening = testInfo.outputPath(`here`, `opening.md`);
+      fs.writeFileSync(open, `# Open\n`);
+      fs.writeFileSync(opening, `See [the open file](${href}).\n`);
+      await load(open);
+      await load(opening);
+      const before = await tabs().count();
+
+      await modifierClick(shown(`[data-node-id].md-paragraph a`));
+
+      await expect(activeTab()).toHaveText(`open.md`);
+      expect(await tabs().count()).toBe(before);
+    });
+  }
+
+  for (const [name, href, file] of [
+    [`a mailto link`, `mailto:someone@example.com`, `mail.md`],
+    [`a link to a text file`, `notes.txt`, `text.md`],
+  ]) {
+    test(`on ${name} does nothing`, async ({}, testInfo) => {
+      fs.writeFileSync(testInfo.outputPath(`notes.txt`), `notes\n`);
+      const linking = testInfo.outputPath(file);
+      fs.writeFileSync(linking, `See [this](${href}).\n`);
+      await load(linking);
+      const before = await tabs().count();
+
+      await modifierClick(shown(`[data-node-id].md-paragraph a`));
+      await page.waitForTimeout(300);
+
+      await expect(page.locator(`.link-dialog`)).not.toBeVisible();
+      expect(await tabs().count()).toBe(before);
+      await expect(activeTab()).toHaveText(file);
+    });
+  }
 });

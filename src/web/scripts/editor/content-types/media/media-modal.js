@@ -9,6 +9,8 @@
 
 import { BaseModal } from '../../../utility/modal/base-modal.js';
 
+const { pageToBackendBridge } = window;
+
 /** @typedef {'image' | 'video' | 'audio'} MediaKind */
 
 /** @type {Record<MediaKind, string>} */
@@ -187,13 +189,12 @@ export class MediaModal extends BaseModal {
    * Opens a file dialog to browse for a file of the modal's kind.
    */
   async browse() {
-    const bridge = window.pageToBackendBridge;
-    if (!bridge) return;
+    if (!pageToBackendBridge) return;
 
     const result =
       this.kind === `image`
-        ? await bridge.browseForImage()
-        : await bridge.browseForMedia(this.kind);
+        ? await pageToBackendBridge.browseForImage()
+        : await pageToBackendBridge.browseForMedia(this.kind);
     if (result.success && result.filePath) {
       this.getInput(`${this.prefix}-src`).value = result.filePath;
       this.updateRename();
@@ -217,7 +218,7 @@ export class MediaModal extends BaseModal {
     if (!previewContainer || !preview) return;
 
     if (src) {
-      preview.src = window.pageToBackendBridge?.toDisplayUrl(src) ?? src;
+      preview.src = pageToBackendBridge.toDisplayUrl(src) ?? src;
       if (preview instanceof HTMLImageElement) {
         preview.alt = this.getInput(`${p}-alt`).value.trim() || `Preview`;
       }

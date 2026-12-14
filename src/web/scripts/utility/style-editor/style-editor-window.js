@@ -9,6 +9,8 @@
 
 import { formatCss } from './format-css.js';
 
+const { pageToBackendBridge } = window;
+
 /**
  * Opens, fills and closes the Edit Style window, and gives the document the
  * CSS typed in it.
@@ -54,10 +56,10 @@ export class StyleEditorWindow {
    * Opens the window on the document's CSS.
    */
   show() {
-    if (!window.pageToBackendBridge) return;
+    if (!pageToBackendBridge) return;
     this.isOpen = true;
     this.take();
-    window.pageToBackendBridge.openStyleEditor(this.css, this.id);
+    pageToBackendBridge.openStyleEditor(this.css, this.id);
   }
 
   /**
@@ -67,7 +69,7 @@ export class StyleEditorWindow {
   refresh() {
     if (!this.isOpen || this.css === this.editor.documentStyle()) return;
     this.take();
-    window.pageToBackendBridge?.loadStyleEditor(this.css, this.id);
+    pageToBackendBridge.loadStyleEditor(this.css, this.id);
   }
 
   /**
@@ -92,7 +94,7 @@ export class StyleEditorWindow {
    * Closes the window when it is open.
    */
   close() {
-    if (this.isOpen) window.pageToBackendBridge?.closeStyleEditor();
+    if (this.isOpen) pageToBackendBridge.closeStyleEditor();
   }
 
   /**

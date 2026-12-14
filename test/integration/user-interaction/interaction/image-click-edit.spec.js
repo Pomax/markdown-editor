@@ -4,7 +4,7 @@
  * Verifies that clicking an image in focused (WYSIWYG) mode opens the
  * image edit modal pre-filled with the image's current data, and that
  * submitting the modal updates the parse tree. The image is a fixture
- * image given as a file URL, so it loads in every webview.
+ * image given by its absolute path, so it loads in every webview.
  */
 
 import { expect, test } from '@playwright/test';

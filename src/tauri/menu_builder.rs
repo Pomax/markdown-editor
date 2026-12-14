@@ -376,8 +376,7 @@ pub fn gather_images(
         if is_url(&src) {
             continue;
         }
-        let mut src_path =
-            normalize_path(&crate::image_path::percent_decode(&strip_file_prefix(&src)));
+        let mut src_path = normalize_path(&crate::image_path::percent_decode(&src));
 
         if !is_absolute_path(&src_path) {
             let resolved = resolve_path(doc_dir, &src_path);
@@ -1591,20 +1590,6 @@ fn is_url(src: &str) -> bool {
         || lower.starts_with("blob:")
 }
 
-/// Strips a `file://` prefix, and the slash after it when a drive follows,
-/// as in `file:///C:/`, keeping the leading slash of a POSIX path.
-fn strip_file_prefix(src: &str) -> String {
-    let Some(rest) = src.strip_prefix("file://") else {
-        return src.to_string();
-    };
-    let (drive, _) = crate::image_path::split_path(rest);
-    if drive.is_empty() {
-        rest.to_string()
-    } else {
-        rest.trim_start_matches('/').to_string()
-    }
-}
-
 /// Joins the drive and segments back into a host-style path, with a
 /// leading separator only after a drive.
 fn join_segments(drive: &str, segments: &[String]) -> String {
@@ -2003,29 +1988,6 @@ mod tests {
     const DOCS: &str = "C:\\docs";
     #[cfg(not(windows))]
     const DOCS: &str = "/docs";
-
-    /// `EXT` written as a file URL.
-    #[cfg(windows)]
-    const EXT_URL: &str = "file:///C:/ext";
-    #[cfg(not(windows))]
-    const EXT_URL: &str = "file:///ext";
-
-    #[test]
-    fn menu_builder_gather_copies_an_image_given_as_a_file_url() {
-        let plan = gather_images(
-            &format!("![cat]({EXT_URL}/cat.png)"),
-            DOCS,
-            |_path| false,
-            |_a, _b| false,
-            |_src, _dest| Ok(()),
-        );
-        assert_eq!(plan.changed_count, 1);
-        assert_eq!(
-            plan.copies,
-            vec![(format!("{EXT}{SEP}cat.png"), format!("{DOCS}{SEP}cat.png"))]
-        );
-        assert!(plan.updated_markdown.contains("(cat.png)"));
-    }
 
     #[test]
     fn menu_builder_gather_copies_with_a_collision_name() {
