@@ -26,7 +26,7 @@ const SOLO_SPECS = [`**/app/search.spec.js`, `**/document/view-switching.spec.js
 if (CI_RUN) {
   Object.assign(config, {
     retries: 1,
-    workers: 4,
+    workers: 1,
     timeout: 10_000,
   });
 }
