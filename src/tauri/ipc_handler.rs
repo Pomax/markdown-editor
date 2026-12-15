@@ -446,7 +446,7 @@ pub(crate) fn save(content: String, window: &WebviewWindow, app: &AppHandle) -> 
         .current_file_path
         .clone();
     if let Some(path) = current {
-        return match std::fs::write(&path, &content) {
+        return match crate::file_manager::write(app, &path, &content) {
             Ok(()) => {
                 app.state::<FileManagerState>()
                     .lock()
@@ -496,7 +496,7 @@ pub(crate) fn save_as(content: String, window: &WebviewWindow, app: &AppHandle) 
         return json!({ "success": false, "message": "Save canceled" });
     };
     let file_path = crate::file_manager::save_as_path(&picked);
-    match std::fs::write(&file_path, &content) {
+    match crate::file_manager::write(app, &file_path, &content) {
         Ok(()) => {
             let file_path = std::fs::canonicalize(&file_path)
                 .map_or(file_path, |path| path.to_string_lossy().into_owned());
@@ -666,13 +666,21 @@ pub fn window_minimum(
 }
 
 /// `view:openFilesChanged`: records the renderer's open files for the
-/// View menu, makes the active one the current file, persists the list
-/// so it survives an ungraceful exit, and rebuilds the menu.
+/// View menu, makes the active one the current file, watches the ones
+/// that have a path, persists the list so it survives an ungraceful exit,
+/// and rebuilds the menu.
 #[tauri::command]
 pub fn view_open_files_changed(files: Option<Value>, app: AppHandle) -> Value {
     let files: Vec<Value> = files
         .and_then(|value| value.as_array().cloned())
         .unwrap_or_default();
+    let paths: Vec<String> = files
+        .iter()
+        .filter_map(|file| file["filePath"].as_str())
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect();
+    crate::file_manager::watch_files(&app, &paths);
     let open_files = files.iter().map(open_file_entry).collect();
     {
         let state = app.state::<crate::menu_builder::MenuState>();

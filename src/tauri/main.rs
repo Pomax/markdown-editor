@@ -160,6 +160,7 @@ fn main() {
             app.manage(mermaid_renderer::MermaidRendererState::default());
             app.manage(std::sync::Mutex::new(settings));
             init_file_manager(app);
+            file_manager::start_watcher(app.handle());
             if std::env::var("TESTING").is_err() {
                 restore_on_next_load();
             }

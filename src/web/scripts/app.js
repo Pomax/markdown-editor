@@ -15,10 +15,24 @@ import {
 import { SearchBar } from './utility/search/search-bar.js';
 import { TabBar, getDisambiguatedLabels } from './utility/tab-bar/tab-bar.js';
 import { TableOfContents } from './utility/toc/toc.js';
+import { isMac } from './utility/toolbar/toolbar-button.js';
 import { Toolbar } from './utility/toolbar/toolbar.js';
 import { AppData } from './editor/types.js';
 
 const { pageToBackendBridge } = window;
+
+/**
+ * How long, in milliseconds, the notice that the file in front was changed
+ * outside the app shows when it is not dismissed.
+ */
+const CHANGED_NOTICE_TIME = 10_000;
+
+/**
+ * The text of the notice that the file in front was changed outside the
+ * app, with the keys of Help > Reload written as the platform writes
+ * shortcuts: Shift-Command-R on macOS, and Ctrl+Shift+R elsewhere.
+ */
+const CHANGED_NOTICE_TEXT = `This file was changed, press ${isMac ? `Shift-Command-R` : `Ctrl+Shift+R`} to reload it`;
 
 /**
  * Main application class.
@@ -211,6 +225,22 @@ class App extends AppData {
         }
       });
     });
+
+    // Handle a file changed outside the app: the notice shows at once for
+    // the tab in front, and for another tab once it is switched to
+    document.addEventListener(`file:changed`, (e) => {
+      const detail = /** @type {CustomEvent} */ (e).detail;
+      const tab = this.tabBar?.tabs.find((t) => t.filePath === detail?.filePath);
+      if (!tab) return;
+      if (tab.id === this.tabBar?.activeTabId) this.showChangedNotice();
+      else this.changedTabs.add(tab.id);
+    });
+
+    const changedNotice = document.getElementById(`file-changed-notice`);
+    changedNotice?.querySelector(`span`)?.replaceChildren(CHANGED_NOTICE_TEXT);
+    changedNotice
+      ?.querySelector(`button`)
+      ?.addEventListener(`click`, () => this.hideChangedNotice());
 
     // Handle File → Save: save the active document
     document.addEventListener(`file:save`, () => {
@@ -732,7 +762,27 @@ class App extends AppData {
     // Restore the target tab's state
     this.restoreState(tabId);
 
+    if (this.changedTabs.delete(tabId)) this.showChangedNotice();
+
     this.scheduleNotifyOpenFiles();
+  }
+
+  /**
+   * Shows the notice that the file in front was changed outside the app,
+   * until it is dismissed or CHANGED_NOTICE_TIME has passed.
+   */
+  showChangedNotice() {
+    clearTimeout(this.changedNoticeTimer);
+    document.getElementById(`file-changed-notice`)?.classList.remove(`hidden`);
+    this.changedNoticeTimer = setTimeout(() => this.hideChangedNotice(), CHANGED_NOTICE_TIME);
+  }
+
+  /**
+   * Hides the notice that the file in front was changed outside the app.
+   */
+  hideChangedNotice() {
+    clearTimeout(this.changedNoticeTimer);
+    document.getElementById(`file-changed-notice`)?.classList.add(`hidden`);
   }
 
   /**

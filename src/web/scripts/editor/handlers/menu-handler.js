@@ -97,6 +97,9 @@ export class MenuHandler extends MenuHandlerData {
       case `session:restore`:
         document.dispatchEvent(new CustomEvent(`session:restore`, { detail: args[0] }));
         break;
+      case `file:changed`:
+        document.dispatchEvent(new CustomEvent(`file:changed`, { detail: args[0] }));
+        break;
       case `file:restructureHeadings`:
         this.editor.restructureHeadings();
         break;

@@ -416,6 +416,14 @@ export class AppData {
    * @type {Record<string, boolean>}
    */
   numberingChoices = {};
+  /**
+   * The tabs whose files were changed outside the app while they were not
+   * in front, until they are switched to.
+   * @type {Set<string>}
+   */
+  changedTabs = new Set();
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  changedNoticeTimer;
 }
 
 export class WritingRendererData {

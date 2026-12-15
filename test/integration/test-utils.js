@@ -646,6 +646,31 @@ export async function loadContent(page, fixtureContent) {
 }
 
 /**
+ * Has the renderer report its open files now and waits until the
+ * backend has handled the report.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+export async function flushOpenFiles(page) {
+  await page.evaluate(() => /** @type {any} */ (window).__flushOpenFiles?.());
+}
+
+/**
+ * Loads a file by path the way a dropped or recent file is loaded.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} filePath
+ */
+export async function openFile(page, filePath) {
+  await page.evaluate(async (file) => {
+    const api = window.pageToBackendBridge;
+    if (!api) throw new Error(`pageToBackendBridge missing`);
+    const result = await api.loadFilePath(file);
+    if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
+  }, filePath);
+}
+
+/**
  * Move focus away from the editor so that no node is "focused" in the
  * writing renderer.  Useful after switching view modes when
  * you need to assert that heading syntax is hidden.
