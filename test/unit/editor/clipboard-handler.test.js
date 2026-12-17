@@ -6,9 +6,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parser } from '../../../src/parser/dfa-parser.js';
 import { SyntaxNode } from '../../../src/parser/syntax-node.js';
-import { ClipboardHandler } from '../../../src/web/scripts/editor/handlers/clipboard-handler.js';
 
 /** @type {any} */ (globalThis).window = {};
+const { ClipboardHandler } = await import(
+  `../../../src/web/scripts/editor/handlers/clipboard-handler.js`
+);
 const { Editor } = await import(`../../../src/web/scripts/editor/index.js`);
 
 /**
@@ -16,7 +18,7 @@ const { Editor } = await import(`../../../src/web/scripts/editor/index.js`);
  * selected.
  * @param {SyntaxTree} tree
  * @param {TreeRange} treeRange
- * @returns {ClipboardHandler}
+ * @returns {InstanceType<typeof ClipboardHandler>}
  */
 function handlerFor(tree, treeRange) {
   /** @type {any} */

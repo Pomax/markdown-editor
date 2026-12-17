@@ -67,6 +67,8 @@ const EXPECTED_MEMBERS = [
   `browseForMedia`,
   `getPathForFile`,
   `renameImage`,
+  `pasteImage`,
+  `deleteImage`,
   `toRelativeImagePath`,
   `setWindowMinimum`,
   `changeElementType`,

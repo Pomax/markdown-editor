@@ -621,17 +621,32 @@ fn choose_file(window: &WebviewWindow, title: &str, name: &str, extensions: &[&s
     }
 }
 
-/// `image:rename`: renames an image within its folder. The new name must
-/// be a plain file name, and an existing target is refused.
+/// `image:rename`: renames the file an image, video or audio source names
+/// within its folder, the source resolved as `resolve_source` resolves it.
+/// The new name must be a plain file name, and an existing target is
+/// refused.
 #[tauri::command]
-pub fn image_rename(old_path: String, new_name: String) -> Value {
+pub fn image_rename(src: String, new_name: String, document_path: String) -> Value {
     if !crate::image_path::is_plain_file_name(&new_name) {
         return json!({ "success": false, "message": "Invalid file name" });
     }
-    match rename_image_on_disk(&old_path, &new_name) {
+    let renamed = resolve_source(&src, &document_path)
+        .map_err(|error| error.to_string())
+        .and_then(|path| rename_image_on_disk(&path.to_string_lossy(), &new_name));
+    match renamed {
         Ok(new_path) => json!({ "success": true, "newPath": new_path }),
         Err(message) => json!({ "success": false, "message": message }),
     }
+}
+
+/// The file an image, video or audio source names: the percent-decoded
+/// source, resolved against the document's folder when it is relative, as
+/// the system's canonical path.
+fn resolve_source(src: &str, document_path: &str) -> std::io::Result<std::path::PathBuf> {
+    let folder = std::path::Path::new(document_path)
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new(""));
+    std::fs::canonicalize(folder.join(crate::image_path::percent_decode(src)))
 }
 
 /// Renames an image on disk within its folder, as both image renames do.
@@ -642,6 +657,90 @@ fn rename_image_on_disk(old_path: &str, new_name: &str) -> Result<String, String
         |path| path.exists(),
         |from, to| std::fs::rename(from, to),
     )
+}
+
+/// `image:paste`: writes pasted image data to a file named `file_name` in
+/// the document's folder.
+#[tauri::command]
+pub fn image_paste(document_path: String, file_name: String, bytes: Vec<u8>) -> Value {
+    let folder = std::path::Path::new(&document_path)
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new(""));
+    match std::fs::write(folder.join(file_name), bytes) {
+        Ok(()) => json!({ "success": true }),
+        Err(error) => json!({ "success": false, "message": error.to_string() }),
+    }
+}
+
+/// `image:delete`: moves the file an image, video or audio source names to
+/// the recycle bin, the source resolved as `resolve_source` resolves it.
+#[tauri::command]
+pub fn image_delete(src: String, document_path: String) -> Value {
+    let trashed = resolve_source(&src, &document_path)
+        .map_err(|error| error.to_string())
+        .and_then(|path| move_to_trash(&path));
+    match trashed {
+        Ok(()) => json!({ "success": true }),
+        Err(message) => json!({ "success": false, "message": message }),
+    }
+}
+
+/// Moves a file to the Recycle Bin through the shell, which asks first when
+/// the file cannot be recycled and would be deleted for good. The shell
+/// takes no canonical `\\?\` path, so the system strips that prefix first.
+#[cfg(windows)]
+fn move_to_trash(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING,
+        PathCchStripPrefix, SHFILEOPSTRUCTW, SHFileOperationW,
+    };
+    let mut name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    unsafe { PathCchStripPrefix(&mut name) }
+        .ok()
+        .map_err(|error| error.to_string())?;
+    let end = name
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(name.len());
+    let from: Vec<u16> = name[..end].iter().copied().chain([0, 0]).collect();
+    let mut operation = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: windows::core::PCWSTR(from.as_ptr()),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING).0 as u16,
+        ..Default::default()
+    };
+    let code = unsafe { SHFileOperationW(&mut operation) };
+    if code != 0 {
+        return Err(format!(
+            "The file could not be moved to the Recycle Bin (error {code})."
+        ));
+    }
+    if operation.fAnyOperationsAborted.as_bool() {
+        return Err("The file was not deleted.".to_string());
+    }
+    Ok(())
+}
+
+/// Moves a file to the Trash.
+#[cfg(target_os = "macos")]
+fn move_to_trash(path: &std::path::Path) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    #[allow(unused_unsafe)]
+    let trashed = unsafe {
+        NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None)
+    };
+    trashed.map_err(|error| error.localizedDescription().to_string())
+}
+
+/// Moves a file to the trash.
+#[cfg(target_os = "linux")]
+fn move_to_trash(path: &std::path::Path) -> Result<(), String> {
+    use gtk::gio::prelude::FileExt;
+    gtk::gio::File::for_path(path)
+        .trash(gtk::gio::Cancellable::NONE)
+        .map_err(|error| error.to_string())
 }
 
 /// `path:toRelative`: converts an image path to one relative to the

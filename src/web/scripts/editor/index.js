@@ -212,6 +212,9 @@ export class Editor extends EditorData {
       copy: /** @type {EventListener} */ (
         this.clipboardHandler.handleCopy.bind(this.clipboardHandler)
       ),
+      paste: /** @type {EventListener} */ (
+        /** @type {unknown} */ (this.clipboardHandler.handlePaste.bind(this.clipboardHandler))
+      ),
       dragover: /** @type {EventListener} */ (
         this.eventHandler.handleDragOver.bind(this.eventHandler)
       ),

@@ -20,7 +20,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -668,6 +668,36 @@ export async function openFile(page, filePath) {
     const result = await api.loadFilePath(file);
     if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
   }, filePath);
+}
+
+/**
+ * Writes a document named `doc.md` holding `content` into `folder`, and
+ * opens it.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} folder
+ * @param {string} content
+ */
+export async function openDocumentIn(page, folder, content) {
+  mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, `doc.md`);
+  writeFileSync(file, content);
+  await openFile(page, file);
+  await expect(page.locator(`#tab-bar .tab-button.active .tab-label`)).toHaveText(`doc.md`);
+}
+
+/**
+ * The content of each of the active document's top-level blocks.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>}
+ */
+export function topLevelBlocks(page) {
+  return page.evaluate(() =>
+    /** @type {any} */ (window).__editor.syntaxTree.children.map(
+      (/** @type {any} */ node) => node.content,
+    ),
+  );
 }
 
 /**
