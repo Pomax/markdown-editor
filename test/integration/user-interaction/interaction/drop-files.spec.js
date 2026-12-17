@@ -10,7 +10,14 @@
 
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { clickInEditor, closeApp, launchApp, loadContent, projectRoot } from '../../test-utils.js';
+import {
+  activeTabLabel,
+  clickInEditor,
+  closeApp,
+  launchApp,
+  loadContent,
+  projectRoot,
+} from '../../test-utils.js';
 
 const imagePath = path.join(projectRoot, `test`, `fixtures`, `image.png`);
 const loremPath = path.join(projectRoot, `test`, `fixtures`, `lorem.md`);
@@ -51,5 +58,5 @@ test(`a dropped image is inserted into the document`, async () => {
 
 test(`a dropped markdown file opens in a tab`, async () => {
   await app.dropFiles([loremPath], await dropPoint());
-  await expect(page.locator(`#tab-bar .tab-button.active .tab-label`)).toHaveText(`lorem.md`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`lorem.md`);
 });

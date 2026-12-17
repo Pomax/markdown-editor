@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+mod app_bars;
 mod file_manager;
 mod image_path;
 mod ipc_handler;
@@ -137,7 +138,8 @@ fn main() {
             ipc_handler::app_reload,
             ipc_handler::web_contents_reply,
             ipc_handler::context_menu,
-            ipc_handler::tab_context_menu,
+            app_bars::tabs_changed,
+            app_bars::view_mode_changed,
             style_editor::style_editor_open,
             style_editor::style_editor_load,
             style_editor::style_editor_close,
@@ -615,6 +617,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     }
 
     let window = builder.build()?;
+    app_bars::install(&window)?;
     #[cfg(target_os = "linux")]
     if testing_locale() {
         webview_settings::use_testing_locale(&window)?;
@@ -784,9 +787,9 @@ pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
 }
 
 /// The narrowest page the window allows before the page has loaded. Once
-/// the page has loaded, it keeps the window as wide as its UI needs: the
+/// the page has loaded, the window is kept as wide as the UI needs: the
 /// top row's file buttons, View switch and Edit Style button, and the
-/// toolbar.
+/// page's toolbar.
 const MIN_PAGE_WIDTH: f64 = if cfg!(target_os = "macos") {
     1003.0
 } else {
@@ -892,8 +895,9 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 /// page it allows and a page `width` by `height` CSS pixels, which is what
 /// the page needs for its toolbar to fit, with what the window's inner size
 /// holds besides the page, its inner size less the page's `viewport_width`
-/// by `viewport_height` CSS pixels, and grows a window that is smaller than
-/// that, unless it is maximized.
+/// by `viewport_height` CSS pixels, and no narrower than the top row's
+/// buttons need, and grows a window that is smaller than that, unless it
+/// is maximized.
 pub fn set_page_minimum(
     window: &tauri::WebviewWindow,
     width: f64,
@@ -920,7 +924,10 @@ pub fn set_page_minimum(
             return Ok(());
         };
         let minimum = (
-            floor.0.max(physical(width) + held.0),
+            floor
+                .0
+                .max(physical(width) + held.0)
+                .max(physical(app_bars::top_row_minimum())),
             floor.1.max(physical(height) + held.1),
         );
         tracker.minimum = Some(minimum);

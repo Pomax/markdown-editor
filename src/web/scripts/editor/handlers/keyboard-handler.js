@@ -202,9 +202,7 @@ export class KeyboardHandler extends KeyboardHandlerData {
     }
 
     if (actionType === `view`) {
-      /** @type {HTMLElement | null} */ (
-        document.querySelector(`.toolbar-view-mode-toggle`)
-      )?.click();
+      document.dispatchEvent(new CustomEvent(`view:toggle`));
       return;
     }
 

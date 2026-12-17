@@ -55,11 +55,10 @@ class App extends AppData {
 
     // Get container elements
     const editorContainer = document.getElementById(`editor`);
-    const toolbarContainer = document.getElementById(`toolbar-container`);
     const documentArea = document.getElementById(`document-area`);
     const tocContainer = document.getElementById(`toc-sidebar`);
 
-    if (!editorContainer || !toolbarContainer || !documentArea) {
+    if (!editorContainer || !documentArea) {
       console.error(`Required container elements not found`);
       return;
     }
@@ -77,7 +76,7 @@ class App extends AppData {
     this.retargetResizeHandles = initPageResizeHandles(editorContainer);
 
     // Initialize toolbar
-    this.toolbar = new Toolbar(toolbarContainer, documentArea, this.editor, this.settings);
+    this.toolbar = new Toolbar(documentArea, this.editor, this.settings);
     this.toolbar.initialize();
 
     // Initialize handlers
@@ -108,23 +107,22 @@ class App extends AppData {
     }
     this.applyNumbering();
 
-    this.trackWindowMinimum(documentArea, toolbarContainer);
+    this.trackWindowMinimum(documentArea);
 
-    // Initialize tab bar
-    const tabBarContainer = document.getElementById(`tab-bar`);
-    if (tabBarContainer) {
-      this.tabBar = new TabBar(tabBarContainer);
-      this.tabBar.initialize();
+    // Initialize the tabs, which the app draws in its tab bar
+    this.tabBar = new TabBar();
 
-      // Register the initial #editor element as the first tab's container
-      const firstTabId = this.nextTabId();
-      this.tabBar.addTab(firstTabId, undefined, true);
-      this.tabContainers.set(firstTabId, editorContainer);
+    // Register the initial #editor element as the first tab's container
+    const firstTabId = this.nextTabId();
+    this.tabBar.addTab(firstTabId, undefined, true);
+    this.tabContainers.set(firstTabId, editorContainer);
 
-      this.tabBar.onTabSelect = (tabId) => this.switchToTab(tabId);
-      this.tabBar.onTabClose = (tabId) => this.closeTab(tabId);
-      this.tabBar.onTabsReordered = () => this.notifyOpenFiles();
-    }
+    // Handle a tab dragged to another place in the app's tab bar
+    document.addEventListener(`tab:move`, (e) => {
+      const detail = /** @type {CustomEvent} */ (e).detail;
+      this.tabBar?.moveTab(detail.tabId, detail.index);
+      this.notifyOpenFiles();
+    });
 
     document.addEventListener(`contextmenu`, (event) => this.keepContextMenuToDocument(event));
 
@@ -217,10 +215,12 @@ class App extends AppData {
       this.menuHandler?.handleSave();
     });
 
-    // Handle File → Close: close the active tab
-    document.addEventListener(`file:close`, () => {
-      if (this.tabBar?.activeTabId) {
-        this.closeTab(this.tabBar.activeTabId);
+    // Handle File → Close: close the active tab, and the close button of
+    // a tab in the app's tab bar: close that tab
+    document.addEventListener(`file:close`, (e) => {
+      const tabId = /** @type {CustomEvent} */ (e).detail?.tabId ?? this.tabBar?.activeTabId;
+      if (tabId) {
+        this.closeTab(tabId);
       }
     });
 
@@ -243,26 +243,17 @@ class App extends AppData {
   }
 
   /**
-   * Keeps the window from getting smaller than fits the top row's file
-   * buttons, View switch and Edit Style button, or than leaves the
-   * document area room for the toolbar, as these change size.
+   * Keeps the page from getting smaller than leaves the document area room
+   * for the toolbar, as these change size.
    * @param {HTMLElement} documentArea
-   * @param {HTMLElement} topRow
    */
-  trackWindowMinimum(documentArea, topRow) {
+  trackWindowMinimum(documentArea) {
     const toolbar = this.toolbar;
     if (!toolbar) return;
     let sent = ``;
     const update = () => {
       const needed = toolbar.requiredArea();
-      const rowStyle = getComputedStyle(topRow);
-      const rowWidth = [...topRow.children].reduce(
-        (sum, child) => sum + child.getBoundingClientRect().width,
-        Number.parseFloat(rowStyle.paddingLeft) + Number.parseFloat(rowStyle.paddingRight),
-      );
-      const width = Math.ceil(
-        Math.max(rowWidth, window.innerWidth - documentArea.clientWidth + needed.width),
-      );
+      const width = Math.ceil(window.innerWidth - documentArea.clientWidth + needed.width);
       const height = Math.ceil(window.innerHeight - documentArea.clientHeight + needed.height);
       if (`${width}x${height}` === sent) return;
       sent = `${width}x${height}`;
@@ -270,7 +261,6 @@ class App extends AppData {
     };
     const observer = new ResizeObserver(update);
     observer.observe(documentArea);
-    observer.observe(topRow);
     observer.observe(toolbar.toolbarElement);
   }
 

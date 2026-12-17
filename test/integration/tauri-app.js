@@ -96,6 +96,21 @@ export class TauriApp {
       /** @param {string} label */
       click: (label) => this.#send(`contextMenu.click`, { label }),
     };
+
+    /** Hooks for the app's own bars: the top row and the tab bar. */
+    this.bars = {
+      /** @returns {Promise<any>} What both bars show now. */
+      state: () => this.#send(`bars.state`),
+      /**
+       * Hands a bar what the pointer did on it: `move`, `down`, `up` or
+       * `menu` at a point of the bar in CSS pixels, `leave`, `cancel`, or
+       * `scroll` by `dx` CSS pixels.
+       * @param {'top' | 'tabs'} bar
+       * @param {string} kind
+       * @param {{ x?: number, y?: number, dx?: number }} [at]
+       */
+      pointer: (bar, kind, at) => this.#send(`bars.pointer`, { bar, kind, ...at }),
+    };
   }
 
   /**

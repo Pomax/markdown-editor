@@ -224,8 +224,6 @@ export class EditOperationsData {
 
 export class ToolbarData {
   /** @type {HTMLElement} */
-  container;
-  /** @type {HTMLElement} */
   documentArea;
   /** @type {Editor} */
   editor;
@@ -233,10 +231,6 @@ export class ToolbarData {
   toolbarElement;
   /** @type {ToolbarButton[]} */
   buttons = [];
-  /** @type {HTMLButtonElement} */
-  viewModeToggle;
-  /** @type {HTMLButtonElement} */
-  editStyleButton;
   /** @type {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} */
   styleEditor;
   /** @type {LinkModal} */
@@ -334,20 +328,10 @@ export class TableOfContentsData {
 }
 
 export class TabBarData {
-  /** @type {HTMLElement} */
-  container;
   /** @type {TabInfo[]} */
   tabs = [];
   /** @type {string} */
   activeTabId;
-  /** @type {(tabId: string) => void} */
-  onTabSelect;
-  /** @type {(tabId: string) => void} */
-  onTabClose;
-  /** @type {() => void} */
-  onTabsReordered;
-  /** @type {{ tabId: string, startX: number, moved: boolean, from: number, target: number, dx: number, slots: { left: number, width: number }[], settling?: boolean, timer?: ReturnType<typeof setTimeout> } | undefined} */
-  drag;
 }
 
 export class BaseModalData {

@@ -2,27 +2,6 @@
  * Toolbar styles for the Markdown Editor.
  */
 
-#toolbar-container {
-    flex-shrink: 0;
-    background-color: var(--color-bg);
-    border-bottom: var(--border);
-    padding: var(--spacing-sm) var(--spacing-md);
-    position: relative;
-    z-index: 10;
-    overflow: visible;
-    display: grid;
-    grid-template-areas: "left center right";
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-}
-
-.toolbar-file-group {
-    grid-area: left;
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-xs);
-}
-
 .toolbar {
     position: absolute;
     z-index: 10;
@@ -154,41 +133,6 @@
     }
 }
 
-.toolbar-view-mode-group {
-    grid-area: right;
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-xs);
-}
-
-.toolbar-view-mode-toggle,
-.toolbar-edit-style {
-    height: var(--button-size);
-    padding: var(--spacing-xs) var(--spacing-sm);
-    border: var(--border);
-    border-radius: var(--radius-md);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-family: var(--font-family);
-    font-size: var(--font-size-sm);
-    cursor: pointer;
-    white-space: nowrap;
-
-    &:hover:not(:disabled) {
-        background: var(--color-bg-secondary);
-    }
-
-    &:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
-
-    &:focus-visible {
-        outline: var(--outline-focus);
-        outline-offset: 1px;
-    }
-}
-
 .toolbar-button {
     display: inline-flex;
     align-items: center;
@@ -253,9 +197,6 @@
     &[data-button-id="table"] { color: var(--icon-violet); }
     &[data-button-id="unordered-list"],
     &[data-button-id="ordered-list"] { color: var(--icon-orange); }
-    &[data-button-id="file-new"],
-    &[data-button-id="file-open"],
-    &[data-button-id="file-save"] { color: var(--icon-slate); }
 
     &[data-tooltip] {
         position: relative;

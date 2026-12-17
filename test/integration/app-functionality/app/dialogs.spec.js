@@ -27,6 +27,7 @@ import {
   loadContent,
   projectRoot,
   setWritingView,
+  tabLabels,
 } from '../../test-utils.js';
 
 const TABLE_SHRINK_MESSAGE = `Reducing the table size will remove data from the deleted rows or columns. Continue?`;
@@ -311,20 +312,20 @@ test(`confirmClose maps each button to its action`, async () => {
 test(`an unsaved tab stays on Cancel and closes on Discard`, async () => {
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
   await page.waitForTimeout(300);
-  const tabs = page.locator(`#tab-bar .tab-button`);
-  const countBefore = await tabs.count();
+  const tabCount = async () => (await tabLabels(app)).length;
+  const countBefore = await tabCount();
 
   await setUnsaved(true);
   await app.setMessageBoxResponse(2);
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
   await page.waitForTimeout(300);
-  expect(await tabs.count()).toBe(countBefore);
+  expect(await tabCount()).toBe(countBefore);
 
   await setUnsaved(true);
   await app.setMessageBoxResponse(1);
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
   await page.waitForTimeout(300);
-  expect(await tabs.count()).toBe(countBefore - 1);
+  expect(await tabCount()).toBe(countBefore - 1);
 });
 
 test(`About shows its texts and Visit GitHub opens the repository`, async () => {

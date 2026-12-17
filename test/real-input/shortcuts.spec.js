@@ -10,7 +10,13 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { REDO_SETTINGS, closeApp, launchApp, loadContent } from '../integration/test-utils.js';
+import {
+  REDO_SETTINGS,
+  closeApp,
+  launchApp,
+  loadContent,
+  tabLabels,
+} from '../integration/test-utils.js';
 import { clientPoint, runner } from './runner.js';
 
 test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
@@ -141,8 +147,8 @@ function hasReloadMarker() {
 /**
  * @returns {Promise<number>} How many tabs are open.
  */
-function tabCount() {
-  return page.locator(`#tab-bar .tab-button`).count();
+async function tabCount() {
+  return (await tabLabels(app)).length;
 }
 
 /**

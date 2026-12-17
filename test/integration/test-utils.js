@@ -15,8 +15,9 @@
  * page is a WebviewPage over the app's test hooks, with key and mouse events
  * sent to the app's unseen window inside its own process.
  *
- * The standard viewport is 1920 × 1280 so layout-sensitive tests behave
- * the same regardless of the runner's physical screen.
+ * The standard viewport is the page of a 1920 × 1280 window so
+ * layout-sensitive tests behave the same regardless of the runner's
+ * physical screen.
  */
 
 import { spawn } from 'node:child_process';
@@ -47,8 +48,23 @@ export const projectRoot = path.join(__dirname, `..`, `..`);
  */
 export const FIXTURE_IMAGE = path.join(projectRoot, `test`, `fixtures`, `image.png`);
 
-/** Standard viewport: 1920×1280 (typical desktop). */
-export const VIEWPORT = { width: 1920, height: 1280 };
+/**
+ * The height of the app's top row, in CSS pixels, which the window's
+ * content has above the page.
+ */
+export const TOP_ROW_HEIGHT = 49;
+
+/**
+ * The height of the app's tab bar, in CSS pixels, which the window's
+ * content has below the page.
+ */
+const TAB_BAR_HEIGHT = 32;
+
+/**
+ * Standard viewport: the page of a 1920×1280 window (typical desktop),
+ * which is the window's content less the app's top row and its tab bar.
+ */
+export const VIEWPORT = { width: 1920, height: 1280 - TOP_ROW_HEIGHT - TAB_BAR_HEIGHT };
 
 /**
  * A script that records, in `window.firstDraw`, the toolbar's position, the
@@ -447,6 +463,7 @@ async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir
   const page = new WebviewPage(inspector, input, {
     url: inspector.url,
     resizeWindow: (bounds) => app.setWindowBounds(bounds),
+    below: TAB_BAR_HEIGHT,
   });
   await page.waitForFunction(() => document.readyState === `complete`);
   await page.focusWindow();
@@ -521,6 +538,7 @@ async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
       url: `tauri://localhost/web/index.html`,
       resizeWindow: ({ width, height }) => app.input(`resize`, [String(width), String(height)]),
       inputWaitMs: 4_000,
+      below: TAB_BAR_HEIGHT,
     },
   );
   await page.waitForFunction(() => document.readyState === `complete`);
@@ -715,6 +733,117 @@ export async function clickQuerySelector(page, qs) {
     (selector) => /** @type {HTMLElement} */ (document.querySelector(selector))?.click(),
     qs,
   );
+}
+
+/**
+ * A box in CSS pixels.
+ * @typedef {{ x: number, y: number, width: number, height: number }} Box
+ */
+
+/**
+ * A tab as the app's tab bar draws it, with its boxes in CSS pixels of the
+ * tab bar, and the height of a line of its label's text.
+ * @typedef {object} DrawnTab
+ * @property {string} id
+ * @property {string} label
+ * @property {string} title
+ * @property {boolean} active
+ * @property {boolean} modified
+ * @property {Box} rect
+ * @property {Box} labelRect
+ * @property {Box} closeRect
+ * @property {number} textHeight
+ */
+
+/**
+ * A button as the app's top row draws it, with its box in CSS pixels of the
+ * top row: a file button has a label and an icon of some strokes, and the
+ * other buttons have a text.
+ * @typedef {object} DrawnButton
+ * @property {string} id
+ * @property {string | null} label
+ * @property {number | null} icon
+ * @property {string | null} text
+ * @property {boolean} enabled
+ * @property {Box} rect
+ */
+
+/**
+ * The tabs the app's tab bar shows, in order.
+ * @param {TauriApp} app
+ * @returns {Promise<DrawnTab[]>}
+ */
+export async function drawnTabs(app) {
+  return (await app.bars.state()).tabBar.tabs;
+}
+
+/**
+ * The labels of the tabs the app's tab bar shows, in order.
+ * @param {TauriApp} app
+ * @returns {Promise<string[]>}
+ */
+export async function tabLabels(app) {
+  return (await drawnTabs(app)).map((tab) => tab.label);
+}
+
+/**
+ * The label of the active tab in the app's tab bar.
+ * @param {TauriApp} app
+ * @returns {Promise<string | undefined>}
+ */
+export async function activeTabLabel(app) {
+  return (await drawnTabs(app)).find((tab) => tab.active)?.label;
+}
+
+/**
+ * Presses and releases the left button at the middle of a box of one of
+ * the app's bars.
+ * @param {TauriApp} app
+ * @param {'top' | 'tabs'} bar
+ * @param {Box} box
+ */
+async function clickInBar(app, bar, box) {
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await app.bars.pointer(bar, `down`, at);
+  await app.bars.pointer(bar, `up`, at);
+}
+
+/**
+ * Clicks a tab in the app's tab bar, on its label: the tab at an index,
+ * counted from the last tab when negative, or the first tab with a label.
+ * @param {TauriApp} app
+ * @param {number | string} which
+ */
+export async function clickTab(app, which) {
+  const tabs = await drawnTabs(app);
+  const tab = typeof which === `number` ? tabs.at(which) : tabs.find((t) => t.label === which);
+  if (!tab) throw new Error(`clickTab: the tab bar has no tab ${which}`);
+  await clickInBar(app, `tabs`, tab.labelRect);
+}
+
+/**
+ * A button of the app's top row: `file-new`, `file-open`, `file-save`,
+ * `edit-style` or `view-switch`.
+ * @param {TauriApp} app
+ * @param {string} id
+ * @returns {Promise<DrawnButton>}
+ */
+export async function topRowButton(app, id) {
+  /** @type {DrawnButton[]} */
+  const buttons = (await app.bars.state()).top.buttons;
+  const button = buttons.find((b) => b.id === id);
+  if (!button) throw new Error(`topRowButton: the top row has no button ${id}`);
+  return button;
+}
+
+/**
+ * Clicks a button of the app's top row, once it is enabled.
+ * @param {TauriApp} app
+ * @param {string} id
+ */
+export async function clickTopRowButton(app, id) {
+  await expect.poll(async () => (await topRowButton(app, id)).enabled).toBe(true);
+  await clickInBar(app, `top`, (await topRowButton(app, id)).rect);
 }
 
 /**

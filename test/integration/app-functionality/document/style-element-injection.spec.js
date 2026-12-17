@@ -8,6 +8,8 @@
 import fs from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
+  clickTab,
+  clickTopRowButton,
   closeApp,
   defocusEditor,
   launchApp,
@@ -70,7 +72,7 @@ test.describe(`style element injection`, () => {
   });
 
   test(`typing a new rule in source view and toggling back replaces the old rule`, async () => {
-    await page.locator(`.toolbar-view-mode-toggle`).click();
+    await clickTopRowButton(app, `view-switch`);
     await page.locator(`#editor[data-view-mode="source"]`).waitFor();
     const textarea = page.locator(`#editor textarea`);
     await textarea.click();
@@ -79,7 +81,7 @@ test.describe(`style element injection`, () => {
       el.setSelectionRange(start, start + `rgb(255, 0, 0)`.length);
     });
     await page.keyboard.type(`rgb(0, 0, 255)`);
-    await page.locator(`.toolbar-view-mode-toggle`).click();
+    await clickTopRowButton(app, `view-switch`);
     await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
     await page.waitForTimeout(300);
 
@@ -365,7 +367,7 @@ test.describe(`document style blocks apply to their own document only, and win`,
       });
     expect(await tabValue()).toBe(`two`);
 
-    await page.locator(`#tab-bar .tab-button`).first().click();
+    await clickTab(app, 0);
     await page.waitForTimeout(300);
     expect(await tabValue()).toBe(`one`);
   });

@@ -21,7 +21,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, projectRoot } from '../../test-utils.js';
+import { activeTabLabel, closeApp, launchApp, projectRoot } from '../../test-utils.js';
 
 const fixturesDir = path.join(projectRoot, `test`, `fixtures`);
 const markdownFile = path.join(fixturesDir, `lorem.md`);
@@ -73,9 +73,7 @@ async function openFile(file) {
     const result = await api.loadFilePath(filePath);
     if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
   }, file);
-  await expect(page.locator(`#tab-bar .tab-button.active .tab-label`)).toHaveText(
-    path.basename(file),
-  );
+  await expect.poll(() => activeTabLabel(app)).toBe(path.basename(file));
 }
 
 /**

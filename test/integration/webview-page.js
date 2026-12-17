@@ -1125,6 +1125,13 @@ export class WebviewPage {
    */
   #offset;
 
+  /**
+   * How much of the window's client area is below the page, in CSS
+   * pixels.
+   * @type {number}
+   */
+  #below;
+
   /** @type {Map<string, Function[]>} */
   #handlers = new Map();
 
@@ -1143,13 +1150,14 @@ export class WebviewPage {
   /**
    * @param {import('./webkit-inspector.js').WebKitInspector} inspector
    * @param {import('./x11-display.js').X11Input} input
-   * @param {{ url: string, resizeWindow: (bounds: { width: number, height: number }) => Promise<unknown>, inputWaitMs?: number }} options
+   * @param {{ url: string, resizeWindow: (bounds: { width: number, height: number }) => Promise<unknown>, inputWaitMs?: number, below?: number }} options
    */
   constructor(inspector, input, options) {
     this.#inspector = inspector;
     this.#input = input;
     this.#url = options.url;
     this.#resizeWindow = options.resizeWindow;
+    this.#below = options.below ?? 0;
     this.#inputWaitMs = options.inputWaitMs ?? INPUT_WAIT_MS;
     this.keyboard = new WebviewKeyboard(this);
     this.mouse = new WebviewMouse(this);
@@ -1270,15 +1278,17 @@ export class WebviewPage {
 
   /**
    * Where the page's top left corner is in the window's client area, in
-   * physical pixels: the window's height less the page's is the menu bar
-   * above the page.
+   * physical pixels: the window's height, less the page's and what is
+   * below the page, is what is above the page.
    * @returns {Promise<{ x: number, y: number }>}
    */
   async #pageOffset() {
     if (!this.#offset) {
       const state = await this.#input.run(`window`);
+      const ratio = await this.evaluate(() => window.devicePixelRatio);
       const inner = await this.evaluate(() => window.innerHeight * window.devicePixelRatio);
-      this.#offset = { x: 0, y: state.client.height - inner };
+      const below = Math.round(this.#below * ratio);
+      this.#offset = { x: 0, y: state.client.height - inner - below };
     }
     return this.#offset;
   }
@@ -1335,7 +1345,7 @@ export class WebviewPage {
    * @param {{ width: number, height: number }} size
    */
   async setViewportSize(size) {
-    const client = await this.clientPoint(size.width, size.height);
+    const client = await this.clientPoint(size.width, size.height + this.#below);
     await this.#resizeWindow({ width: client.x, height: client.y });
     await this.waitForFunction(
       (/** @type {number[]} */ [width, height]) =>

@@ -14,7 +14,13 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, setWritingView, styleEditorPage } from '../../test-utils.js';
+import {
+  clickTopRowButton,
+  closeApp,
+  launchApp,
+  setWritingView,
+  styleEditorPage,
+} from '../../test-utils.js';
 
 const DOC = process.env.MERMAID_DOC;
 
@@ -459,10 +465,10 @@ test(`with the document open nothing but the ToC and the document can scroll, at
     for (const size of [undefined, { width: 400, height: 300 }]) {
       if (size) await app.setWindowBounds(size);
       await page.waitForTimeout(1000);
-      const state = await app.windowState();
+      const { top, tabBarTop } = await app.bars.state();
       await page.setViewportSize({
-        width: Math.round(state.innerWidth),
-        height: Math.round(state.innerHeight),
+        width: Math.round(top.width),
+        height: Math.round(tabBarTop - top.height),
       });
       await page.waitForTimeout(3000);
       measured.push(
@@ -730,7 +736,7 @@ test(`how long a busy iframe or a busy second window stops the editor's page fro
       console.log(`${kind}: longest gap ${gaps[kind]} ms`);
     }
     await setWritingView(page);
-    await page.locator(`.toolbar-edit-style`).click();
+    await clickTopRowButton(app, `edit-style`);
     console.log(`Edit Style clicked`);
     const panel = await styleEditorPage(app);
     console.log(`Edit Style window found`);

@@ -180,7 +180,8 @@ interface PageToBackendBridge {
     toFolderUrl(filePath: string): string | null;
     openUrl(url: string): Promise<void>;
     onMenuAction(callback: (action: string, ...args: any[]) => void): () => void;
-    showTabContextMenu(filePath: string | null, x: number, y: number): Promise<void>;
+    notifyTabs(tabs: TabInfo[]): Promise<void>;
+    notifyViewMode(mode: string): Promise<void>;
     setUnsavedChanges(hasChanges: boolean): void;
     confirmClose(): Promise<{ action: 'save' | 'saveAs' | 'discard' | 'cancel' }>;
     /** Has the app's drawing window draw a mermaid diagram's source: the SVG, null for source mermaid cannot parse, or the error that kept it from drawing. */

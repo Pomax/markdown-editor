@@ -1,0 +1,3435 @@
+//! The app's own bars, drawn by the app itself above and below the page's
+//! webview: the top row, with the New, Open and Save buttons at its left
+//! and the Edit Style button and the view switch at its right, and the tab
+//! bar, with a tab for each open document.
+//!
+//! The bars are laid out and painted here in CSS pixels, through the
+//! `Canvas` a platform gives them, and what the pointer does on them is
+//! turned into what the page is asked to do. Each platform's `host` puts
+//! them in the main window with the toolkit that window is made with:
+//! Win32 and GDI on Windows, GTK on Linux and AppKit on macOS.
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use tauri::{AppHandle, Manager};
+
+/// The height of the top row, its bottom border included, in CSS pixels.
+pub const TOP_ROW_HEIGHT: f64 = 49.0;
+
+/// The height of the tab bar, its top border included, in CSS pixels.
+const TAB_BAR_HEIGHT: f64 = 32.0;
+
+/// An opaque sRGB color, each channel from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Color {
+    r: f64,
+    g: f64,
+    b: f64,
+}
+
+impl Color {
+    /// The color with a `0xRRGGBB` value.
+    const fn hex(value: u32) -> Self {
+        Color {
+            r: ((value >> 16) & 0xff) as f64 / 255.0,
+            g: ((value >> 8) & 0xff) as f64 / 255.0,
+            b: (value & 0xff) as f64 / 255.0,
+        }
+    }
+
+    /// The color `amount` of the way from this one to `other`.
+    fn toward(self, other: Color, amount: f64) -> Self {
+        let mix = |from: f64, to: f64| from + (to - from) * amount;
+        Color {
+            r: mix(self.r, other.r),
+            g: mix(self.g, other.g),
+            b: mix(self.b, other.b),
+        }
+    }
+}
+
+const BACKGROUND: Color = Color::hex(0xffffff);
+const BACKGROUND_SECONDARY: Color = Color::hex(0xf8f9fa);
+const TEXT: Color = Color::hex(0x212529);
+const TEXT_SECONDARY: Color = Color::hex(0x6c757d);
+const BORDER: Color = Color::hex(0xdee2e6);
+const ICON: Color = Color::hex(0x475569);
+
+/// A rectangle in CSS pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl Rect {
+    const fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+
+    fn moved(self, dx: f64) -> Self {
+        Rect {
+            x: self.x + dx,
+            ..self
+        }
+    }
+
+    #[cfg(feature = "test-hooks")]
+    fn describe(&self) -> Value {
+        json!({ "x": self.x, "y": self.y, "width": self.width, "height": self.height })
+    }
+}
+
+/// The app's UI font at a size in CSS pixels, in its regular or its medium
+/// weight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Font {
+    size: f64,
+    medium: bool,
+}
+
+/// The font families the bars ask for, in order, as the page's stylesheet
+/// names them for Windows and Linux.
+#[cfg(not(target_os = "macos"))]
+const FONT_FAMILIES: [&str; 5] = [
+    "Segoe UI",
+    "Roboto",
+    "Helvetica Neue",
+    "Arial",
+    "sans-serif",
+];
+
+const BUTTON_FONT: Font = Font {
+    size: 13.0,
+    medium: false,
+};
+const TAB_FONT: Font = Font {
+    size: 12.0,
+    medium: false,
+};
+const ACTIVE_TAB_FONT: Font = Font {
+    size: 12.0,
+    medium: true,
+};
+const CLOSE_FONT: Font = Font {
+    size: 14.0,
+    medium: false,
+};
+
+/// One step of an outline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Segment {
+    MoveTo(f64, f64),
+    LineTo(f64, f64),
+    CubicTo(f64, f64, f64, f64, f64, f64),
+    Close,
+}
+
+/// Where text sits across the box it is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Align {
+    Start,
+    Center,
+}
+
+/// Measures text in the app's UI font, in CSS pixels.
+trait Measure {
+    /// The width of a line of text.
+    fn text_width(&self, text: &str, font: Font) -> f64;
+
+    /// The height of a line of text.
+    #[cfg(feature = "test-hooks")]
+    fn text_height(&self, font: Font) -> f64;
+}
+
+/// What a platform paints the bars with, in CSS pixels.
+trait Canvas: Measure {
+    /// Fills a rectangle.
+    fn rect(&mut self, rect: Rect, color: Color);
+
+    /// Fills an outline.
+    fn fill(&mut self, path: &[Segment], color: Color);
+
+    /// Strokes an outline with round caps and joins.
+    fn stroke(&mut self, path: &[Segment], width: f64, color: Color);
+
+    /// Draws a line of text centered from top to bottom in a box, cut off
+    /// with an ellipsis where it is wider than the box.
+    fn text(&mut self, text: &str, font: Font, rect: Rect, align: Align, color: Color);
+}
+
+/// How far the control points of a cubic curve that draws a quarter circle
+/// are from its ends, as a part of the radius.
+const KAPPA: f64 = 0.552_284_749_830_793_4;
+
+/// The outline of a rectangle with rounded corners: its top left, top
+/// right, bottom right and bottom left radii.
+fn rounded_rect(rect: Rect, radii: [f64; 4]) -> Vec<Segment> {
+    let [tl, tr, br, bl] = radii;
+    let (left, top) = (rect.x, rect.y);
+    let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+    let k = 1.0 - KAPPA;
+    vec![
+        Segment::MoveTo(left + tl, top),
+        Segment::LineTo(right - tr, top),
+        Segment::CubicTo(right - tr * k, top, right, top + tr * k, right, top + tr),
+        Segment::LineTo(right, bottom - br),
+        Segment::CubicTo(
+            right,
+            bottom - br * k,
+            right - br * k,
+            bottom,
+            right - br,
+            bottom,
+        ),
+        Segment::LineTo(left + bl, bottom),
+        Segment::CubicTo(
+            left + bl * k,
+            bottom,
+            left,
+            bottom - bl * k,
+            left,
+            bottom - bl,
+        ),
+        Segment::LineTo(left, top + tl),
+        Segment::CubicTo(left, top + tl * k, left + tl * k, top, left + tl, top),
+        Segment::Close,
+    ]
+}
+
+/// The outlines of the Lucide icons the file buttons show, as SVG path
+/// data in a 24 by 24 box, stroked 2 wide: New, Open and Save.
+const ICONS: [&[&str]; 3] = [
+    &[
+        "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+        "M14 2v4a2 2 0 0 0 2 2h4",
+        "M9 15h6",
+        "M12 18v-6",
+    ],
+    &[
+        "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
+    ],
+    &[
+        "M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+        "M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7",
+        "M7 3v4a1 1 0 0 0 1 1h7",
+    ],
+];
+
+/// The icons' outlines, each as the outlines of its strokes.
+static ICON_OUTLINES: LazyLock<Vec<Vec<Vec<Segment>>>> = LazyLock::new(|| {
+    ICONS
+        .iter()
+        .map(|strokes| strokes.iter().map(|data| parse_path(data)).collect())
+        .collect()
+});
+
+/// The commands and numbers of SVG path data, in order.
+enum PathToken {
+    Command(char),
+    Number(f64),
+}
+
+/// Splits SVG path data into its commands and numbers. A number ends where
+/// a second decimal point or a minus sign starts the next one.
+fn path_tokens(data: &str) -> Vec<PathToken> {
+    let bytes = data.as_bytes();
+    let mut tokens = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte.is_ascii_alphabetic() {
+            tokens.push(PathToken::Command(byte as char));
+            index += 1;
+        } else if byte == b'-' || byte == b'.' || byte.is_ascii_digit() {
+            let start = index;
+            let mut seen_dot = byte == b'.';
+            index += 1;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_digit() || (bytes[index] == b'.' && !seen_dot))
+            {
+                seen_dot |= bytes[index] == b'.';
+                index += 1;
+            }
+            tokens.push(PathToken::Number(
+                data[start..index].parse().unwrap_or_default(),
+            ));
+        } else {
+            index += 1;
+        }
+    }
+    tokens
+}
+
+/// The outline SVG path data draws, for its `M`, `L`, `H`, `V`, `A` and
+/// `Z` commands, in either case.
+fn parse_path(data: &str) -> Vec<Segment> {
+    let mut segments = Vec::new();
+    let (mut x, mut y) = (0.0, 0.0);
+    let mut start = (0.0, 0.0);
+    let mut command = ' ';
+    let mut numbers: Vec<f64> = Vec::new();
+    for token in path_tokens(data) {
+        let number = match token {
+            PathToken::Command(letter) => {
+                command = letter;
+                numbers.clear();
+                if letter.eq_ignore_ascii_case(&'z') {
+                    segments.push(Segment::Close);
+                    (x, y) = start;
+                }
+                continue;
+            }
+            PathToken::Number(number) => number,
+        };
+        numbers.push(number);
+        let relative = command.is_ascii_lowercase();
+        let (from_x, from_y) = if relative { (x, y) } else { (0.0, 0.0) };
+        match (command.to_ascii_uppercase(), numbers.len()) {
+            ('M', 2) => {
+                x = from_x + numbers[0];
+                y = from_y + numbers[1];
+                start = (x, y);
+                segments.push(Segment::MoveTo(x, y));
+                command = if relative { 'l' } else { 'L' };
+            }
+            ('L', 2) => {
+                x = from_x + numbers[0];
+                y = from_y + numbers[1];
+                segments.push(Segment::LineTo(x, y));
+            }
+            ('H', 1) => {
+                x = from_x + numbers[0];
+                segments.push(Segment::LineTo(x, y));
+            }
+            ('V', 1) => {
+                y = from_y + numbers[0];
+                segments.push(Segment::LineTo(x, y));
+            }
+            ('A', 7) => {
+                let (to_x, to_y) = (from_x + numbers[5], from_y + numbers[6]);
+                segments.extend(arc_segments(
+                    (x, y),
+                    (numbers[0], numbers[1]),
+                    numbers[2],
+                    numbers[3] != 0.0,
+                    numbers[4] != 0.0,
+                    (to_x, to_y),
+                ));
+                x = to_x;
+                y = to_y;
+            }
+            _ => continue,
+        }
+        numbers.clear();
+    }
+    segments
+}
+
+/// The arc SVG's `A` command draws from one point to another, with its
+/// radii, rotation in degrees and two flags, as cubic curves of at most a
+/// quarter turn each.
+fn arc_segments(
+    from: (f64, f64),
+    radii: (f64, f64),
+    rotation: f64,
+    large: bool,
+    sweep: bool,
+    to: (f64, f64),
+) -> Vec<Segment> {
+    let (x0, y0) = from;
+    let (x, y) = to;
+    let (mut rx, mut ry) = (radii.0.abs(), radii.1.abs());
+    if rx == 0.0 || ry == 0.0 || from == to {
+        return vec![Segment::LineTo(x, y)];
+    }
+    let (sin, cos) = rotation.to_radians().sin_cos();
+    let dx = (x0 - x) / 2.0;
+    let dy = (y0 - y) / 2.0;
+    let x1 = cos * dx + sin * dy;
+    let y1 = -sin * dx + cos * dy;
+    let stretch = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry);
+    if stretch > 1.0 {
+        rx *= stretch.sqrt();
+        ry *= stretch.sqrt();
+    }
+    let numerator = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
+    let denominator = rx * rx * y1 * y1 + ry * ry * x1 * x1;
+    let mut root = (numerator / denominator).max(0.0).sqrt();
+    if large == sweep {
+        root = -root;
+    }
+    let cx1 = root * rx * y1 / ry;
+    let cy1 = -root * ry * x1 / rx;
+    let cx = cos * cx1 - sin * cy1 + (x0 + x) / 2.0;
+    let cy = sin * cx1 + cos * cy1 + (y0 + y) / 2.0;
+    let angle = |ux: f64, uy: f64, vx: f64, vy: f64| (ux * vy - uy * vx).atan2(ux * vx + uy * vy);
+    let (ux, uy) = ((x1 - cx1) / rx, (y1 - cy1) / ry);
+    let first = angle(1.0, 0.0, ux, uy);
+    let mut turn = angle(ux, uy, (-x1 - cx1) / rx, (-y1 - cy1) / ry);
+    if !sweep && turn > 0.0 {
+        turn -= std::f64::consts::TAU;
+    } else if sweep && turn < 0.0 {
+        turn += std::f64::consts::TAU;
+    }
+    let pieces = (turn.abs() / std::f64::consts::FRAC_PI_2).ceil().max(1.0) as usize;
+    let step = turn / pieces as f64;
+    let handle = 4.0 / 3.0 * (step / 4.0).tan();
+    let point = |theta: f64| {
+        let (s, c) = theta.sin_cos();
+        (
+            cx + cos * rx * c - sin * ry * s,
+            cy + sin * rx * c + cos * ry * s,
+        )
+    };
+    let tangent = |theta: f64| {
+        let (s, c) = theta.sin_cos();
+        (-cos * rx * s - sin * ry * c, -sin * rx * s + cos * ry * c)
+    };
+    (0..pieces)
+        .map(|piece| {
+            let start = first + step * piece as f64;
+            let end = start + step;
+            let (px, py) = point(start);
+            let (qx, qy) = point(end);
+            let (tx0, ty0) = tangent(start);
+            let (tx1, ty1) = tangent(end);
+            Segment::CubicTo(
+                px + handle * tx0,
+                py + handle * ty0,
+                qx - handle * tx1,
+                qy - handle * ty1,
+                qx,
+                qy,
+            )
+        })
+        .collect()
+}
+
+/// An outline scaled by `scale` and then moved by `(x, y)`.
+fn placed(path: &[Segment], x: f64, y: f64, scale: f64) -> Vec<Segment> {
+    path.iter()
+        .map(|segment| match *segment {
+            Segment::MoveTo(px, py) => Segment::MoveTo(x + px * scale, y + py * scale),
+            Segment::LineTo(px, py) => Segment::LineTo(x + px * scale, y + py * scale),
+            Segment::CubicTo(x1, y1, x2, y2, x3, y3) => Segment::CubicTo(
+                x + x1 * scale,
+                y + y1 * scale,
+                x + x2 * scale,
+                y + y2 * scale,
+                x + x3 * scale,
+                y + y3 * scale,
+            ),
+            Segment::Close => Segment::Close,
+        })
+        .collect()
+}
+
+/// The progress CSS's `ease` timing function gives at a part of its
+/// duration: `cubic-bezier(0.25, 0.1, 0.25, 1)`.
+fn ease(part: f64) -> f64 {
+    if part <= 0.0 {
+        return 0.0;
+    }
+    if part >= 1.0 {
+        return 1.0;
+    }
+    let bezier = |s: f64, a: f64, b: f64| {
+        3.0 * (1.0 - s) * (1.0 - s) * s * a + 3.0 * (1.0 - s) * s * s * b + s * s * s
+    };
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..40 {
+        let middle = (low + high) / 2.0;
+        if bezier(middle, 0.25, 0.25) < part {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    bezier((low + high) / 2.0, 0.1, 1.0)
+}
+
+/// The length, in seconds, of the fast transitions: the tabs' colors and
+/// their close buttons.
+const FAST: f64 = 0.1;
+
+/// The length, in seconds, of the other transitions: the file buttons'
+/// colors, their tooltips and the tabs sliding while one is dragged.
+const NORMAL: f64 = 0.15;
+
+/// A number that moves to a new value over time, as a CSS transition with
+/// the `ease` timing function moves a property.
+#[derive(Clone, Copy, Debug)]
+struct Transition {
+    from: f64,
+    to: f64,
+    start: f64,
+    duration: f64,
+}
+
+impl Transition {
+    const fn at(value: f64) -> Self {
+        Transition {
+            from: value,
+            to: value,
+            start: 0.0,
+            duration: 0.0,
+        }
+    }
+
+    fn value(&self, now: f64) -> f64 {
+        if self.duration <= 0.0 {
+            return self.to;
+        }
+        self.from + (self.to - self.from) * ease((now - self.start) / self.duration)
+    }
+
+    /// Starts moving to `to` from where the value is now.
+    fn go(&mut self, to: f64, now: f64, duration: f64) {
+        if self.to == to {
+            return;
+        }
+        self.from = self.value(now);
+        self.to = to;
+        self.start = now;
+        self.duration = duration;
+    }
+
+    /// Puts the value at `to` at once.
+    fn jump(&mut self, to: f64) {
+        *self = Transition::at(to);
+    }
+
+    fn running(&self, now: f64) -> bool {
+        self.duration > 0.0 && now < self.start + self.duration
+    }
+}
+
+/// The seconds since the bars' clock started, which every time the bars
+/// are given is counted in.
+fn now() -> f64 {
+    static START: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
+    START.elapsed().as_secs_f64()
+}
+
+/// The pointer shape over a point of a bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cursor {
+    Default,
+    Pointer,
+    NotAllowed,
+}
+
+/// What the page shows its document in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ViewMode {
+    Writing,
+    Source,
+}
+
+impl ViewMode {
+    /// The mode the view switch switches to.
+    fn next(self) -> Self {
+        match self {
+            ViewMode::Writing => ViewMode::Source,
+            ViewMode::Source => ViewMode::Writing,
+        }
+    }
+
+    /// The view switch's text in a mode: the name of the mode it switches
+    /// to.
+    fn switch_text(self) -> &'static str {
+        match self.next() {
+            ViewMode::Writing => "Writing View",
+            ViewMode::Source => "Source View",
+        }
+    }
+}
+
+/// Something a click on a bar asks for.
+#[derive(Clone, Debug, PartialEq)]
+enum Action {
+    NewFile,
+    OpenFile,
+    SaveFile,
+    ToggleStyleEditor,
+    ToggleView,
+    SelectTab(String),
+    CloseTab(String),
+    MoveTab(String, usize),
+    /// Shows the context menu of a tab with a file path, or none, at a
+    /// point of the tab bar.
+    TabMenu(Option<String>, f64, f64),
+}
+
+/// What the pointer did on a bar, at a point of the bar in CSS pixels: it
+/// moved, its left button was pressed or released, a context menu was
+/// asked for, it left the bar, it was taken away from the bar mid-press, or
+/// it scrolled the bar sideways by some CSS pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pointer {
+    Move(f64, f64),
+    Down(f64, f64),
+    Up(f64, f64),
+    Menu(f64, f64),
+    Leave,
+    Cancel,
+    Scroll(f64),
+}
+
+/// A tooltip to show: its text, where it goes in the coordinates of the bar
+/// it belongs to, how opaque it is, and whether it is a file button's,
+/// drawn dark, or a tab's, drawn as the system draws a tooltip.
+#[cfg(windows)]
+#[derive(Clone, Debug, PartialEq)]
+struct Tooltip {
+    text: String,
+    rect: Rect,
+    opacity: f64,
+    dark: bool,
+}
+
+#[cfg(windows)]
+const TOOLTIP_FONT: Font = Font {
+    size: 12.0,
+    medium: false,
+};
+
+/// The size a tooltip for some text has.
+#[cfg(windows)]
+fn tooltip_size(measure: &dyn Measure, text: &str) -> (f64, f64) {
+    ((measure.text_width(text, TOOLTIP_FONT) + 16.0).ceil(), 27.0)
+}
+
+/// Paints a tooltip into a box its own size.
+#[cfg(windows)]
+fn paint_tooltip(canvas: &mut dyn Canvas, tooltip: &Tooltip) {
+    let rect = Rect::new(0.0, 0.0, tooltip.rect.width, tooltip.rect.height);
+    if tooltip.dark {
+        canvas.rect(rect, TEXT);
+        canvas.text(&tooltip.text, TOOLTIP_FONT, rect, Align::Center, BACKGROUND);
+    } else {
+        canvas.rect(rect, Color::hex(0x767676));
+        canvas.rect(
+            Rect::new(1.0, 1.0, rect.width - 2.0, rect.height - 2.0),
+            BACKGROUND,
+        );
+        canvas.text(&tooltip.text, TOOLTIP_FONT, rect, Align::Center, TEXT);
+    }
+}
+
+/// The buttons of the top row, from left to right.
+const TOP_BUTTONS: usize = 5;
+
+/// How many of the top row's buttons, counted from the left, are the file
+/// buttons: New, Open and Save.
+const FILE_BUTTONS: usize = 3;
+
+/// Where the Edit Style button and the view switch are among the buttons.
+const EDIT_STYLE: usize = 3;
+const VIEW_SWITCH: usize = 4;
+
+/// The labels of the file buttons, which their tooltips show.
+const FILE_LABELS: [&str; FILE_BUTTONS] = ["New File", "Open File", "Save File"];
+
+/// The names the test hooks give the buttons.
+#[cfg(feature = "test-hooks")]
+const TOP_BUTTON_NAMES: [&str; TOP_BUTTONS] = [
+    "file-new",
+    "file-open",
+    "file-save",
+    "edit-style",
+    "view-switch",
+];
+
+/// The top row.
+struct TopRow {
+    view_mode: ViewMode,
+    width: f64,
+    minimum: f64,
+    rects: [Rect; TOP_BUTTONS],
+    hovered: Option<usize>,
+    pressed: Option<usize>,
+    hover: [Transition; FILE_BUTTONS],
+    press: [Transition; FILE_BUTTONS],
+    tip: [Transition; FILE_BUTTONS],
+}
+
+impl TopRow {
+    fn new() -> Self {
+        TopRow {
+            view_mode: ViewMode::Writing,
+            width: 0.0,
+            minimum: 0.0,
+            rects: [Rect::default(); TOP_BUTTONS],
+            hovered: None,
+            pressed: None,
+            hover: [Transition::at(0.0); FILE_BUTTONS],
+            press: [Transition::at(0.0); FILE_BUTTONS],
+            tip: [Transition::at(0.0); FILE_BUTTONS],
+        }
+    }
+
+    /// Whether a button can be clicked: the Edit Style button only in
+    /// writing view.
+    fn enabled(&self, button: usize) -> bool {
+        button != EDIT_STYLE || self.view_mode == ViewMode::Writing
+    }
+
+    /// The text of the Edit Style button or the view switch.
+    fn text(&self, button: usize) -> &'static str {
+        if button == EDIT_STYLE {
+            "Edit Style"
+        } else {
+            self.view_mode.switch_text()
+        }
+    }
+
+    /// Lays the row out at a width: the file buttons from the left, and the
+    /// Edit Style button and the view switch at the right. The narrowest
+    /// the row can be is with every button in it and the view switch at
+    /// its wider text.
+    fn layout(&mut self, width: f64, measure: &dyn Measure) {
+        let button_width = |text: &str| measure.text_width(text, BUTTON_FONT) + 18.0;
+        let switch = button_width(self.text(VIEW_SWITCH));
+        let style = button_width(self.text(EDIT_STYLE));
+        let switch_x = width - 16.0 - switch;
+        self.width = width;
+        self.rects = [
+            Rect::new(16.0, 8.0, 36.0, 32.0),
+            Rect::new(56.0, 8.0, 36.0, 32.0),
+            Rect::new(96.0, 8.0, 36.0, 32.0),
+            Rect::new(switch_x - 4.0 - style, 8.0, style, 32.0),
+            Rect::new(switch_x, 8.0, switch, 32.0),
+        ];
+        let widest_switch = button_width("Writing View").max(button_width("Source View"));
+        self.minimum = (16.0 + 116.0 + style + 4.0 + widest_switch + 16.0).ceil();
+    }
+
+    fn button_at(&self, x: f64, y: f64) -> Option<usize> {
+        self.rects.iter().position(|rect| rect.contains(x, y))
+    }
+
+    fn set_hovered(&mut self, hovered: Option<usize>, now: f64) {
+        self.hovered = hovered;
+        for button in 0..FILE_BUTTONS {
+            let on = if hovered == Some(button) { 1.0 } else { 0.0 };
+            self.hover[button].go(on, now, NORMAL);
+            self.tip[button].go(on, now, NORMAL);
+        }
+    }
+
+    fn release(&mut self, now: f64) -> Option<usize> {
+        let pressed = self.pressed.take()?;
+        if pressed < FILE_BUTTONS {
+            self.press[pressed].go(0.0, now, NORMAL);
+        }
+        Some(pressed)
+    }
+
+    /// Takes what the pointer did on the row. A press and a release on the
+    /// same button click it.
+    fn pointer(&mut self, event: Pointer, now: f64) -> Vec<Action> {
+        match event {
+            Pointer::Move(x, y) => self.set_hovered(self.button_at(x, y), now),
+            Pointer::Down(x, y) => {
+                let button = self.button_at(x, y);
+                self.set_hovered(button, now);
+                self.pressed = button.filter(|button| self.enabled(*button));
+                if let Some(pressed) = self.pressed.filter(|pressed| *pressed < FILE_BUTTONS) {
+                    self.press[pressed].go(1.0, now, NORMAL);
+                }
+            }
+            Pointer::Up(x, y) => {
+                let pressed = self.release(now);
+                if pressed.is_some() && pressed == self.button_at(x, y) {
+                    return pressed
+                        .map(|button| self.click(button))
+                        .into_iter()
+                        .collect();
+                }
+            }
+            Pointer::Leave => self.set_hovered(None, now),
+            Pointer::Cancel => {
+                self.release(now);
+            }
+            Pointer::Menu(..) | Pointer::Scroll(_) => {}
+        }
+        Vec::new()
+    }
+
+    /// What clicking a button asks for.
+    fn click(&self, button: usize) -> Action {
+        match button {
+            0 => Action::NewFile,
+            1 => Action::OpenFile,
+            2 => Action::SaveFile,
+            EDIT_STYLE => Action::ToggleStyleEditor,
+            _ => Action::ToggleView,
+        }
+    }
+
+    /// The pointer shape over a point of the row.
+    fn cursor(&self, x: f64, y: f64) -> Cursor {
+        match self.button_at(x, y) {
+            Some(button) if !self.enabled(button) => Cursor::NotAllowed,
+            Some(_) => Cursor::Pointer,
+            None => Cursor::Default,
+        }
+    }
+
+    /// Whether anything in the row is still changing.
+    fn animating(&self, now: f64) -> bool {
+        self.hover
+            .iter()
+            .chain(&self.press)
+            .chain(&self.tip)
+            .any(|transition| transition.running(now))
+    }
+
+    /// The tooltip of the file button the pointer is on, or of the one
+    /// whose tooltip is still fading out, below the button.
+    #[cfg(windows)]
+    fn tooltip(&self, measure: &dyn Measure, now: f64) -> Option<Tooltip> {
+        (0..FILE_BUTTONS).find_map(|button| {
+            let opacity = self.tip[button].value(now);
+            if opacity <= 0.0 {
+                return None;
+            }
+            let rect = self.rects[button];
+            let (width, height) = tooltip_size(measure, FILE_LABELS[button]);
+            Some(Tooltip {
+                text: FILE_LABELS[button].to_string(),
+                rect: Rect::new(
+                    rect.x + rect.width / 2.0 - width / 2.0,
+                    rect.y + rect.height + 4.0,
+                    width,
+                    height,
+                ),
+                opacity,
+                dark: true,
+            })
+        })
+    }
+
+    /// The text of the tooltip for a point of the row, where the system
+    /// shows the tooltips.
+    #[cfg(not(windows))]
+    fn tooltip_text(&self, x: f64, y: f64) -> Option<String> {
+        self.button_at(x, y)
+            .filter(|button| *button < FILE_BUTTONS)
+            .map(|button| FILE_LABELS[button].to_string())
+    }
+
+    /// Paints the row.
+    fn paint(&self, canvas: &mut dyn Canvas, now: f64) {
+        canvas.rect(
+            Rect::new(0.0, 0.0, self.width, TOP_ROW_HEIGHT - 1.0),
+            BACKGROUND,
+        );
+        canvas.rect(
+            Rect::new(0.0, TOP_ROW_HEIGHT - 1.0, self.width, 1.0),
+            BORDER,
+        );
+        for button in 0..FILE_BUTTONS {
+            self.paint_file_button(canvas, button, now);
+        }
+        for button in [EDIT_STYLE, VIEW_SWITCH] {
+            self.paint_text_button(canvas, button);
+        }
+    }
+
+    fn paint_file_button(&self, canvas: &mut dyn Canvas, button: usize, now: f64) {
+        let rect = self.rects[button];
+        let hover = self.hover[button].value(now);
+        let press = self.press[button].value(now);
+        if hover > 0.0 || press > 0.0 {
+            let fill = BACKGROUND
+                .toward(BACKGROUND_SECONDARY, hover)
+                .toward(BORDER, press);
+            paint_bordered(canvas, rect, BACKGROUND.toward(BORDER, hover), fill);
+        }
+        let scale = 18.0 / 24.0;
+        let left = rect.x + (rect.width - 18.0) / 2.0;
+        let top = rect.y + (rect.height - 18.0) / 2.0;
+        for outline in &ICON_OUTLINES[button] {
+            canvas.stroke(&placed(outline, left, top, scale), 2.0 * scale, ICON);
+        }
+    }
+
+    fn paint_text_button(&self, canvas: &mut dyn Canvas, button: usize) {
+        let enabled = self.enabled(button);
+        let shown = |color: Color| {
+            if enabled {
+                color
+            } else {
+                BACKGROUND.toward(color, 0.5)
+            }
+        };
+        let fill = if enabled && self.hovered == Some(button) {
+            BACKGROUND_SECONDARY
+        } else {
+            BACKGROUND
+        };
+        let rect = self.rects[button];
+        paint_bordered(canvas, rect, shown(BORDER), fill);
+        canvas.text(
+            self.text(button),
+            BUTTON_FONT,
+            rect,
+            Align::Center,
+            shown(TEXT),
+        );
+    }
+
+    /// What the row shows, for the test hooks.
+    #[cfg(feature = "test-hooks")]
+    fn describe(&self) -> Value {
+        let buttons: Vec<Value> = (0..TOP_BUTTONS)
+            .map(|button| {
+                let file = button < FILE_BUTTONS;
+                json!({
+                    "id": TOP_BUTTON_NAMES[button],
+                    "label": file.then(|| FILE_LABELS[button]),
+                    "icon": file.then(|| ICON_OUTLINES[button].len()),
+                    "text": (!file).then(|| self.text(button)),
+                    "enabled": self.enabled(button),
+                    "rect": self.rects[button].describe(),
+                })
+            })
+            .collect();
+        json!({ "width": self.width, "height": TOP_ROW_HEIGHT, "buttons": buttons })
+    }
+}
+
+/// Paints a box with corners rounded by 4 pixels, a 1 pixel border and a
+/// fill.
+fn paint_bordered(canvas: &mut dyn Canvas, rect: Rect, border: Color, fill: Color) {
+    canvas.fill(&rounded_rect(rect, [4.0; 4]), border);
+    let inner = Rect::new(
+        rect.x + 1.0,
+        rect.y + 1.0,
+        rect.width - 2.0,
+        rect.height - 2.0,
+    );
+    canvas.fill(&rounded_rect(inner, [3.0; 4]), fill);
+}
+
+/// A tab as the page reports it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tab {
+    id: String,
+    label: String,
+    #[serde(default)]
+    file_path: Option<String>,
+    #[serde(default)]
+    modified: bool,
+    #[serde(default)]
+    active: bool,
+}
+
+impl Tab {
+    /// What the tab's tooltip shows: its file's full path.
+    fn title(&self) -> &str {
+        self.file_path.as_deref().unwrap_or("Untitled")
+    }
+}
+
+/// How far, in CSS pixels, a pressed tab is moved sideways before it is
+/// dragged instead of clicked.
+const DRAG_DISTANCE: f64 = 4.0;
+
+/// The widest a tab may be.
+const TAB_MAX_WIDTH: f64 = 200.0;
+
+/// Where a tab's box is from top to bottom in the tab bar.
+const TAB_TOP: f64 = 2.5;
+const TAB_HEIGHT: f64 = 28.0;
+
+/// How long, in seconds, the pointer rests on a tab before the tab's
+/// tooltip shows.
+#[cfg(windows)]
+const TITLE_DELAY: f64 = 0.6;
+
+/// A tab being pressed and dragged: the tab, where the press was, whether
+/// it has moved far enough to be a drag, its slot and the slot it would be
+/// put in, how far it has moved, the slots' left edges and widths as they
+/// were when the drag started, and once released, when it started gliding
+/// into its slot.
+#[derive(Clone, Debug)]
+struct Drag {
+    tab_id: String,
+    start_x: f64,
+    moved: bool,
+    from: usize,
+    target: usize,
+    dx: Transition,
+    slots: Vec<(f64, f64)>,
+    settling: Option<f64>,
+}
+
+/// Where a tab is laid out, with its label and its close button.
+#[derive(Clone, Copy, Debug, Default)]
+struct TabBox {
+    rect: Rect,
+    label: Rect,
+    close: Rect,
+}
+
+/// How a tab is drawn as the pointer comes and goes: how far the tab is
+/// lit, how far its close button shows and is lit, and how far a drag has
+/// slid the tab aside.
+#[derive(Clone, Copy, Debug)]
+struct TabLook {
+    hover: Transition,
+    close: Transition,
+    close_hover: Transition,
+    shift: Transition,
+}
+
+/// The tab bar.
+struct TabStrip {
+    tabs: Vec<Tab>,
+    width: f64,
+    scroll: f64,
+    boxes: Vec<TabBox>,
+    looks: HashMap<String, TabLook>,
+    hovered: Option<String>,
+    on_close: bool,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    rested_since: f64,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pointer: (f64, f64),
+    pressed_close: Option<String>,
+    drag: Option<Drag>,
+}
+
+impl TabStrip {
+    fn new() -> Self {
+        TabStrip {
+            tabs: Vec::new(),
+            width: 0.0,
+            scroll: 0.0,
+            boxes: Vec::new(),
+            looks: HashMap::new(),
+            hovered: None,
+            on_close: false,
+            rested_since: f64::INFINITY,
+            pointer: (0.0, 0.0),
+            pressed_close: None,
+            drag: None,
+        }
+    }
+
+    /// Takes the tabs the page reports, in order, and drops a drag whose
+    /// tabs have changed.
+    fn set_tabs(&mut self, tabs: Vec<Tab>, now: f64) {
+        self.tabs = tabs;
+        let kept = self.drag.as_ref().is_none_or(|drag| {
+            !drag.moved
+                || (self.tabs.len() == drag.slots.len()
+                    && self.tabs.get(drag.from).map(|tab| &tab.id) == Some(&drag.tab_id))
+        });
+        if !kept {
+            self.drag = None;
+            self.stop_sliding();
+        }
+        self.looks
+            .retain(|id, _| self.tabs.iter().any(|tab| &tab.id == id));
+        if !self
+            .tabs
+            .iter()
+            .any(|tab| Some(&tab.id) == self.hovered.as_ref())
+        {
+            self.hovered = None;
+        }
+        self.light(now);
+    }
+
+    /// Lights the tab the pointer is on and shows the close button of that
+    /// tab and of the active tab.
+    fn light(&mut self, now: f64) {
+        for tab in &self.tabs {
+            let hovered = self.hovered.as_ref() == Some(&tab.id);
+            let shows_close = if hovered || tab.active { 1.0 } else { 0.0 };
+            let look = self.looks.entry(tab.id.clone()).or_insert(TabLook {
+                hover: Transition::at(0.0),
+                close: Transition::at(shows_close),
+                close_hover: Transition::at(0.0),
+                shift: Transition::at(0.0),
+            });
+            look.hover.go(if hovered { 1.0 } else { 0.0 }, now, FAST);
+            look.close.go(shows_close, now, FAST);
+            look.close_hover
+                .go(if hovered && self.on_close { 1.0 } else { 0.0 }, now, FAST);
+        }
+    }
+
+    fn stop_sliding(&mut self) {
+        for look in self.looks.values_mut() {
+            look.shift.jump(0.0);
+        }
+    }
+
+    /// Lays the tabs out from the left, each as wide as its label needs
+    /// and no wider than `TAB_MAX_WIDTH`.
+    fn layout(&mut self, width: f64, measure: &dyn Measure) {
+        self.width = width;
+        self.boxes.clear();
+        let mut x = 4.0;
+        for tab in &self.tabs {
+            let font = if tab.active {
+                ACTIVE_TAB_FONT
+            } else {
+                TAB_FONT
+            };
+            let dot = if tab.modified { 10.0 } else { 0.0 };
+            let beside_label = 2.0 + 16.0 + dot + 4.0 + 16.0;
+            let natural = (beside_label + measure.text_width(&tab.label, font)).ceil();
+            let tab_width = natural.min(TAB_MAX_WIDTH);
+            let label_x = x + 9.0 + dot;
+            let label_width = tab_width - beside_label;
+            self.boxes.push(TabBox {
+                rect: Rect::new(x, TAB_TOP, tab_width, TAB_HEIGHT),
+                label: Rect::new(label_x, TAB_TOP + 1.0, label_width, TAB_HEIGHT - 2.0),
+                close: Rect::new(label_x + label_width + 4.0, TAB_TOP + 6.0, 16.0, 16.0),
+            });
+            x += tab_width;
+        }
+        self.scroll = self.scroll.clamp(0.0, (x + 4.0 - width).max(0.0));
+    }
+
+    fn dragging(&self) -> bool {
+        self.drag.as_ref().is_some_and(|drag| drag.moved)
+    }
+
+    /// Where a tab is drawn now: where it is laid out, scrolled, and moved
+    /// by a drag.
+    fn drawn_box(&self, index: usize, now: f64) -> Option<TabBox> {
+        let laid_out = self.boxes.get(index)?;
+        let tab = self.tabs.get(index)?;
+        let dragged = self
+            .drag
+            .as_ref()
+            .filter(|drag| drag.moved && drag.from == index);
+        let moved = match dragged {
+            Some(drag) => drag.dx.value(now),
+            None => self
+                .looks
+                .get(&tab.id)
+                .map_or(0.0, |look| look.shift.value(now)),
+        };
+        let offset = moved - self.scroll;
+        Some(TabBox {
+            rect: laid_out.rect.moved(offset),
+            label: laid_out.label.moved(offset),
+            close: laid_out.close.moved(offset),
+        })
+    }
+
+    /// The order the tabs are painted in: the dragged tab last, above the
+    /// others.
+    fn paint_order(&self) -> Vec<usize> {
+        let dragged = self
+            .drag
+            .as_ref()
+            .filter(|drag| drag.moved)
+            .map(|drag| drag.from);
+        let mut order: Vec<usize> = (0..self.tabs.len())
+            .filter(|index| Some(*index) != dragged)
+            .collect();
+        order.extend(dragged);
+        order
+    }
+
+    /// The tab at a point of the bar, and whether the point is on its
+    /// close button.
+    fn tab_at(&self, x: f64, y: f64, now: f64) -> Option<(usize, bool)> {
+        self.paint_order().into_iter().rev().find_map(|index| {
+            let drawn = self.drawn_box(index, now)?;
+            drawn
+                .rect
+                .contains(x, y)
+                .then(|| (index, drawn.close.contains(x, y)))
+        })
+    }
+
+    fn set_hovered(&mut self, hit: Option<(usize, bool)>, now: f64) {
+        let id = hit.and_then(|(index, _)| self.tabs.get(index).map(|tab| tab.id.clone()));
+        if id != self.hovered {
+            self.rested_since = if id.is_some() { now } else { f64::INFINITY };
+        }
+        self.hovered = id;
+        self.on_close = hit.is_some_and(|(_, on_close)| on_close);
+        self.light(now);
+    }
+
+    /// Takes what the pointer did on the bar.
+    ///
+    /// A press on a tab, outside its close button, selects the tab and is
+    /// remembered as the tab a drag would move, after first putting a tab
+    /// that is still gliding into place where it was released. A pressed
+    /// tab is dragged once it has moved sideways by `DRAG_DISTANCE`, and
+    /// then moves with the pointer, kept within the tabs. A release ends
+    /// the press, wherever it is: a press and a release on the same close
+    /// button close its tab, and a dragged tab glides into the slot it is
+    /// put in.
+    fn pointer(&mut self, event: Pointer, now: f64) -> Vec<Action> {
+        match event {
+            Pointer::Move(x, y) => {
+                self.pointer = (x, y);
+                if !self.dragging() {
+                    let hit = self.tab_at(x, y, now);
+                    self.set_hovered(hit, now);
+                }
+                self.drag_to(x, now);
+                Vec::new()
+            }
+            Pointer::Down(x, y) => {
+                let mut actions = self.finish_drag();
+                let hit = self.tab_at(x, y, now);
+                self.set_hovered(hit, now);
+                self.rested_since = f64::INFINITY;
+                self.pressed_close = None;
+                self.drag = None;
+                let Some((index, on_close)) = hit else {
+                    return actions;
+                };
+                let id = self.tabs[index].id.clone();
+                if on_close {
+                    self.pressed_close = Some(id);
+                    return actions;
+                }
+                self.drag = Some(Drag {
+                    tab_id: id.clone(),
+                    start_x: x,
+                    moved: false,
+                    from: index,
+                    target: index,
+                    dx: Transition::at(0.0),
+                    slots: Vec::new(),
+                    settling: None,
+                });
+                if !self.tabs[index].active {
+                    actions.push(Action::SelectTab(id));
+                }
+                actions
+            }
+            Pointer::Up(x, y) => {
+                let mut actions = Vec::new();
+                if let Some(pressed) = self.pressed_close.take() {
+                    let on_it = self.tab_at(x, y, now).is_some_and(|(index, on_close)| {
+                        on_close && self.tabs[index].id == pressed
+                    });
+                    if on_it {
+                        actions.push(Action::CloseTab(pressed));
+                    }
+                }
+                self.release_drag(now);
+                actions
+            }
+            Pointer::Menu(x, y) => {
+                let mut actions = self.finish_drag();
+                self.drag = None;
+                self.rested_since = f64::INFINITY;
+                if let Some((index, _)) = self.tab_at(x, y, now) {
+                    actions.push(Action::TabMenu(self.tabs[index].file_path.clone(), x, y));
+                }
+                actions
+            }
+            Pointer::Leave => {
+                if !self.dragging() {
+                    self.set_hovered(None, now);
+                }
+                Vec::new()
+            }
+            Pointer::Cancel => {
+                self.pressed_close = None;
+                if self
+                    .drag
+                    .as_ref()
+                    .is_some_and(|drag| drag.settling.is_none())
+                {
+                    self.drag = None;
+                    self.stop_sliding();
+                }
+                Vec::new()
+            }
+            Pointer::Scroll(dx) => {
+                let end = self
+                    .boxes
+                    .last()
+                    .map_or(0.0, |last| last.rect.x + last.rect.width + 4.0);
+                self.scroll = (self.scroll + dx).clamp(0.0, (end - self.width).max(0.0));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Moves a pressed tab with the pointer, and works out the slot it
+    /// would be put in: the slot of the tab its middle is over.
+    fn drag_to(&mut self, x: f64, now: f64) {
+        let Some(mut drag) = self.drag.take() else {
+            return;
+        };
+        if drag.settling.is_some() || (!drag.moved && (x - drag.start_x).abs() < DRAG_DISTANCE) {
+            self.drag = Some(drag);
+            return;
+        }
+        if !drag.moved {
+            let Some(from) = self.tabs.iter().position(|tab| tab.id == drag.tab_id) else {
+                return;
+            };
+            drag.from = from;
+            drag.slots = self
+                .boxes
+                .iter()
+                .map(|laid_out| (laid_out.rect.x, laid_out.rect.width))
+                .collect();
+            drag.moved = true;
+        }
+        let slots = &drag.slots;
+        let (first, last, own) = (slots[0], slots[slots.len() - 1], slots[drag.from]);
+        let dx = (x - drag.start_x)
+            .max(first.0 - own.0)
+            .min(last.0 + last.1 - (own.0 + own.1));
+        let middle = own.0 + own.1 / 2.0 + dx;
+        let mut target = drag.from;
+        while target + 1 < slots.len() && middle > slots[target + 1].0 {
+            target += 1;
+        }
+        while target > 0 && middle < slots[target - 1].0 + slots[target - 1].1 {
+            target -= 1;
+        }
+        drag.dx.jump(dx);
+        drag.target = target;
+        self.drag = Some(drag);
+        self.slide(now);
+    }
+
+    /// Slides every tab between the dragged tab's own slot and the slot it
+    /// would be put in over by the dragged tab's width, to make room.
+    fn slide(&mut self, now: f64) {
+        let Some(drag) = self.drag.as_ref().filter(|drag| drag.moved) else {
+            return;
+        };
+        let (from, target) = (drag.from, drag.target);
+        let width = drag.slots[from].1;
+        for (index, tab) in self.tabs.iter().enumerate() {
+            let shift = if index > from && index <= target {
+                -width
+            } else if index < from && index >= target {
+                width
+            } else {
+                0.0
+            };
+            if let Some(look) = self.looks.get_mut(&tab.id) {
+                look.shift.go(shift, now, NORMAL);
+            }
+        }
+    }
+
+    /// Ends a press on a tab: one that became a drag has the tab glide into
+    /// the slot it is put in, where `tick` puts it once it has.
+    fn release_drag(&mut self, now: f64) {
+        let Some(mut drag) = self.drag.take() else {
+            return;
+        };
+        if drag.settling.is_some() {
+            self.drag = Some(drag);
+            return;
+        }
+        if !drag.moved {
+            return;
+        }
+        let (from, target) = (drag.from, drag.target);
+        let slots = &drag.slots;
+        let to = if target > from {
+            slots[target].0 + slots[target].1 - (slots[from].0 + slots[from].1)
+        } else {
+            slots[target].0 - slots[from].0
+        };
+        drag.dx.go(to, now, NORMAL);
+        drag.settling = Some(now);
+        self.drag = Some(drag);
+    }
+
+    /// Puts a tab that was released after a drag in the slot it glided to.
+    fn finish_drag(&mut self) -> Vec<Action> {
+        if self
+            .drag
+            .as_ref()
+            .is_none_or(|drag| drag.settling.is_none())
+        {
+            return Vec::new();
+        }
+        let Some(drag) = self.drag.take() else {
+            return Vec::new();
+        };
+        self.stop_sliding();
+        if drag.target == drag.from {
+            return Vec::new();
+        }
+        let tab = self.tabs.remove(drag.from);
+        let id = tab.id.clone();
+        self.tabs.insert(drag.target, tab);
+        vec![Action::MoveTab(id, drag.target)]
+    }
+
+    /// Moves time on to `now`: a released tab that has glided into its slot
+    /// is put in it.
+    fn tick(&mut self, now: f64) -> Vec<Action> {
+        let glided = self
+            .drag
+            .as_ref()
+            .and_then(|drag| drag.settling)
+            .is_some_and(|start| now >= start + NORMAL);
+        if glided {
+            self.finish_drag()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether anything in the bar is still changing, or a tooltip is
+    /// waiting to show.
+    fn animating(&self, now: f64) -> bool {
+        #[cfg(windows)]
+        let waiting = self.rested_since.is_finite() && now < self.rested_since + TITLE_DELAY;
+        #[cfg(not(windows))]
+        let waiting = false;
+        waiting
+            || self
+                .drag
+                .as_ref()
+                .is_some_and(|drag| drag.settling.is_some())
+            || self.looks.values().any(|look| {
+                [look.hover, look.close, look.close_hover, look.shift]
+                    .iter()
+                    .any(|transition| transition.running(now))
+            })
+    }
+
+    /// The pointer shape over a point of the bar.
+    fn cursor(&self, x: f64, y: f64, now: f64) -> Cursor {
+        if self.tab_at(x, y, now).is_some() {
+            Cursor::Pointer
+        } else {
+            Cursor::Default
+        }
+    }
+
+    /// The tooltip of the tab the pointer has rested on for `TITLE_DELAY`,
+    /// below the pointer.
+    #[cfg(windows)]
+    fn tooltip(&self, measure: &dyn Measure, now: f64) -> Option<Tooltip> {
+        if now < self.rested_since + TITLE_DELAY || self.drag.is_some() {
+            return None;
+        }
+        let id = self.hovered.as_ref()?;
+        let tab = self.tabs.iter().find(|tab| &tab.id == id)?;
+        let (width, height) = tooltip_size(measure, tab.title());
+        Some(Tooltip {
+            text: tab.title().to_string(),
+            rect: Rect::new(self.pointer.0, self.pointer.1 + 20.0, width, height),
+            opacity: 1.0,
+            dark: false,
+        })
+    }
+
+    /// The text of the tooltip for a point of the bar, where the system
+    /// shows the tooltips.
+    #[cfg(not(windows))]
+    fn tooltip_text(&self, x: f64, y: f64, now: f64) -> Option<String> {
+        let (index, _) = self.tab_at(x, y, now)?;
+        Some(self.tabs[index].title().to_string())
+    }
+
+    /// Paints the bar.
+    fn paint(&self, canvas: &mut dyn Canvas, now: f64) {
+        canvas.rect(Rect::new(0.0, 0.0, self.width, 1.0), BORDER);
+        canvas.rect(
+            Rect::new(0.0, 1.0, self.width, TAB_BAR_HEIGHT - 1.0),
+            BACKGROUND_SECONDARY,
+        );
+        for index in self.paint_order() {
+            if let Some(drawn) = self.drawn_box(index, now) {
+                self.paint_tab(canvas, &self.tabs[index], drawn, now);
+            }
+        }
+    }
+
+    fn paint_tab(&self, canvas: &mut dyn Canvas, tab: &Tab, drawn: TabBox, now: f64) {
+        let Some(look) = self.looks.get(&tab.id) else {
+            return;
+        };
+        let hover = look.hover.value(now);
+        let rect = drawn.rect;
+        let (fill, text_color) = if tab.active {
+            (BACKGROUND, TEXT)
+        } else {
+            (
+                BACKGROUND_SECONDARY.toward(BACKGROUND, hover),
+                TEXT_SECONDARY.toward(TEXT, hover),
+            )
+        };
+        if tab.active {
+            canvas.fill(&rounded_rect(rect, [4.0, 4.0, 0.0, 0.0]), BORDER);
+            let inner = Rect::new(
+                rect.x + 1.0,
+                rect.y + 1.0,
+                rect.width - 2.0,
+                rect.height - 1.0,
+            );
+            canvas.fill(&rounded_rect(inner, [3.0, 3.0, 0.0, 0.0]), fill);
+        } else if hover > 0.0 {
+            canvas.fill(&rounded_rect(rect, [4.0, 4.0, 0.0, 0.0]), fill);
+        }
+        if tab.modified {
+            let dot = Rect::new(rect.x + 9.0, rect.y + rect.height / 2.0 - 3.0, 6.0, 6.0);
+            canvas.fill(&rounded_rect(dot, [3.0; 4]), TEXT_SECONDARY);
+        }
+        let font = if tab.active {
+            ACTIVE_TAB_FONT
+        } else {
+            TAB_FONT
+        };
+        canvas.text(&tab.label, font, drawn.label, Align::Start, text_color);
+        let shown = look.close.value(now);
+        if shown > 0.0 {
+            let lit = look.close_hover.value(now);
+            if lit > 0.0 {
+                canvas.fill(
+                    &rounded_rect(drawn.close, [3.0; 4]),
+                    fill.toward(fill.toward(BORDER, lit), shown),
+                );
+            }
+            canvas.text(
+                "\u{00d7}",
+                CLOSE_FONT,
+                drawn.close,
+                Align::Center,
+                fill.toward(TEXT_SECONDARY.toward(TEXT, lit), shown),
+            );
+        }
+    }
+
+    /// What the bar shows, for the test hooks: each tab as it is drawn
+    /// now, with the height of its label's text.
+    #[cfg(feature = "test-hooks")]
+    fn describe(&self, text_height: f64, now: f64) -> Value {
+        let tabs: Vec<Value> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let drawn = self.drawn_box(index, now).unwrap_or_default();
+                json!({
+                    "id": tab.id,
+                    "label": tab.label,
+                    "title": tab.title(),
+                    "active": tab.active,
+                    "modified": tab.modified,
+                    "rect": drawn.rect.describe(),
+                    "labelRect": drawn.label.describe(),
+                    "closeRect": drawn.close.describe(),
+                    "textHeight": text_height,
+                })
+            })
+            .collect();
+        json!({ "width": self.width, "height": TAB_BAR_HEIGHT, "tabs": tabs })
+    }
+}
+
+/// Both bars.
+struct Bars {
+    top: TopRow,
+    tabs: TabStrip,
+}
+
+impl Bars {
+    /// Lays both bars out at the window's width.
+    fn layout(&mut self, width: f64, measure: &dyn Measure) {
+        self.top.layout(width, measure);
+        self.tabs.layout(width, measure);
+    }
+}
+
+/// The bars, shared by the page's commands, the platform's host and the
+/// test hooks.
+static BARS: LazyLock<Mutex<Bars>> = LazyLock::new(|| {
+    Mutex::new(Bars {
+        top: TopRow::new(),
+        tabs: TabStrip::new(),
+    })
+});
+
+/// Runs `f` with the bars.
+fn with<R>(f: impl FnOnce(&mut Bars) -> R) -> R {
+    let mut bars = BARS.lock().expect("bars lock");
+    f(&mut bars)
+}
+
+/// The narrowest the window's content may be for the top row's buttons to
+/// fit, in CSS pixels.
+pub fn top_row_minimum() -> f64 {
+    with(|bars| bars.top.minimum)
+}
+
+/// One of the bars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Top,
+    Tabs,
+}
+
+/// How far below the top of the top row the tab bar is, in CSS pixels, as
+/// the host last laid the window out.
+static TAB_BAR_TOP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Records where the host put the tab bar.
+fn set_tab_bar_top(top: f64) {
+    TAB_BAR_TOP.store(top.to_bits(), std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Where the host put the tab bar.
+pub fn tab_bar_top() -> f64 {
+    f64::from_bits(TAB_BAR_TOP.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+/// Does what clicks on the bars asked for: the page is sent each as a menu
+/// action, and a tab's context menu is shown.
+fn run(app: &AppHandle, actions: Vec<Action>) {
+    if actions.is_empty() {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
+    let send = |action: &str, args: Vec<Value>| {
+        crate::ipc_handler::emit_menu_action(&window, web_contents.inner(), action, args);
+    };
+    for action in actions {
+        match action {
+            Action::NewFile => send("file:new", Vec::new()),
+            Action::OpenFile => send("file:open", Vec::new()),
+            Action::SaveFile => send("file:save", Vec::new()),
+            Action::ToggleStyleEditor => send("style:toggle", Vec::new()),
+            Action::ToggleView => send("view:toggle", Vec::new()),
+            Action::SelectTab(id) => send("view:switchFile", vec![json!(id)]),
+            Action::CloseTab(id) => send("file:close", vec![json!(id)]),
+            Action::MoveTab(id, index) => send("tab:move", vec![json!(id), json!(index)]),
+            Action::TabMenu(path, x, y) => {
+                crate::menu_builder::show_tab_context_menu(&window, x, y, path.as_deref())
+            }
+        }
+    }
+}
+
+/// Hands a bar what the pointer did on it, does what that asks for, and
+/// has the bars painted again. Runs on the main thread.
+pub fn pointer(app: &AppHandle, which: Which, event: Pointer) {
+    let now = now();
+    let actions = with(|bars| match which {
+        Which::Top => bars.top.pointer(event, now),
+        Which::Tabs => bars.tabs.pointer(event, now),
+    });
+    run(app, actions);
+    host::redraw();
+}
+
+/// Moves the bars' time on to now, does what that asks for, and returns
+/// whether the bars are still changing. Runs on the main thread.
+fn tick(app: &AppHandle) -> bool {
+    let now = now();
+    let actions = with(|bars| bars.tabs.tick(now));
+    run(app, actions);
+    with(|bars| bars.top.animating(now) || bars.tabs.animating(now))
+}
+
+/// `tabs:changed`: the page's tabs, in order, which the tab bar draws.
+#[tauri::command]
+pub fn tabs_changed(tabs: Vec<Tab>, app: AppHandle) {
+    with(|bars| bars.tabs.set_tabs(tabs, now()));
+    let _ = app.run_on_main_thread(host::redraw);
+}
+
+/// `view:modeChanged`: the view the page shows its document in, which the
+/// top row's view switch and Edit Style button follow.
+#[tauri::command]
+pub fn view_mode_changed(mode: String, app: AppHandle) {
+    let mode = if mode == "source" {
+        ViewMode::Source
+    } else {
+        ViewMode::Writing
+    };
+    with(|bars| bars.top.view_mode = mode);
+    let _ = app.run_on_main_thread(host::redraw);
+}
+
+/// Puts the bars in the main window, above and below its webview.
+pub fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    host::install(window)
+}
+
+/// What both bars show now, and how far below the top of the top row the
+/// tab bar is, for the test hooks.
+#[cfg(feature = "test-hooks")]
+pub fn describe() -> Value {
+    let now = now();
+    let text_height = host::text_height(TAB_FONT);
+    with(|bars| {
+        json!({
+            "top": bars.top.describe(),
+            "tabBar": bars.tabs.describe(text_height, now),
+            "tabBarTop": tab_bar_top(),
+        })
+    })
+}
+
+/// The bars in a Win32 window: each bar is a child window of the main
+/// window, painted with GDI, the top row above the webview and the tab bar
+/// below it. The main window's procedure is wrapped so that, once the
+/// webview has been fitted to the resized window, it is moved between the
+/// bars. A tooltip is a popup window of its own, so that it shows over the
+/// page.
+#[cfg(windows)]
+mod host {
+    use super::{
+        Align, BACKGROUND, Canvas, Color, Cursor, FONT_FAMILIES, Font, Measure, Pointer, Rect,
+        Segment, TAB_BAR_HEIGHT, TOP_ROW_HEIGHT, Tooltip, Which,
+    };
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    use tauri::{AppHandle, Manager};
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller;
+    use windows::Win32::Foundation::{
+        COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        BS_SOLID, BeginPaint, BeginPath, BitBlt, CLEARTYPE_QUALITY, COLORONCOLOR, ClientToScreen,
+        CloseFigure, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW,
+        CreateRoundRectRgn, CreateSolidBrush, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOCLIP,
+        DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint,
+        EndPath, ExtCreatePen, FillPath, FillRect, GetDC, GetTextExtentPoint32W, HALFTONE, HDC,
+        HFONT, HGDIOBJ, InvalidateRect, LOGBRUSH, LOGFONTW, LineTo, MoveToEx, PAINTSTRUCT,
+        PEN_STYLE, PS_ENDCAP_ROUND, PS_GEOMETRIC, PS_JOIN_ROUND, PS_SOLID, PolyBezierTo, ReleaseDC,
+        SRCCOPY, ScreenToClient, SelectObject, SetBkMode, SetBrushOrgEx, SetStretchBltMode,
+        SetTextColor, SetWindowRgn, StretchBlt, StrokePath, TRANSPARENT,
+    };
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+        VK_SHIFT,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallWindowProcW, CreateWindowExW, DefWindowProcW, GWLP_HINSTANCE, GWLP_WNDPROC,
+        GetClientRect, GetCursorPos, GetWindowLongPtrW, HTCLIENT, IDC_ARROW, IDC_HAND, IDC_NO,
+        IsWindowVisible, KillTimer, LWA_ALPHA, LoadCursorW, RegisterClassW, SIZE_MINIMIZED,
+        SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
+        SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE,
+        WM_TIMER, WNDCLASSW, WNDPROC, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    };
+    use windows::core::{PCWSTR, w};
+
+    /// The class the bars' windows are made from.
+    const BAR_CLASS: PCWSTR = w!("MarkdownEditorBar");
+
+    /// The class the tooltip's window is made from.
+    const TIP_CLASS: PCWSTR = w!("MarkdownEditorBarTip");
+
+    /// The message a window gets when the pointer it tracks leaves it.
+    const WM_MOUSELEAVE: u32 = 0x02A3;
+
+    /// The id of the timer that moves the bars' transitions on.
+    const TIMER_ID: usize = 1;
+
+    /// How many times finer than the window's pixels an outline is drawn,
+    /// before it is averaged down to them, which smooths its edges.
+    const FINE: i32 = 4;
+
+    /// The windows that make up the bars, the webview they sit beside, the
+    /// window the pointer is tracked in, the tooltip that shows, and the
+    /// fonts made so far, by height in pixels and weight.
+    struct Host {
+        app: AppHandle,
+        main: HWND,
+        top: HWND,
+        tabs: HWND,
+        tip: HWND,
+        controller: Option<ICoreWebView2Controller>,
+        tracked: Option<isize>,
+        shown_tip: Option<Tooltip>,
+        fonts: HashMap<(i32, bool), isize>,
+    }
+
+    thread_local! {
+        static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
+    }
+
+    /// The main window's own procedure, which `main_procedure` wraps.
+    static MAIN_PROCEDURE: AtomicIsize = AtomicIsize::new(0);
+
+    /// The main window, the top row, the tab bar and the tooltip.
+    fn handles() -> Option<(HWND, HWND, HWND, HWND)> {
+        HOST.with(|host| {
+            host.borrow()
+                .as_ref()
+                .map(|host| (host.main, host.top, host.tabs, host.tip))
+        })
+    }
+
+    /// A window's scale: its device pixels per CSS pixel.
+    fn scale(hwnd: HWND) -> f64 {
+        // Safe: reads a property of a window handle; a stale one gives 0.
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        if dpi == 0 { 1.0 } else { f64::from(dpi) / 96.0 }
+    }
+
+    fn color_ref(color: Color) -> COLORREF {
+        let byte = |channel: f64| (channel.clamp(0.0, 1.0) * 255.0).round() as u32;
+        COLORREF(byte(color.r) | (byte(color.g) << 8) | (byte(color.b) << 16))
+    }
+
+    /// The UI font at a height in device pixels, made the first time it is
+    /// asked for.
+    fn font_handle(height: i32, medium: bool) -> HFONT {
+        let made = HOST.with(|host| {
+            host.borrow()
+                .as_ref()
+                .and_then(|host| host.fonts.get(&(height, medium)).copied())
+        });
+        if let Some(font) = made {
+            return HFONT(font as *mut std::ffi::c_void);
+        }
+        let mut face = [0u16; 32];
+        for (slot, unit) in face.iter_mut().zip(FONT_FAMILIES[0].encode_utf16()) {
+            *slot = unit;
+        }
+        let description = LOGFONTW {
+            lfHeight: -height,
+            lfWeight: if medium { 500 } else { 400 },
+            lfQuality: CLEARTYPE_QUALITY,
+            lfFaceName: face,
+            ..Default::default()
+        };
+        // Safe: the description outlives the call.
+        let font = unsafe { CreateFontIndirectW(&description) };
+        HOST.with(|host| {
+            if let Some(host) = host.borrow_mut().as_mut() {
+                host.fonts.insert((height, medium), font.0 as isize);
+            }
+        });
+        font
+    }
+
+    /// A device context to measure and draw text in, at a scale.
+    struct Gdi {
+        dc: HDC,
+        scale: f64,
+    }
+
+    impl Gdi {
+        /// The size in device pixels of a line of text in a font.
+        fn extent(&self, text: &str, font: Font) -> SIZE {
+            let wide: Vec<u16> = text.encode_utf16().collect();
+            let mut size = SIZE::default();
+            let handle = font_handle((font.size * self.scale).round() as i32, font.medium);
+            // Safe: the font is selected only for the call that measures
+            // with it, and the out-pointer points at a local.
+            unsafe {
+                let before = SelectObject(self.dc, HGDIOBJ(handle.0));
+                let _ = GetTextExtentPoint32W(self.dc, &wide, &mut size);
+                SelectObject(self.dc, before);
+            }
+            size
+        }
+    }
+
+    impl Measure for Gdi {
+        fn text_width(&self, text: &str, font: Font) -> f64 {
+            f64::from(self.extent(text, font).cx) / self.scale
+        }
+
+        #[cfg(feature = "test-hooks")]
+        fn text_height(&self, font: Font) -> f64 {
+            f64::from(self.extent("Ag", font).cy) / self.scale
+        }
+    }
+
+    /// Runs `f` with a measure of text for the bars.
+    fn with_measure<R>(f: impl FnOnce(&Gdi) -> R) -> Option<R> {
+        let (main, top, ..) = handles()?;
+        // Safe: gets and releases the device context of a window of this
+        // thread.
+        unsafe {
+            let dc = GetDC(Some(top));
+            let result = f(&Gdi {
+                dc,
+                scale: scale(main),
+            });
+            ReleaseDC(Some(top), dc);
+            Some(result)
+        }
+    }
+
+    /// The height of a line of text in a font, in CSS pixels.
+    #[cfg(feature = "test-hooks")]
+    pub fn text_height(font: Font) -> f64 {
+        with_measure(|gdi| gdi.text_height(font)).unwrap_or_default()
+    }
+
+    /// Paints into a window's back buffer, which is `width` by `height`
+    /// device pixels.
+    struct Painter {
+        gdi: Gdi,
+        width: i32,
+        height: i32,
+    }
+
+    impl Painter {
+        fn pixels(&self, css: f64) -> i32 {
+            (css * self.gdi.scale).round() as i32
+        }
+
+        /// Fills or strokes an outline with smooth edges: the part of the
+        /// back buffer it covers is copied `FINE` times larger, the outline
+        /// is drawn on that copy, and the copy is averaged back down.
+        fn smooth(&self, path: &[Segment], color: Color, stroke: Option<f64>) {
+            let mut points = Vec::new();
+            for segment in path {
+                match *segment {
+                    Segment::MoveTo(x, y) | Segment::LineTo(x, y) => points.push((x, y)),
+                    Segment::CubicTo(x1, y1, x2, y2, x3, y3) => {
+                        points.extend([(x1, y1), (x2, y2), (x3, y3)])
+                    }
+                    Segment::Close => {}
+                }
+            }
+            if points.is_empty() {
+                return;
+            }
+            let scale = self.gdi.scale;
+            let reach = stroke.unwrap_or(0.0) / 2.0;
+            let least = |pick: fn(&(f64, f64)) -> f64| {
+                points.iter().map(pick).fold(f64::INFINITY, f64::min)
+            };
+            let most = |pick: fn(&(f64, f64)) -> f64| {
+                points.iter().map(pick).fold(f64::NEG_INFINITY, f64::max)
+            };
+            let left = ((((least(|p| p.0) - reach) * scale).floor() as i32) - 1).max(0);
+            let top = ((((least(|p| p.1) - reach) * scale).floor() as i32) - 1).max(0);
+            let right = ((((most(|p| p.0) + reach) * scale).ceil() as i32) + 1).min(self.width);
+            let bottom = ((((most(|p| p.1) + reach) * scale).ceil() as i32) + 1).min(self.height);
+            let (width, height) = (right - left, bottom - top);
+            if width <= 0 || height <= 0 {
+                return;
+            }
+            let fine_scale = scale * f64::from(FINE);
+            let at = |x: f64, y: f64| POINT {
+                x: (x * fine_scale).round() as i32 - left * FINE,
+                y: (y * fine_scale).round() as i32 - top * FINE,
+            };
+            let back = self.gdi.dc;
+            // Safe: every object made here is selected out and deleted
+            // before the block ends, and the points outlive their calls.
+            unsafe {
+                let fine = CreateCompatibleDC(Some(back));
+                let bitmap = CreateCompatibleBitmap(back, width * FINE, height * FINE);
+                let bitmap_before = SelectObject(fine, HGDIOBJ(bitmap.0));
+                SetStretchBltMode(fine, COLORONCOLOR);
+                let _ = StretchBlt(
+                    fine,
+                    0,
+                    0,
+                    width * FINE,
+                    height * FINE,
+                    Some(back),
+                    left,
+                    top,
+                    width,
+                    height,
+                    SRCCOPY,
+                );
+                let _ = BeginPath(fine);
+                for segment in path {
+                    match *segment {
+                        Segment::MoveTo(x, y) => {
+                            let point = at(x, y);
+                            let _ = MoveToEx(fine, point.x, point.y, None);
+                        }
+                        Segment::LineTo(x, y) => {
+                            let point = at(x, y);
+                            let _ = LineTo(fine, point.x, point.y);
+                        }
+                        Segment::CubicTo(x1, y1, x2, y2, x3, y3) => {
+                            let _ = PolyBezierTo(fine, &[at(x1, y1), at(x2, y2), at(x3, y3)]);
+                        }
+                        Segment::Close => {
+                            let _ = CloseFigure(fine);
+                        }
+                    }
+                }
+                let _ = EndPath(fine);
+                match stroke {
+                    Some(stroke_width) => {
+                        let brush = LOGBRUSH {
+                            lbStyle: BS_SOLID,
+                            lbColor: color_ref(color),
+                            lbHatch: 0,
+                        };
+                        let pen = ExtCreatePen(
+                            PEN_STYLE(
+                                PS_GEOMETRIC.0 | PS_SOLID.0 | PS_ENDCAP_ROUND.0 | PS_JOIN_ROUND.0,
+                            ),
+                            ((stroke_width * fine_scale).round() as u32).max(1),
+                            &brush,
+                            None,
+                        );
+                        let before = SelectObject(fine, HGDIOBJ(pen.0));
+                        let _ = StrokePath(fine);
+                        SelectObject(fine, before);
+                        let _ = DeleteObject(HGDIOBJ(pen.0));
+                    }
+                    None => {
+                        let brush = CreateSolidBrush(color_ref(color));
+                        let before = SelectObject(fine, HGDIOBJ(brush.0));
+                        let _ = FillPath(fine);
+                        SelectObject(fine, before);
+                        let _ = DeleteObject(HGDIOBJ(brush.0));
+                    }
+                }
+                SetStretchBltMode(back, HALFTONE);
+                let _ = SetBrushOrgEx(back, 0, 0, None);
+                let _ = StretchBlt(
+                    back,
+                    left,
+                    top,
+                    width,
+                    height,
+                    Some(fine),
+                    0,
+                    0,
+                    width * FINE,
+                    height * FINE,
+                    SRCCOPY,
+                );
+                SelectObject(fine, bitmap_before);
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+                let _ = DeleteDC(fine);
+            }
+        }
+    }
+
+    impl Measure for Painter {
+        fn text_width(&self, text: &str, font: Font) -> f64 {
+            self.gdi.text_width(text, font)
+        }
+
+        #[cfg(feature = "test-hooks")]
+        fn text_height(&self, font: Font) -> f64 {
+            self.gdi.text_height(font)
+        }
+    }
+
+    impl Canvas for Painter {
+        fn rect(&mut self, rect: Rect, color: Color) {
+            let area = RECT {
+                left: self.pixels(rect.x),
+                top: self.pixels(rect.y),
+                right: self.pixels(rect.x + rect.width),
+                bottom: self.pixels(rect.y + rect.height),
+            };
+            // Safe: the brush is deleted once the rectangle is filled.
+            unsafe {
+                let brush = CreateSolidBrush(color_ref(color));
+                FillRect(self.gdi.dc, &area, brush);
+                let _ = DeleteObject(HGDIOBJ(brush.0));
+            }
+        }
+
+        fn fill(&mut self, path: &[Segment], color: Color) {
+            self.smooth(path, color, None);
+        }
+
+        fn stroke(&mut self, path: &[Segment], width: f64, color: Color) {
+            self.smooth(path, color, Some(width));
+        }
+
+        fn text(&mut self, text: &str, font: Font, rect: Rect, align: Align, color: Color) {
+            if rect.width <= 0.0 {
+                return;
+            }
+            let mut wide: Vec<u16> = text.encode_utf16().collect();
+            let mut area = RECT {
+                left: self.pixels(rect.x),
+                top: self.pixels(rect.y),
+                right: self.pixels(rect.x + rect.width),
+                bottom: self.pixels(rect.y + rect.height),
+            };
+            let across = match align {
+                Align::Start => DT_LEFT,
+                Align::Center => DT_CENTER,
+            };
+            let handle = font_handle((font.size * self.gdi.scale).round() as i32, font.medium);
+            let dc = self.gdi.dc;
+            // Safe: the font is selected only for the call that draws with
+            // it, and the text and the area outlive that call.
+            unsafe {
+                let before = SelectObject(dc, HGDIOBJ(handle.0));
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, color_ref(color));
+                DrawTextW(
+                    dc,
+                    &mut wide,
+                    &mut area,
+                    across | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP | DT_END_ELLIPSIS,
+                );
+                SelectObject(dc, before);
+            }
+        }
+    }
+
+    /// Paints a window through a back buffer, with `draw`, which paints in
+    /// CSS pixels.
+    fn paint_window(hwnd: HWND, draw: impl FnOnce(&mut Painter)) {
+        let mut paint = PAINTSTRUCT::default();
+        let mut client = RECT::default();
+        // Safe: paints a window of this thread between BeginPaint and
+        // EndPaint, and deletes the back buffer once it is copied.
+        unsafe {
+            let window_dc = BeginPaint(hwnd, &mut paint);
+            let _ = GetClientRect(hwnd, &mut client);
+            let (width, height) = (client.right, client.bottom);
+            if width > 0 && height > 0 {
+                let back = CreateCompatibleDC(Some(window_dc));
+                let bitmap = CreateCompatibleBitmap(window_dc, width, height);
+                let before = SelectObject(back, HGDIOBJ(bitmap.0));
+                let mut painter = Painter {
+                    gdi: Gdi {
+                        dc: back,
+                        scale: scale(hwnd),
+                    },
+                    width,
+                    height,
+                };
+                painter.rect(
+                    Rect::new(0.0, 0.0, f64::from(width), f64::from(height)),
+                    BACKGROUND,
+                );
+                draw(&mut painter);
+                let _ = BitBlt(window_dc, 0, 0, width, height, Some(back), 0, 0, SRCCOPY);
+                SelectObject(back, before);
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+                let _ = DeleteDC(back);
+            }
+            let _ = EndPaint(hwnd, &paint);
+        }
+    }
+
+    /// A Windows error as one of Tauri's.
+    fn failed(error: windows::core::Error) -> tauri::Error {
+        std::io::Error::other(error).into()
+    }
+
+    /// Makes the bars' windows, as children of the main window, and moves
+    /// the webview between them, now and whenever the window is resized.
+    pub fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+        let main = window.hwnd()?;
+        // Safe: registers window classes whose procedures live as long as
+        // the program, makes windows owned by the main window on the
+        // thread that owns it, and wraps the main window's procedure in
+        // one that calls it.
+        unsafe {
+            let instance =
+                HINSTANCE(GetWindowLongPtrW(main, GWLP_HINSTANCE) as *mut std::ffi::c_void);
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(bar_procedure),
+                hInstance: instance,
+                lpszClassName: BAR_CLASS,
+                ..Default::default()
+            });
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(tip_procedure),
+                hInstance: instance,
+                lpszClassName: TIP_CLASS,
+                ..Default::default()
+            });
+            let bar = || {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    BAR_CLASS,
+                    PCWSTR::null(),
+                    WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(main),
+                    None,
+                    Some(instance),
+                    None,
+                )
+                .map_err(failed)
+            };
+            let top = bar()?;
+            let tabs = bar()?;
+            let tip = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                TIP_CLASS,
+                PCWSTR::null(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                Some(main),
+                None,
+                Some(instance),
+                None,
+            )
+            .map_err(failed)?;
+            HOST.with(|host| {
+                *host.borrow_mut() = Some(Host {
+                    app: window.app_handle().clone(),
+                    main,
+                    top,
+                    tabs,
+                    tip,
+                    controller: None,
+                    tracked: None,
+                    shown_tip: None,
+                    fonts: HashMap::new(),
+                });
+            });
+            let wrapper: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+                main_procedure;
+            let wrapped = SetWindowLongPtrW(main, GWLP_WNDPROC, wrapper as usize as isize);
+            MAIN_PROCEDURE.store(wrapped, Ordering::SeqCst);
+        }
+        window.with_webview(|webview| {
+            let controller = webview.controller();
+            HOST.with(|host| {
+                if let Some(host) = host.borrow_mut().as_mut() {
+                    host.controller = Some(controller);
+                }
+            });
+            layout();
+        })?;
+        layout();
+        Ok(())
+    }
+
+    /// Puts the top row at the top of the main window, the tab bar at its
+    /// bottom and the webview between them, and lays the bars out.
+    fn layout() {
+        let Some((main, top, tabs, _)) = handles() else {
+            return;
+        };
+        let controller = HOST.with(|host| {
+            host.borrow()
+                .as_ref()
+                .and_then(|host| host.controller.clone())
+        });
+        let scale = scale(main);
+        let mut client = RECT::default();
+        // Safe: moves windows of this thread, and the webview's
+        // controller, which belongs to it too.
+        unsafe {
+            if GetClientRect(main, &mut client).is_err() {
+                return;
+            }
+            let (width, height) = (client.right, client.bottom);
+            let top_height = (TOP_ROW_HEIGHT * scale).round() as i32;
+            let tab_height = (TAB_BAR_HEIGHT * scale).round() as i32;
+            let page_height = (height - top_height - tab_height).max(0);
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+            let _ = SetWindowPos(top, None, 0, 0, width, top_height, flags);
+            let _ = SetWindowPos(
+                tabs,
+                None,
+                0,
+                top_height + page_height,
+                width,
+                tab_height,
+                flags,
+            );
+            if let Some(controller) = controller {
+                let mut parent = HWND::default();
+                let _ = controller.ParentWindow(&mut parent);
+                if parent == main || parent.is_invalid() {
+                    let _ = controller.SetBounds(RECT {
+                        left: 0,
+                        top: top_height,
+                        right: width,
+                        bottom: top_height + page_height,
+                    });
+                } else {
+                    let _ = SetWindowPos(parent, None, 0, top_height, width, page_height, flags);
+                    let _ = controller.SetBounds(RECT {
+                        left: 0,
+                        top: 0,
+                        right: width,
+                        bottom: page_height,
+                    });
+                }
+            }
+            super::set_tab_bar_top(f64::from(top_height + page_height) / scale);
+        }
+        layout_bars();
+    }
+
+    /// Lays the bars out at the main window's width.
+    fn layout_bars() {
+        let Some((main, ..)) = handles() else {
+            return;
+        };
+        let mut client = RECT::default();
+        // Safe: reads the size of a window of this thread.
+        if unsafe { GetClientRect(main, &mut client) }.is_err() {
+            return;
+        }
+        let width = f64::from(client.right) / scale(main);
+        with_measure(|gdi| super::with(|bars| bars.layout(width, gdi)));
+    }
+
+    /// Lays the bars out and paints them again, keeps their transitions
+    /// moving, and shows or hides the tooltip.
+    pub fn redraw() {
+        let Some((_, top, tabs, _)) = handles() else {
+            return;
+        };
+        layout_bars();
+        // Safe: invalidates and times windows of this thread.
+        unsafe {
+            let _ = InvalidateRect(Some(top), None, false);
+            let _ = InvalidateRect(Some(tabs), None, false);
+            SetTimer(Some(top), TIMER_ID, 16, None);
+        }
+        update_tooltip();
+    }
+
+    /// The main window's procedure: its own, and once that has fitted the
+    /// webview to the resized window, the webview is moved between the
+    /// bars.
+    unsafe extern "system" fn main_procedure(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        // Safe: the stored value is the procedure the window had, which
+        // Windows gave as a pointer-sized integer.
+        let result = unsafe {
+            let wrapped: WNDPROC = std::mem::transmute(MAIN_PROCEDURE.load(Ordering::SeqCst));
+            CallWindowProcW(wrapped, hwnd, message, wparam, lparam)
+        };
+        if message == WM_SIZE && wparam.0 != SIZE_MINIMIZED as usize {
+            layout();
+        }
+        result
+    }
+
+    /// The point a mouse message gives, in CSS pixels of its window.
+    fn point(hwnd: HWND, lparam: LPARAM) -> (f64, f64) {
+        let scale = scale(hwnd);
+        let x = f64::from((lparam.0 & 0xffff) as u16 as i16);
+        let y = f64::from(((lparam.0 >> 16) & 0xffff) as u16 as i16);
+        (x / scale, y / scale)
+    }
+
+    /// The bars' windows' procedure: paints a bar and hands it the pointer.
+    unsafe extern "system" fn bar_procedure(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let known = HOST.with(|host| {
+            let host = host.borrow();
+            let host = host.as_ref()?;
+            let bar = if hwnd == host.top {
+                Which::Top
+            } else if hwnd == host.tabs {
+                Which::Tabs
+            } else {
+                return None;
+            };
+            Some((bar, host.app.clone()))
+        });
+        let Some((bar, app)) = known else {
+            // Safe: the default procedure for a window of this thread.
+            return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
+        };
+        let send = |event| super::pointer(&app, bar, event);
+        match message {
+            WM_PAINT => {
+                let now = super::now();
+                paint_window(hwnd, |painter| {
+                    super::with(|bars| match bar {
+                        Which::Top => bars.top.paint(painter, now),
+                        Which::Tabs => bars.tabs.paint(painter, now),
+                    })
+                });
+            }
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_MOUSEMOVE => {
+                track_leave(hwnd);
+                let (x, y) = point(hwnd, lparam);
+                send(Pointer::Move(x, y));
+            }
+            WM_MOUSELEAVE => {
+                HOST.with(|host| {
+                    if let Some(host) = host.borrow_mut().as_mut() {
+                        host.tracked = None;
+                    }
+                });
+                send(Pointer::Leave);
+            }
+            WM_LBUTTONDOWN => {
+                // Safe: captures the pointer for a window of this thread.
+                unsafe { SetCapture(hwnd) };
+                let (x, y) = point(hwnd, lparam);
+                send(Pointer::Down(x, y));
+            }
+            WM_LBUTTONUP => {
+                let (x, y) = point(hwnd, lparam);
+                send(Pointer::Up(x, y));
+                // Safe: lets the pointer go.
+                let _ = unsafe { ReleaseCapture() };
+            }
+            WM_RBUTTONUP => {
+                let (x, y) = point(hwnd, lparam);
+                send(Pointer::Menu(x, y));
+            }
+            WM_CAPTURECHANGED => send(Pointer::Cancel),
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                let notches = f64::from(((wparam.0 >> 16) & 0xffff) as u16 as i16) / 120.0;
+                // Safe: reads the thread's key state.
+                let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+                if message == WM_MOUSEHWHEEL {
+                    send(Pointer::Scroll(notches * 100.0));
+                } else if shift {
+                    send(Pointer::Scroll(-notches * 100.0));
+                }
+            }
+            WM_SETCURSOR if (lparam.0 & 0xffff) as u32 == HTCLIENT => {
+                set_cursor(hwnd, bar);
+                return LRESULT(1);
+            }
+            WM_TIMER if wparam.0 == TIMER_ID => {
+                let changing = super::tick(&app);
+                if let Some((_, top, tabs, _)) = handles() {
+                    // Safe: invalidates and times windows of this thread.
+                    unsafe {
+                        let _ = InvalidateRect(Some(top), None, false);
+                        let _ = InvalidateRect(Some(tabs), None, false);
+                        if !changing {
+                            let _ = KillTimer(Some(top), TIMER_ID);
+                        }
+                    }
+                }
+                update_tooltip();
+            }
+            // Safe: the default procedure for a window of this thread.
+            _ => return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+        }
+        LRESULT(0)
+    }
+
+    /// Asks for a message when the pointer leaves a bar, once per visit.
+    fn track_leave(hwnd: HWND) {
+        let key = hwnd.0 as isize;
+        let tracked = HOST.with(|host| {
+            let mut host = host.borrow_mut();
+            let Some(host) = host.as_mut() else {
+                return true;
+            };
+            host.tracked.replace(key) == Some(key)
+        });
+        if tracked {
+            return;
+        }
+        let mut request = TRACKMOUSEEVENT {
+            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: hwnd,
+            dwHoverTime: 0,
+        };
+        // Safe: the request outlives the call.
+        let _ = unsafe { TrackMouseEvent(&mut request) };
+    }
+
+    /// Sets the pointer shape for where the pointer is over a bar.
+    fn set_cursor(hwnd: HWND, bar: Which) {
+        let mut at = POINT::default();
+        // Safe: reads the pointer's position into a local.
+        unsafe {
+            let _ = GetCursorPos(&mut at);
+            let _ = ScreenToClient(hwnd, &mut at);
+        }
+        let scale = scale(hwnd);
+        let (x, y) = (f64::from(at.x) / scale, f64::from(at.y) / scale);
+        let now = super::now();
+        let cursor = super::with(|bars| match bar {
+            Which::Top => bars.top.cursor(x, y),
+            Which::Tabs => bars.tabs.cursor(x, y, now),
+        });
+        let shape = match cursor {
+            Cursor::Default => IDC_ARROW,
+            Cursor::Pointer => IDC_HAND,
+            Cursor::NotAllowed => IDC_NO,
+        };
+        // Safe: loads one of the system's cursors and shows it.
+        unsafe {
+            if let Ok(cursor) = LoadCursorW(None, shape) {
+                SetCursor(Some(cursor));
+            }
+        }
+    }
+
+    /// The tooltip's window's procedure: paints the tooltip that shows.
+    unsafe extern "system" fn tip_procedure(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match message {
+            WM_PAINT => {
+                let shown = HOST.with(|host| {
+                    host.borrow()
+                        .as_ref()
+                        .and_then(|host| host.shown_tip.clone())
+                });
+                paint_window(hwnd, |painter| {
+                    if let Some(tooltip) = shown {
+                        super::paint_tooltip(painter, &tooltip);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_ERASEBKGND => LRESULT(1),
+            // Safe: the default procedure for a window of this thread.
+            _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+        }
+    }
+
+    /// Shows the tooltip a bar has now, over the page, or hides the
+    /// tooltip when neither bar has one. No tooltip shows while the main
+    /// window is hidden.
+    fn update_tooltip() {
+        let Some((main, top, tabs, tip)) = handles() else {
+            return;
+        };
+        let now = super::now();
+        // Safe: reads whether a window of this thread is visible.
+        let visible = unsafe { IsWindowVisible(main) }.as_bool();
+        let wanted = with_measure(|gdi| {
+            super::with(|bars| {
+                bars.top
+                    .tooltip(gdi, now)
+                    .map(|tooltip| (top, tooltip))
+                    .or_else(|| bars.tabs.tooltip(gdi, now).map(|tooltip| (tabs, tooltip)))
+            })
+        })
+        .flatten()
+        .filter(|_| visible);
+        let previous = HOST.with(|host| {
+            let mut host = host.borrow_mut();
+            let host = host.as_mut()?;
+            std::mem::replace(
+                &mut host.shown_tip,
+                wanted.as_ref().map(|(_, tooltip)| tooltip.clone()),
+            )
+        });
+        let Some((bar, shown)) = wanted else {
+            if previous.is_some() {
+                // Safe: hides a window of this thread.
+                let _ = unsafe { ShowWindow(tip, SW_HIDE) };
+            }
+            return;
+        };
+        let scale = scale(main);
+        let mut origin = POINT {
+            x: (shown.rect.x * scale).round() as i32,
+            y: (shown.rect.y * scale).round() as i32,
+        };
+        let width = (shown.rect.width * scale).round() as i32;
+        let height = (shown.rect.height * scale).round() as i32;
+        let placed = previous.as_ref().is_some_and(|before| {
+            before.rect == shown.rect && before.text == shown.text && before.dark == shown.dark
+        });
+        // Safe: places, shapes, fades and shows a window of this thread.
+        // The window owns the region it is given.
+        unsafe {
+            if !placed {
+                let _ = ClientToScreen(bar, &mut origin);
+                let _ = SetWindowPos(
+                    tip,
+                    None,
+                    origin.x,
+                    origin.y,
+                    width,
+                    height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                let corner = if shown.dark {
+                    (8.0 * scale).round() as i32
+                } else {
+                    0
+                };
+                let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, corner, corner);
+                SetWindowRgn(tip, Some(region), true);
+                let _ = InvalidateRect(Some(tip), None, false);
+            }
+            let alpha = (shown.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let _ = SetLayeredWindowAttributes(tip, COLORREF(0), alpha, LWA_ALPHA);
+            if previous.is_none() {
+                let _ = ShowWindow(tip, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+}
+
+/// The bars in a GTK window: each bar is a drawing area in the main
+/// window's box, the top row above the webview and the tab bar below it,
+/// painted with cairo and Pango, with GTK's own tooltips.
+#[cfg(target_os = "linux")]
+mod host {
+    use super::{
+        Align, Canvas, Color, Cursor, FONT_FAMILIES, Font, Measure, Pointer, Rect, Segment,
+        TAB_BAR_HEIGHT, TOP_ROW_HEIGHT, Which,
+    };
+    use gtk::prelude::*;
+    use std::cell::{Cell, RefCell};
+    use tauri::{AppHandle, Manager};
+
+    thread_local! {
+        static AREAS: RefCell<Option<(gtk::DrawingArea, gtk::DrawingArea)>> =
+            const { RefCell::new(None) };
+        static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
+        static TICKING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// A Pango layout of text in a font, for a drawing area.
+    fn text_layout(area: &gtk::DrawingArea, text: &str, font: Font) -> gtk::pango::Layout {
+        let layout = area.create_pango_layout(Some(text));
+        let mut description = gtk::pango::FontDescription::new();
+        description.set_family(&FONT_FAMILIES.join(","));
+        description.set_absolute_size(font.size * f64::from(gtk::pango::SCALE));
+        description.set_weight(if font.medium {
+            gtk::pango::Weight::Medium
+        } else {
+            gtk::pango::Weight::Normal
+        });
+        layout.set_font_description(Some(&description));
+        layout
+    }
+
+    /// Measures text with a drawing area's Pango context.
+    struct PangoMeasure<'a> {
+        area: &'a gtk::DrawingArea,
+    }
+
+    impl Measure for PangoMeasure<'_> {
+        fn text_width(&self, text: &str, font: Font) -> f64 {
+            f64::from(text_layout(self.area, text, font).pixel_size().0)
+        }
+
+        #[cfg(feature = "test-hooks")]
+        fn text_height(&self, font: Font) -> f64 {
+            f64::from(text_layout(self.area, "Ag", font).pixel_size().1)
+        }
+    }
+
+    /// The height of a line of text in a font, in CSS pixels.
+    #[cfg(feature = "test-hooks")]
+    pub fn text_height(font: Font) -> f64 {
+        AREAS.with(|areas| {
+            areas
+                .borrow()
+                .as_ref()
+                .map_or(0.0, |(top, _)| PangoMeasure { area: top }.text_height(font))
+        })
+    }
+
+    /// Paints into a drawing area with cairo.
+    struct Painter<'a> {
+        area: &'a gtk::DrawingArea,
+        context: &'a gtk::cairo::Context,
+    }
+
+    impl Painter<'_> {
+        fn trace(&self, path: &[Segment], color: Color) {
+            self.context.new_path();
+            for segment in path {
+                match *segment {
+                    Segment::MoveTo(x, y) => self.context.move_to(x, y),
+                    Segment::LineTo(x, y) => self.context.line_to(x, y),
+                    Segment::CubicTo(x1, y1, x2, y2, x3, y3) => {
+                        self.context.curve_to(x1, y1, x2, y2, x3, y3)
+                    }
+                    Segment::Close => self.context.close_path(),
+                }
+            }
+            self.context.set_source_rgb(color.r, color.g, color.b);
+        }
+    }
+
+    impl Measure for Painter<'_> {
+        fn text_width(&self, text: &str, font: Font) -> f64 {
+            PangoMeasure { area: self.area }.text_width(text, font)
+        }
+
+        #[cfg(feature = "test-hooks")]
+        fn text_height(&self, font: Font) -> f64 {
+            PangoMeasure { area: self.area }.text_height(font)
+        }
+    }
+
+    impl Canvas for Painter<'_> {
+        fn rect(&mut self, rect: Rect, color: Color) {
+            self.context.set_source_rgb(color.r, color.g, color.b);
+            self.context
+                .rectangle(rect.x, rect.y, rect.width, rect.height);
+            let _ = self.context.fill();
+        }
+
+        fn fill(&mut self, path: &[Segment], color: Color) {
+            self.trace(path, color);
+            let _ = self.context.fill();
+        }
+
+        fn stroke(&mut self, path: &[Segment], width: f64, color: Color) {
+            self.trace(path, color);
+            self.context.set_line_width(width);
+            self.context.set_line_cap(gtk::cairo::LineCap::Round);
+            self.context.set_line_join(gtk::cairo::LineJoin::Round);
+            let _ = self.context.stroke();
+        }
+
+        fn text(&mut self, text: &str, font: Font, rect: Rect, align: Align, color: Color) {
+            if rect.width <= 0.0 {
+                return;
+            }
+            let layout = text_layout(self.area, text, font);
+            layout.set_width((rect.width * f64::from(gtk::pango::SCALE)) as i32);
+            layout.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            layout.set_alignment(match align {
+                Align::Start => gtk::pango::Alignment::Left,
+                Align::Center => gtk::pango::Alignment::Center,
+            });
+            let channel = |value: f64| (value.clamp(0.0, 1.0) * 65535.0).round() as u16;
+            let attributes = gtk::pango::AttrList::new();
+            attributes.insert(gtk::pango::AttrColor::new_foreground(
+                channel(color.r),
+                channel(color.g),
+                channel(color.b),
+            ));
+            layout.set_attributes(Some(&attributes));
+            let height = f64::from(layout.pixel_size().1);
+            let y = rect.y + (rect.height - height) / 2.0;
+            gtk::render_layout(&self.area.style_context(), self.context, rect.x, y, &layout);
+        }
+    }
+
+    /// Makes a drawing area for a bar, as tall as the bar, that paints it
+    /// and hands it the pointer.
+    fn bar(app: &AppHandle, which: Which, height: f64) -> gtk::DrawingArea {
+        let area = gtk::DrawingArea::new();
+        area.set_size_request(-1, height as i32);
+        area.add_events(
+            gtk::gdk::EventMask::POINTER_MOTION_MASK
+                | gtk::gdk::EventMask::BUTTON_PRESS_MASK
+                | gtk::gdk::EventMask::BUTTON_RELEASE_MASK
+                | gtk::gdk::EventMask::LEAVE_NOTIFY_MASK
+                | gtk::gdk::EventMask::SCROLL_MASK
+                | gtk::gdk::EventMask::SMOOTH_SCROLL_MASK,
+        );
+        area.set_has_tooltip(true);
+        area.connect_draw(move |area, context| {
+            let now = super::now();
+            let mut painter = Painter { area, context };
+            super::with(|bars| match which {
+                Which::Top => bars.top.paint(&mut painter, now),
+                Which::Tabs => bars.tabs.paint(&mut painter, now),
+            });
+            gtk::glib::Propagation::Stop
+        });
+        area.connect_size_allocate(move |area, _| layout(area, which));
+        let handle = app.clone();
+        area.connect_motion_notify_event(move |area, event| {
+            let (x, y) = event.position();
+            super::pointer(&handle, which, Pointer::Move(x, y));
+            set_cursor(area, which, x, y);
+            gtk::glib::Propagation::Stop
+        });
+        let handle = app.clone();
+        area.connect_button_press_event(move |_, event| {
+            let (x, y) = event.position();
+            if event.event_type() == gtk::gdk::EventType::ButtonPress {
+                match event.button() {
+                    1 => super::pointer(&handle, which, Pointer::Down(x, y)),
+                    3 => super::pointer(&handle, which, Pointer::Menu(x, y)),
+                    _ => {}
+                }
+            }
+            gtk::glib::Propagation::Stop
+        });
+        let handle = app.clone();
+        area.connect_button_release_event(move |_, event| {
+            if event.button() == 1 {
+                let (x, y) = event.position();
+                super::pointer(&handle, which, Pointer::Up(x, y));
+            }
+            gtk::glib::Propagation::Stop
+        });
+        let handle = app.clone();
+        area.connect_leave_notify_event(move |_, _| {
+            super::pointer(&handle, which, Pointer::Leave);
+            gtk::glib::Propagation::Proceed
+        });
+        let handle = app.clone();
+        area.connect_scroll_event(move |_, event| {
+            let shift = event.state().contains(gtk::gdk::ModifierType::SHIFT_MASK);
+            let dx = match event.direction() {
+                gtk::gdk::ScrollDirection::Left => -100.0,
+                gtk::gdk::ScrollDirection::Right => 100.0,
+                gtk::gdk::ScrollDirection::Up if shift => -100.0,
+                gtk::gdk::ScrollDirection::Down if shift => 100.0,
+                gtk::gdk::ScrollDirection::Smooth => {
+                    let (dx, dy) = event.delta();
+                    (if shift { dy } else { dx }) * 100.0
+                }
+                _ => 0.0,
+            };
+            if dx != 0.0 {
+                super::pointer(&handle, which, Pointer::Scroll(dx));
+            }
+            gtk::glib::Propagation::Stop
+        });
+        area.connect_query_tooltip(move |_, x, y, _, tooltip| {
+            let (x, y) = (f64::from(x), f64::from(y));
+            let now = super::now();
+            let text = super::with(|bars| match which {
+                Which::Top => bars.top.tooltip_text(x, y),
+                Which::Tabs => bars.tabs.tooltip_text(x, y, now),
+            });
+            tooltip.set_text(text.as_deref());
+            text.is_some()
+        });
+        area
+    }
+
+    /// Lays the bars out at a bar's width, and records how far below the
+    /// top of the top row the tab bar is.
+    fn layout(area: &gtk::DrawingArea, which: Which) {
+        if which == Which::Tabs {
+            let below_top = AREAS.with(|areas| {
+                let areas = areas.borrow();
+                let (top, _) = areas.as_ref()?;
+                area.translate_coordinates(top, 0, 0)
+            });
+            if let Some((_, y)) = below_top {
+                super::set_tab_bar_top(f64::from(y));
+            }
+        }
+        let width = f64::from(area.allocated_width());
+        super::with(|bars| bars.layout(width, &PangoMeasure { area }));
+    }
+
+    /// Sets the pointer shape for where the pointer is over a bar.
+    fn set_cursor(area: &gtk::DrawingArea, which: Which, x: f64, y: f64) {
+        let now = super::now();
+        let cursor = super::with(|bars| match which {
+            Which::Top => bars.top.cursor(x, y),
+            Which::Tabs => bars.tabs.cursor(x, y, now),
+        });
+        let name = match cursor {
+            Cursor::Default => "default",
+            Cursor::Pointer => "pointer",
+            Cursor::NotAllowed => "not-allowed",
+        };
+        if let Some(window) = area.window() {
+            let shape = gtk::gdk::Cursor::from_name(&window.display(), name);
+            window.set_cursor(shape.as_ref());
+        }
+    }
+
+    /// Packs the bars' drawing areas into the main window's box, the top
+    /// row above the webview and the tab bar below it.
+    pub fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+        let app = window.app_handle().clone();
+        let vbox = window.default_vbox()?;
+        let top = bar(&app, Which::Top, TOP_ROW_HEIGHT);
+        let tabs = bar(&app, Which::Tabs, TAB_BAR_HEIGHT);
+        vbox.pack_start(&top, false, false, 0);
+        vbox.reorder_child(&top, 0);
+        vbox.pack_end(&tabs, false, false, 0);
+        top.show();
+        tabs.show();
+        AREAS.with(|areas| *areas.borrow_mut() = Some((top, tabs)));
+        APP.with(|handle| *handle.borrow_mut() = Some(app));
+        Ok(())
+    }
+
+    /// Lays the bars out and paints them again, and keeps their
+    /// transitions moving while they change.
+    pub fn redraw() {
+        let Some((top, tabs)) = AREAS.with(|areas| areas.borrow().clone()) else {
+            return;
+        };
+        layout(&tabs, Which::Tabs);
+        top.queue_draw();
+        tabs.queue_draw();
+        let Some(app) = APP.with(|handle| handle.borrow().clone()) else {
+            return;
+        };
+        if TICKING.with(|ticking| ticking.replace(true)) {
+            return;
+        }
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+            let changing = super::tick(&app);
+            top.queue_draw();
+            tabs.queue_draw();
+            if changing {
+                gtk::glib::ControlFlow::Continue
+            } else {
+                TICKING.with(|ticking| ticking.set(false));
+                gtk::glib::ControlFlow::Break
+            }
+        });
+    }
+}
+
+/// The bars in an AppKit window: each bar is a view beside the webview in
+/// the main window's content view, the top row above it and the tab bar
+/// below it, kept there by their autoresizing masks, painted with AppKit,
+/// with the system's own tooltips.
+#[cfg(target_os = "macos")]
+mod host {
+    use super::{
+        Align, Canvas, Color, Cursor, Font, Measure, Pointer, Rect, Segment, TAB_BAR_HEIGHT,
+        TOP_ROW_HEIGHT, Which,
+    };
+    use objc2::rc::{Allocated, Retained};
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+    use objc2::{class, msg_send, sel};
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+    use std::cell::RefCell;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tauri::{AppHandle, Manager};
+
+    /// The autoresizing masks: a view as wide as its parent that keeps its
+    /// height at the parent's lower or upper edge, or fills the parent
+    /// between the views at those edges.
+    const WIDTH_SIZABLE: usize = 2;
+    const MIN_Y_MARGIN: usize = 8;
+    const HEIGHT_SIZABLE: usize = 16;
+    const MAX_Y_MARGIN: usize = 32;
+
+    thread_local! {
+        static VIEWS: RefCell<Option<(Retained<AnyObject>, Retained<AnyObject>)>> =
+            const { RefCell::new(None) };
+        static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
+    }
+
+    /// Whether the bars' transitions are being moved on.
+    static TICKING: AtomicBool = AtomicBool::new(false);
+
+    /// The top row's view and the tab bar's.
+    fn views() -> Option<(Retained<AnyObject>, Retained<AnyObject>)> {
+        VIEWS.with(|views| views.borrow().clone())
+    }
+
+    /// Which bar a view is.
+    fn which(view: &AnyObject) -> Option<Which> {
+        let (top, tabs) = views()?;
+        if std::ptr::eq(Retained::as_ptr(&top), view) {
+            Some(Which::Top)
+        } else if std::ptr::eq(Retained::as_ptr(&tabs), view) {
+            Some(Which::Tabs)
+        } else {
+            None
+        }
+    }
+
+    /// The class of the views the bars are drawn in: an NSView with its
+    /// origin at the top left, that paints a bar and hands it the pointer.
+    fn bar_class() -> &'static AnyClass {
+        static CLASS: std::sync::OnceLock<&'static AnyClass> = std::sync::OnceLock::new();
+        CLASS.get_or_init(|| {
+            let mut builder = ClassBuilder::new(c"MarkdownEditorBarView", class!(NSView))
+                .expect("a new view class");
+            // Safe: each function has the signature of the selector it is
+            // added under.
+            unsafe {
+                builder.add_method(sel!(isFlipped), yes as extern "C-unwind" fn(_, _) -> _);
+                builder.add_method(
+                    sel!(acceptsFirstMouse:),
+                    yes_for_event as extern "C-unwind" fn(_, _, _) -> _,
+                );
+                builder.add_method(sel!(drawRect:), draw_rect as extern "C-unwind" fn(_, _, _));
+                builder.add_method(
+                    sel!(mouseDown:),
+                    mouse_down as extern "C-unwind" fn(_, _, _),
+                );
+                builder.add_method(
+                    sel!(mouseDragged:),
+                    mouse_moved as extern "C-unwind" fn(_, _, _),
+                );
+                builder.add_method(
+                    sel!(mouseMoved:),
+                    mouse_moved as extern "C-unwind" fn(_, _, _),
+                );
+                builder.add_method(sel!(mouseUp:), mouse_up as extern "C-unwind" fn(_, _, _));
+                builder.add_method(
+                    sel!(mouseExited:),
+                    mouse_exited as extern "C-unwind" fn(_, _, _),
+                );
+                builder.add_method(
+                    sel!(rightMouseDown:),
+                    right_mouse_down as extern "C-unwind" fn(_, _, _),
+                );
+                builder.add_method(
+                    sel!(scrollWheel:),
+                    scroll_wheel as extern "C-unwind" fn(_, _, _),
+                );
+            }
+            builder.register()
+        })
+    }
+
+    extern "C-unwind" fn yes(_view: &AnyObject, _selector: Sel) -> Bool {
+        Bool::YES
+    }
+
+    extern "C-unwind" fn yes_for_event(
+        _view: &AnyObject,
+        _selector: Sel,
+        _event: *mut AnyObject,
+    ) -> Bool {
+        Bool::YES
+    }
+
+    extern "C-unwind" fn draw_rect(view: &AnyObject, _selector: Sel, _dirty: NSRect) {
+        let Some(bar) = which(view) else {
+            return;
+        };
+        let now = super::now();
+        super::with(|bars| match bar {
+            Which::Top => bars.top.paint(&mut Painter, now),
+            Which::Tabs => bars.tabs.paint(&mut Painter, now),
+        });
+    }
+
+    /// Where an event happened, in a view's own points from its top left.
+    fn location(view: &AnyObject, event: *mut AnyObject) -> (f64, f64) {
+        // Safe: AppKit passes a live event, whose point is converted into
+        // the live view.
+        unsafe {
+            let in_window: NSPoint = msg_send![event, locationInWindow];
+            let point: NSPoint =
+                msg_send![view, convertPoint: in_window, fromView: std::ptr::null::<AnyObject>()];
+            (point.x, point.y)
+        }
+    }
+
+    /// Hands a view's bar what the pointer did.
+    fn send(view: &AnyObject, event: Pointer) {
+        let app = APP.with(|handle| handle.borrow().clone());
+        if let (Some(app), Some(bar)) = (app, which(view)) {
+            super::pointer(&app, bar, event);
+        }
+    }
+
+    extern "C-unwind" fn mouse_down(view: &AnyObject, _selector: Sel, event: *mut AnyObject) {
+        let (x, y) = location(view, event);
+        send(view, Pointer::Down(x, y));
+    }
+
+    extern "C-unwind" fn mouse_moved(view: &AnyObject, _selector: Sel, event: *mut AnyObject) {
+        let (x, y) = location(view, event);
+        send(view, Pointer::Move(x, y));
+        show_cursor_and_tooltip(view, x, y);
+    }
+
+    extern "C-unwind" fn mouse_up(view: &AnyObject, _selector: Sel, event: *mut AnyObject) {
+        let (x, y) = location(view, event);
+        send(view, Pointer::Up(x, y));
+    }
+
+    extern "C-unwind" fn mouse_exited(view: &AnyObject, _selector: Sel, _event: *mut AnyObject) {
+        send(view, Pointer::Leave);
+    }
+
+    extern "C-unwind" fn right_mouse_down(view: &AnyObject, _selector: Sel, event: *mut AnyObject) {
+        let (x, y) = location(view, event);
+        send(view, Pointer::Menu(x, y));
+    }
+
+    extern "C-unwind" fn scroll_wheel(view: &AnyObject, _selector: Sel, event: *mut AnyObject) {
+        // Safe: reads the live event's deltas.
+        let (dx, dy): (f64, f64) = unsafe {
+            (
+                msg_send![event, scrollingDeltaX],
+                msg_send![event, scrollingDeltaY],
+            )
+        };
+        let sideways = if dx != 0.0 { -dx } else { -dy };
+        if sideways != 0.0 {
+            send(view, Pointer::Scroll(sideways));
+        }
+    }
+
+    /// Sets the pointer shape and the view's tooltip for where the pointer
+    /// is over a bar.
+    fn show_cursor_and_tooltip(view: &AnyObject, x: f64, y: f64) {
+        let Some(bar) = which(view) else {
+            return;
+        };
+        let now = super::now();
+        let (cursor, tooltip) = super::with(|bars| match bar {
+            Which::Top => (bars.top.cursor(x, y), bars.top.tooltip_text(x, y)),
+            Which::Tabs => (
+                bars.tabs.cursor(x, y, now),
+                bars.tabs.tooltip_text(x, y, now),
+            ),
+        });
+        // Safe: shows one of the system's cursors, and sets the live
+        // view's tooltip, on the main thread.
+        unsafe {
+            let shape: Retained<AnyObject> = match cursor {
+                Cursor::Default => msg_send![class!(NSCursor), arrowCursor],
+                Cursor::Pointer => msg_send![class!(NSCursor), pointingHandCursor],
+                Cursor::NotAllowed => msg_send![class!(NSCursor), operationNotAllowedCursor],
+            };
+            let _: () = msg_send![&*shape, set];
+            let text = tooltip.map(|text| NSString::from_str(&text));
+            let _: () = msg_send![view, setToolTip: text.as_deref()];
+        }
+    }
+
+    /// A color as an NSColor.
+    fn ns_color(color: Color) -> Retained<AnyObject> {
+        // Safe: makes an sRGB color.
+        unsafe {
+            msg_send![
+                class!(NSColor),
+                colorWithSRGBRed: color.r,
+                green: color.g,
+                blue: color.b,
+                alpha: 1.0f64
+            ]
+        }
+    }
+
+    /// The attributes text in a font and a color is drawn with, on one
+    /// line that is cut off with an ellipsis.
+    fn attributes(font: Font, color: Color) -> Retained<AnyObject> {
+        // Safe: builds a dictionary of AppKit's text attributes, each
+        // under the name its key has.
+        unsafe {
+            let weight: f64 = if font.medium { 0.23 } else { 0.0 };
+            let ns_font: Retained<AnyObject> =
+                msg_send![class!(NSFont), systemFontOfSize: font.size, weight: weight];
+            let style: Retained<AnyObject> = msg_send![class!(NSMutableParagraphStyle), new];
+            let _: () = msg_send![&*style, setLineBreakMode: 4usize];
+            let dictionary: Retained<AnyObject> = msg_send![class!(NSMutableDictionary), new];
+            let color = ns_color(color);
+            for (key, value) in [
+                ("NSFont", &ns_font),
+                ("NSColor", &color),
+                ("NSParagraphStyle", &style),
+            ] {
+                let key = NSString::from_str(key);
+                let _: () = msg_send![&*dictionary, setObject: &**value, forKey: &*key];
+            }
+            dictionary
+        }
+    }
+
+    /// The size of a line of text in a font.
+    fn text_size(text: &str, font: Font) -> NSSize {
+        let string = NSString::from_str(text);
+        let attributes = attributes(font, super::TEXT);
+        // Safe: measures a string with live attributes.
+        unsafe { msg_send![&*string, sizeWithAttributes: &*attributes] }
+    }
+
+    /// The height of a line of text in a font, in CSS pixels.
+    #[cfg(feature = "test-hooks")]
+    pub fn text_height(font: Font) -> f64 {
+        text_size("Ag", font).height
+    }
+
+    /// Paints into the view that is being drawn, with AppKit.
+    struct Painter;
+
+    impl Painter {
+        fn path(path: &[Segment]) -> Retained<AnyObject> {
+            // Safe: builds a path from points.
+            unsafe {
+                let bezier: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPath];
+                for segment in path {
+                    match *segment {
+                        Segment::MoveTo(x, y) => {
+                            let _: () = msg_send![&*bezier, moveToPoint: NSPoint::new(x, y)];
+                        }
+                        Segment::LineTo(x, y) => {
+                            let _: () = msg_send![&*bezier, lineToPoint: NSPoint::new(x, y)];
+                        }
+                        Segment::CubicTo(x1, y1, x2, y2, x3, y3) => {
+                            let _: () = msg_send![
+                                &*bezier,
+                                curveToPoint: NSPoint::new(x3, y3),
+                                controlPoint1: NSPoint::new(x1, y1),
+                                controlPoint2: NSPoint::new(x2, y2)
+                            ];
+                        }
+                        Segment::Close => {
+                            let _: () = msg_send![&*bezier, closePath];
+                        }
+                    }
+                }
+                bezier
+            }
+        }
+    }
+
+    impl Measure for Painter {
+        fn text_width(&self, text: &str, font: Font) -> f64 {
+            text_size(text, font).width
+        }
+
+        #[cfg(feature = "test-hooks")]
+        fn text_height(&self, font: Font) -> f64 {
+            text_size("Ag", font).height
+        }
+    }
+
+    impl Canvas for Painter {
+        fn rect(&mut self, rect: Rect, color: Color) {
+            let area = NSRect::new(
+                NSPoint::new(rect.x, rect.y),
+                NSSize::new(rect.width, rect.height),
+            );
+            // Safe: fills in the view that is being drawn.
+            unsafe {
+                let _: () = msg_send![&*ns_color(color), setFill];
+                let _: () = msg_send![class!(NSBezierPath), fillRect: area];
+            }
+        }
+
+        fn fill(&mut self, path: &[Segment], color: Color) {
+            let bezier = Painter::path(path);
+            // Safe: fills in the view that is being drawn.
+            unsafe {
+                let _: () = msg_send![&*ns_color(color), setFill];
+                let _: () = msg_send![&*bezier, fill];
+            }
+        }
+
+        fn stroke(&mut self, path: &[Segment], width: f64, color: Color) {
+            let bezier = Painter::path(path);
+            // Safe: strokes in the view that is being drawn, with round
+            // caps and joins.
+            unsafe {
+                let _: () = msg_send![&*bezier, setLineWidth: width];
+                let _: () = msg_send![&*bezier, setLineCapStyle: 1usize];
+                let _: () = msg_send![&*bezier, setLineJoinStyle: 1usize];
+                let _: () = msg_send![&*ns_color(color), setStroke];
+                let _: () = msg_send![&*bezier, stroke];
+            }
+        }
+
+        fn text(&mut self, text: &str, font: Font, rect: Rect, align: Align, color: Color) {
+            if rect.width <= 0.0 {
+                return;
+            }
+            let size = text_size(text, font);
+            let width = size.width.min(rect.width);
+            let x = match align {
+                Align::Start => rect.x,
+                Align::Center => rect.x + (rect.width - width) / 2.0,
+            };
+            let area = NSRect::new(
+                NSPoint::new(x, rect.y + (rect.height - size.height) / 2.0),
+                NSSize::new(width.ceil(), size.height),
+            );
+            let string = NSString::from_str(text);
+            let attributes = attributes(font, color);
+            // Safe: draws a string with live attributes in the view that
+            // is being drawn.
+            unsafe {
+                let _: () = msg_send![&*string, drawInRect: area, withAttributes: &*attributes];
+            }
+        }
+    }
+
+    /// A view for a bar, with a frame, that hears the pointer move over
+    /// its visible part.
+    fn bar_view(frame: NSRect) -> Retained<AnyObject> {
+        // Safe: makes a view of the bars' class and a tracking area that
+        // the view owns.
+        unsafe {
+            let view: Allocated<AnyObject> = msg_send![bar_class(), alloc];
+            let view: Retained<AnyObject> = msg_send![view, initWithFrame: frame];
+            let area: Allocated<AnyObject> = msg_send![class!(NSTrackingArea), alloc];
+            let area: Retained<AnyObject> = msg_send![
+                area,
+                initWithRect: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
+                options: 0x01usize | 0x02 | 0x80 | 0x200,
+                owner: &*view,
+                userInfo: std::ptr::null::<AnyObject>()
+            ];
+            let _: () = msg_send![&*view, addTrackingArea: &*area];
+            view
+        }
+    }
+
+    /// Lays the bars out at the top row's width, and records how far below
+    /// the top of the window's content the tab bar is.
+    fn layout() {
+        let Some((top, tabs)) = views() else {
+            return;
+        };
+        // Safe: reads the frames of live views on the main thread.
+        unsafe {
+            let top_frame: NSRect = msg_send![&*top, frame];
+            let tabs_frame: NSRect = msg_send![&*tabs, frame];
+            let parent: *mut AnyObject = msg_send![&*tabs, superview];
+            if let Some(parent) = parent.as_ref() {
+                let bounds: NSRect = msg_send![parent, bounds];
+                let flipped: bool = msg_send![parent, isFlipped];
+                super::set_tab_bar_top(if flipped {
+                    tabs_frame.origin.y
+                } else {
+                    bounds.size.height - tabs_frame.origin.y - tabs_frame.size.height
+                });
+            }
+            super::with(|bars| bars.layout(top_frame.size.width, &Painter));
+        }
+    }
+
+    /// Puts the bars' views in the main window's content view, the top row
+    /// above the webview and the tab bar below it, with the webview fitted
+    /// between them, all three kept so by their autoresizing masks.
+    pub fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+        let app = window.app_handle().clone();
+        let ns_window = window.ns_window()? as usize;
+        window.with_webview(move |webview| {
+            // Safe: Tauri hands out the live WKWebView and window, on the
+            // main thread, where they are used.
+            unsafe {
+                let ns_window = ns_window as *mut AnyObject;
+                let Some(page) = webview.inner().cast::<AnyObject>().as_ref() else {
+                    return;
+                };
+                let content: *mut AnyObject = msg_send![ns_window, contentView];
+                let parent: Retained<AnyObject> = if std::ptr::eq(content, page) {
+                    let frame: NSRect = msg_send![page, frame];
+                    let holder: Allocated<AnyObject> = msg_send![class!(NSView), alloc];
+                    let holder: Retained<AnyObject> = msg_send![holder, initWithFrame: frame];
+                    let _: () = msg_send![ns_window, setContentView: &*holder];
+                    let _: () = msg_send![&*holder, addSubview: page];
+                    holder
+                } else {
+                    let parent: *mut AnyObject = msg_send![page, superview];
+                    let Some(parent) = Retained::retain(parent) else {
+                        return;
+                    };
+                    parent
+                };
+                let bounds: NSRect = msg_send![&*parent, bounds];
+                let flipped: bool = msg_send![&*parent, isFlipped];
+                let (width, height) = (bounds.size.width, bounds.size.height);
+                let page_height = (height - TOP_ROW_HEIGHT - TAB_BAR_HEIGHT).max(0.0);
+                let frame = |from_top: f64, tall: f64| {
+                    let y = if flipped {
+                        from_top
+                    } else {
+                        height - from_top - tall
+                    };
+                    NSRect::new(NSPoint::new(0.0, y), NSSize::new(width, tall))
+                };
+                let (keeps_top, keeps_bottom) = if flipped {
+                    (MAX_Y_MARGIN, MIN_Y_MARGIN)
+                } else {
+                    (MIN_Y_MARGIN, MAX_Y_MARGIN)
+                };
+                let _: () = msg_send![page, setFrame: frame(TOP_ROW_HEIGHT, page_height)];
+                let _: () = msg_send![page, setAutoresizingMask: WIDTH_SIZABLE | HEIGHT_SIZABLE];
+                let top = bar_view(frame(0.0, TOP_ROW_HEIGHT));
+                let tabs = bar_view(frame(height - TAB_BAR_HEIGHT, TAB_BAR_HEIGHT));
+                let _: () = msg_send![&*top, setAutoresizingMask: WIDTH_SIZABLE | keeps_top];
+                let _: () = msg_send![&*tabs, setAutoresizingMask: WIDTH_SIZABLE | keeps_bottom];
+                let _: () = msg_send![&*parent, addSubview: &*top];
+                let _: () = msg_send![&*parent, addSubview: &*tabs];
+                VIEWS.with(|views| *views.borrow_mut() = Some((top, tabs)));
+            }
+            APP.with(|handle| *handle.borrow_mut() = Some(app));
+            layout();
+        })
+    }
+
+    /// Marks both bars' views to be drawn again.
+    fn mark_views() {
+        if let Some((top, tabs)) = views() {
+            // Safe: marks live views to be drawn, on the main thread.
+            unsafe {
+                let _: () = msg_send![&*top, setNeedsDisplay: true];
+                let _: () = msg_send![&*tabs, setNeedsDisplay: true];
+            }
+        }
+    }
+
+    /// Lays the bars out and paints them again, and keeps their
+    /// transitions moving while they change.
+    pub fn redraw() {
+        layout();
+        mark_views();
+        let Some(app) = APP.with(|handle| handle.borrow().clone()) else {
+            return;
+        };
+        if TICKING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(16));
+                let (sender, receiver) = std::sync::mpsc::channel();
+                let handle = app.clone();
+                let posted = app.run_on_main_thread(move || {
+                    let changing = super::tick(&handle);
+                    mark_views();
+                    let _ = sender.send(changing);
+                });
+                if posted.is_err() || receiver.recv() != Ok(true) {
+                    break;
+                }
+            }
+            TICKING.store(false, Ordering::SeqCst);
+        });
+    }
+}

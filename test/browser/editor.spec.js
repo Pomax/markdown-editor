@@ -47,7 +47,7 @@ test.describe(`Editor Container`, () => {
   });
 
   test(`should have a toolbar`, async () => {
-    const toolbar = await page.locator(`#toolbar-container`);
+    const toolbar = await page.locator(`.toolbar`);
     await expect(toolbar).toBeVisible();
   });
 

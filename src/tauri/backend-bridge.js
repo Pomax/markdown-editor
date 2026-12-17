@@ -258,11 +258,8 @@
     applyFormat: (/** @type {string} */ format) => invoke(`element_format`, { format }),
     onMenuAction: (/** @type {(name: string, ...args: any[]) => void} */ callback) =>
       register(`menu:action`, callback),
-    showTabContextMenu: (
-      /** @type {string | null} */ filePath,
-      /** @type {number} */ x,
-      /** @type {number} */ y,
-    ) => invoke(`tab_context_menu`, { filePath, x, y }),
+    notifyTabs: (/** @type {unknown} */ tabs) => invoke(`tabs_changed`, { tabs }),
+    notifyViewMode: (/** @type {string} */ mode) => invoke(`view_mode_changed`, { mode }),
     openStyleEditor: (/** @type {string} */ css, /** @type {number} */ id) =>
       invoke(`style_editor_open`, { css, id }),
     loadStyleEditor: (/** @type {string} */ css, /** @type {number} */ id) =>

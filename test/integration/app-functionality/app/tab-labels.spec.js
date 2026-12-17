@@ -8,7 +8,14 @@
 
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, projectRoot } from '../../test-utils.js';
+import {
+  activeTabLabel,
+  closeApp,
+  drawnTabs,
+  launchApp,
+  projectRoot,
+  tabLabels,
+} from '../../test-utils.js';
 
 const imagesPath = path.join(projectRoot, `test`, `fixtures`, `images.md`);
 const sectionsPath = path.join(projectRoot, `test`, `fixtures`, `many-sections.md`);
@@ -16,20 +23,15 @@ const sectionsPath = path.join(projectRoot, `test`, `fixtures`, `many-sections.m
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
 
-/** @type {import('@playwright/test').Page} */
-let page;
-
 test.beforeAll(async () => {
-  ({ app, page } = await launchApp([imagesPath]));
-  await expect(page.locator(`#tab-bar .tab-button`, { hasText: `images.md` })).toBeVisible();
+  ({ app } = await launchApp([imagesPath]));
+  await expect.poll(() => tabLabels(app)).toContain(`images.md`);
   await app.sendMenuAction(`file:loaded`, {
     success: true,
     content: `# Sections\n`,
     filePath: sectionsPath,
   });
-  await expect(
-    page.locator(`#tab-bar .tab-button.active`, { hasText: `many-sections.md` }),
-  ).toBeVisible();
+  await expect.poll(() => activeTabLabel(app)).toBe(`many-sections.md`);
 });
 
 test.afterAll(async () => {
@@ -38,46 +40,30 @@ test.afterAll(async () => {
 
 /**
  * Expects the text of the label of the tab for a file to be drawn inside
- * every box that clips it: the label, the tab and the tab bar. The text's
- * top and bottom are those of its glyphs in the label's font, on the
- * label's baseline. Fails with how far, in CSS pixels, the text reaches
- * past the top and the bottom of each box, where a reach above zero is
- * cut off.
+ * every box it is drawn in: the label, the tab within its borders, and the
+ * tab bar below its top border. The text is a line of the label's font,
+ * centered from top to bottom in the label. Fails with how far, in CSS
+ * pixels, the text reaches past the top and the bottom of each box, where
+ * a reach above zero is cut off.
  * @param {string} fileName
  */
 async function expectWholeLabelDrawn(fileName) {
-  const button = page.locator(`#tab-bar .tab-button`, { hasText: fileName });
-  const reach = await button.evaluate((element) => {
-    const label = /** @type {HTMLElement} */ (element.querySelector(`.tab-label`));
-    const font = getComputedStyle(label);
-    const context = /** @type {CanvasRenderingContext2D} */ (
-      document.createElement(`canvas`).getContext(`2d`)
-    );
-    context.font = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-    const glyphs = context.measureText(label.textContent ?? ``);
-    const marker = document.createElement(`span`);
-    marker.style.display = `inline-block`;
-    label.appendChild(marker);
-    const baseline = marker.getBoundingClientRect().bottom;
-    marker.remove();
-    const textTop = baseline - glyphs.actualBoundingBoxAscent;
-    const textBottom = baseline + glyphs.actualBoundingBoxDescent;
-    /** @type {[string, Element][]} */
-    const boxes = [
-      [`label`, label],
-      [`tab`, element],
-      [`bar`, /** @type {Element} */ (element.parentElement)],
-    ];
-    return Object.fromEntries(
-      boxes.map(([name, box]) => {
-        const rect = box.getBoundingClientRect();
-        const border = getComputedStyle(box);
-        const top = rect.top + Number.parseFloat(border.borderTopWidth);
-        const bottom = rect.bottom - Number.parseFloat(border.borderBottomWidth);
-        return [name, { top: top - textTop, bottom: textBottom - bottom }];
-      }),
-    );
-  });
+  const { tabBar } = await app.bars.state();
+  const tab = (await drawnTabs(app)).find((drawn) => drawn.label === fileName);
+  if (!tab) throw new Error(`the tab bar has no tab for ${fileName}`);
+  const textTop = tab.labelRect.y + (tab.labelRect.height - tab.textHeight) / 2;
+  const textBottom = textTop + tab.textHeight;
+  const boxes = {
+    label: { top: tab.labelRect.y, bottom: tab.labelRect.y + tab.labelRect.height },
+    tab: { top: tab.rect.y + 1, bottom: tab.rect.y + tab.rect.height - 1 },
+    bar: { top: 1, bottom: tabBar.height },
+  };
+  const reach = Object.fromEntries(
+    Object.entries(boxes).map(([name, { top, bottom }]) => [
+      name,
+      { top: top - textTop, bottom: textBottom - bottom },
+    ]),
+  );
   const furthest = Math.max(...Object.values(reach).flatMap(({ top, bottom }) => [top, bottom]));
   expect(furthest, JSON.stringify(reach)).toBeLessThanOrEqual(0);
 }
@@ -96,14 +82,9 @@ test(`tabs for two files with the same name each show only the name, with the fu
   for (const filePath of [firstPath, secondPath]) {
     await app.sendMenuAction(`file:loaded`, { success: true, content: `# Notes\n`, filePath });
   }
-  const tabs = page.locator(`#tab-bar .tab-button`, { hasText: `notes.md` });
-  await expect(tabs).toHaveCount(2);
-  const shown = await tabs.evaluateAll((buttons) =>
-    buttons.map((button) => ({
-      label: button.querySelector(`.tab-label`)?.textContent,
-      title: /** @type {HTMLElement} */ (button).title,
-    })),
-  );
+  const notes = async () => (await drawnTabs(app)).filter((tab) => tab.label === `notes.md`);
+  await expect.poll(async () => (await notes()).length).toBe(2);
+  const shown = (await notes()).map(({ label, title }) => ({ label, title }));
   expect(shown).toEqual([
     { label: `notes.md`, title: firstPath },
     { label: `notes.md`, title: secondPath },

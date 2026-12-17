@@ -11,11 +11,13 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   clickInEditor,
+  clickTab,
   closeApp,
   launchApp,
   loadContent,
   projectRoot,
   setWritingView,
+  tabLabels,
 } from '../../test-utils.js';
 
 const readmePath = path.join(projectRoot, `README.md`);
@@ -52,8 +54,7 @@ test(`toolbar heading button activates after switching back to a tab with a head
   await expect(h1Btn).not.toHaveClass(/active/);
 
   // Switch back to the first tab and click the heading again
-  const firstTab = page.locator(`#tab-bar .tab-button`).first();
-  await firstTab.click();
+  await clickTab(app, 0);
   await page.waitForTimeout(300);
   await clickInEditor(page, page.locator(`#editor .md-heading1`));
   await expect(h1Btn).toHaveClass(/active/);
@@ -97,8 +98,7 @@ test(`cursor position is preserved across tab switch in writing mode`, async () 
   await page.waitForTimeout(300);
 
   // Switch back to the first tab
-  const firstTab = page.locator(`#tab-bar .tab-button`).first();
-  await firstTab.click();
+  await clickTab(app, 0);
   await page.waitForTimeout(300);
 
   // Verify cursor offset is preserved
@@ -145,8 +145,7 @@ test(`cursor position is preserved across tab switch with inline formatting`, as
   await page.waitForTimeout(300);
 
   // Switch back to the first tab
-  const firstTab = page.locator(`#tab-bar .tab-button`).first();
-  await firstTab.click();
+  await clickTab(app, 0);
   await page.waitForTimeout(300);
 
   // Verify cursor offset is preserved
@@ -185,8 +184,7 @@ test(`cursor position from real click is preserved across tab switch`, async () 
   await page.waitForTimeout(300);
 
   // Switch back to the first tab
-  const firstTab = page.locator(`#tab-bar .tab-button`).first();
-  await firstTab.click();
+  await clickTab(app, 0);
   await page.waitForTimeout(300);
 
   // Verify cursor offset is preserved
@@ -217,8 +215,7 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
   await expect(boldBtn).not.toHaveClass(/active/);
 
   // Switch back to the first tab, click the italic text
-  const firstTab = page.locator(`#tab-bar .tab-button`).first();
-  await firstTab.click();
+  await clickTab(app, 0);
   await page.waitForTimeout(300);
   const lineAgain = page.locator(`#editor [data-node-id]`).first();
   await clickInEditor(page, lineAgain);
@@ -231,24 +228,23 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
 test(`the content area is not scrolled after switching tabs`, async () => {
   await loadContent(page, readmeContent);
   await setWritingView(page);
-  const tabs = page.locator(`#tab-bar .tab-button`);
-  const count = await tabs.count();
+  const count = (await tabLabels(app)).length;
 
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
-  await expect(tabs).toHaveCount(count + 1);
+  await expect.poll(async () => (await tabLabels(app)).length).toBe(count + 1);
   await page.evaluate(() => window.editorAPI?.setContent(`# Short\n\nText`));
   await expect(page.locator(`#toc-sidebar .toc-active`)).toHaveCount(1);
 
-  await tabs.first().click();
+  await clickTab(app, 0);
   await page.waitForTimeout(300);
-  await tabs.last().click();
+  await clickTab(app, -1);
   await page.waitForTimeout(300);
 
   const scrolled = await page.evaluate(() => ({
     app: document.getElementById(`app`)?.scrollTop,
     wrapper: document.getElementById(`content-wrapper`)?.scrollTop,
   }));
-  await tabs.first().click();
+  await clickTab(app, 0);
   await page.waitForTimeout(300);
   expect(scrolled).toEqual({ app: 0, wrapper: 0 });
 });
@@ -280,11 +276,11 @@ test(`a hidden tab's page stays out of view after it grows`, async () => {
 });
 
 test(`closing the last tab shows the ToC of the new empty document`, async () => {
-  const tabs = page.locator(`#tab-bar .tab-button`);
+  const tabCount = async () => (await tabLabels(app)).length;
   const tocLinks = page.locator(`#toc-sidebar .toc-link`);
-  for (let count = await tabs.count(); count > 1; count--) {
+  for (let count = await tabCount(); count > 1; count--) {
     await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
-    await expect(tabs).toHaveCount(count - 1);
+    await expect.poll(tabCount).toBe(count - 1);
   }
   await page.evaluate(() => window.editorAPI?.setContent(`# Alpha\n\n## Beta\n\nText`));
   await expect(tocLinks).toHaveCount(2);

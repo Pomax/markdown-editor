@@ -7,6 +7,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { WIN_RUNNER_BINARY } from '../../scripts/build-win-runner.js';
+import { TOP_ROW_HEIGHT } from '../integration/test-utils.js';
 
 /**
  * Runs one runner command for the app's process and returns its answer.
@@ -28,7 +29,7 @@ export function runner(command, pid, ...args) {
 
 /**
  * The middle of an element in the window's client area, in physical
- * pixels.
+ * pixels. The page the element is on is below the app's top row.
  * @param {import('@playwright/test').Locator} locator
  * @returns {Promise<{ x: number, y: number }>}
  */
@@ -38,7 +39,7 @@ export async function clientPoint(locator) {
   const ratio = await locator.page().evaluate(() => window.devicePixelRatio);
   return {
     x: Math.round((box.x + box.width / 2) * ratio),
-    y: Math.round((box.y + box.height / 2) * ratio),
+    y: Math.round((box.y + box.height / 2) * ratio) + Math.round(TOP_ROW_HEIGHT * ratio),
   };
 }
 
