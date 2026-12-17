@@ -17,8 +17,10 @@ import {
   REDO_SETTINGS,
   clickInEditor,
   closeApp,
+  flushOpenFiles,
   launchApp,
   loadContent,
+  openFile,
   projectRoot,
   setWritingView,
 } from '../../test-utils.js';
@@ -211,27 +213,6 @@ function openFilesFromTabBar() {
 }
 
 /**
- * Has the renderer report its open files now and waits until the
- * backend has handled the report.
- */
-async function flushOpenFiles() {
-  await page.evaluate(() => /** @type {any} */ (window).__flushOpenFiles?.());
-}
-
-/**
- * Loads a file by path the way a dropped or recent file is loaded.
- * @param {string} filePath
- */
-async function openFile(filePath) {
-  await page.evaluate(async (file) => {
-    const api = window.pageToBackendBridge;
-    if (!api) throw new Error(`pageToBackendBridge missing`);
-    const result = await api.loadFilePath(file);
-    if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-  }, filePath);
-}
-
-/**
  * The label of the active tab.
  */
 function activeTabLabel() {
@@ -280,7 +261,7 @@ const CURSOR_REPORT_WAIT = 600;
  */
 async function settle() {
   await page.waitForTimeout(CURSOR_REPORT_WAIT);
-  await flushOpenFiles();
+  await flushOpenFiles(page);
 }
 
 /**
@@ -325,7 +306,7 @@ function changedEntries(before, after) {
  * @param {string[]} files
  */
 async function expectMenuToMatch(filePath, files) {
-  await flushOpenFiles();
+  await flushOpenFiles(page);
   await expect(async () => {
     const openFiles = await openFilesFromTabBar();
     expect(shown(await app.menu.items())).toEqual(
@@ -497,13 +478,13 @@ test(`Debug opens DevTools`, async () => {
 });
 
 test(`the menu matches the expected template with a file open`, async () => {
-  await openFile(loremPath);
+  await openFile(page, loremPath);
   await expect(activeTabLabel()).toHaveText(`lorem.md`);
   await expectMenuToMatch(loremPath, [loremPath]);
 });
 
 test(`the menu matches the expected template with two files and recent files`, async () => {
-  await openFile(readmePath);
+  await openFile(page, readmePath);
   await expect(activeTabLabel()).toHaveText(`README.md`);
   await expectMenuToMatch(readmePath, [readmePath, loremPath]);
 

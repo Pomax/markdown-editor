@@ -30,6 +30,8 @@ fn main() {
             "url_open",
             "image_browse",
             "image_rename",
+            "image_paste",
+            "image_delete",
             "media_browse",
             "path_to_relative",
             "window_minimum",

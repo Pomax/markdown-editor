@@ -589,8 +589,8 @@ export class Toolbar extends ToolbarData {
 
   /**
    * Handles the image button action.
-   * If the cursor is on an image, opens the modal for editing it.
-   * Otherwise opens it for insertion.
+   * If the cursor is on an image, opens the modal for editing or deleting
+   * it.  Otherwise opens it for insertion.
    * @param {Formatter} formatter
    */
   async handleImageAction(formatter) {
@@ -598,10 +598,15 @@ export class Toolbar extends ToolbarData {
 
     if (formatter.saveCursorPosition) formatter.saveCursorPosition();
 
-    const existing = this.editor.imageHelper.imageAtCursor()?.span.data;
+    const target = this.editor.imageHelper.imageAtCursor();
 
-    const result = await imageModal.open(existing);
+    const result = await imageModal.open(target?.span.data);
     if (!result) return;
+
+    if (result.delete && target) {
+      await this.editor.imageHelper.deleteImage(target.block, target.span);
+      return;
+    }
 
     const src = await this.editor.imageHelper.sourceAfterModal(result);
 
@@ -611,7 +616,8 @@ export class Toolbar extends ToolbarData {
 
   /**
    * Handles the video and audio button actions: opens the kind's modal on
-   * the element of that kind at the cursor, or empty to insert a new one.
+   * the element of that kind at the cursor, to edit or delete it, or empty
+   * to insert a new one.
    * @param {Formatter} formatter
    * @param {string} kind
    */
@@ -624,6 +630,11 @@ export class Toolbar extends ToolbarData {
     const target = helper.targetAtCursor(mediaKind);
     const result = await helper.getModal(mediaKind).open(target && mediaData(target.markup));
     if (!result) return;
+
+    if (result.delete && target) {
+      await helper.deleteMedia(target);
+      return;
+    }
 
     const src = await this.editor.imageHelper.sourceAfterModal(result);
 

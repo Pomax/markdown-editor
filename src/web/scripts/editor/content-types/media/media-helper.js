@@ -2,7 +2,7 @@
  * @fileoverview Video and audio elements in the document: finding the
  * markup of one that was clicked or that the cursor is on, reading its
  * source, class and style, rewriting those in its markup while keeping the
- * rest as written, and inserting a new one.
+ * rest as written, deleting one, and inserting a new one.
  */
 
 /// <reference path="../../../../../types.d.ts" />
@@ -13,7 +13,7 @@ import { MediaModal } from './media-modal.js';
 
 /**
  * @typedef {'video' | 'audio'} MediaKind
- * @typedef {{ kind: MediaKind, markup: string, write: (markup: string) => Promise<void> }} MediaTarget
+ * @typedef {{ kind: MediaKind, markup: string, write: (markup: string) => Promise<void>, remove: () => void }} MediaTarget
  */
 
 /** @type {string[]} */
@@ -135,7 +135,7 @@ export class MediaHelper {
   /**
    * A video or audio element written as an HTML block. Its markup is
    * rewritten by putting the blocks the new markup parses to in the
-   * block's place.
+   * block's place, and it is removed by taking the block out.
    * @param {SyntaxNode} node
    * @returns {MediaTarget}
    */
@@ -155,12 +155,16 @@ export class MediaHelper {
           removed: [node.id],
         });
       },
+      remove: () => {
+        const tree = this.editor.syntaxTree;
+        if (tree) this.editor.imageHelper.removeBlock(node, tree.toMarkdown());
+      },
     };
   }
 
   /**
    * A video or audio element written in a block's inline content. Its
-   * markup is rewritten in place in that content.
+   * markup is rewritten in place in that content, and removed from it.
    * @param {SyntaxNode} block
    * @param {{ kind: MediaKind, start: number, end: number }} span
    * @returns {MediaTarget}
@@ -177,6 +181,7 @@ export class MediaHelper {
         tree.treeCursor = { nodeId: block.id, offset: span.start + markup.length };
         this.editor.recordAndRender(before, { updated: [block.id] });
       },
+      remove: () => this.editor.imageHelper.removeMarkup(block, span.start, span.end),
     };
   }
 
@@ -255,14 +260,28 @@ export class MediaHelper {
   }
 
   /**
+   * Removes an element from the document and moves its file to the
+   * recycle bin.
+   * @param {MediaTarget} target
+   */
+  async deleteMedia(target) {
+    target.remove();
+    await this.editor.imageHelper.trashFile(mediaData(target.markup).src ?? ``);
+  }
+
+  /**
    * Opens the modal of an element's kind on its source, class and style,
    * and rewrites its markup with what the modal gives back, after renaming
-   * the file and making its path relative as for an image.
+   * the file and making its path relative as for an image, or deletes it.
    * @param {MediaTarget} target
    */
   async openModalFor(target) {
     const result = await this.getModal(target.kind).open(mediaData(target.markup));
     if (!result) return;
+    if (result.delete) {
+      await this.deleteMedia(target);
+      return;
+    }
     const src = await this.editor.imageHelper.sourceAfterModal(result);
     await target.write(mediaMarkup(target.markup, { ...result, src }));
   }

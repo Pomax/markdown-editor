@@ -128,6 +128,8 @@ fn main() {
             ipc_handler::image_browse,
             ipc_handler::media_browse,
             ipc_handler::image_rename,
+            ipc_handler::image_paste,
+            ipc_handler::image_delete,
             ipc_handler::path_to_relative,
             ipc_handler::window_minimum,
             ipc_handler::file_confirm_close,
@@ -160,6 +162,7 @@ fn main() {
             app.manage(mermaid_renderer::MermaidRendererState::default());
             app.manage(std::sync::Mutex::new(settings));
             init_file_manager(app);
+            file_manager::start_watcher(app.handle());
             if std::env::var("TESTING").is_err() {
                 restore_on_next_load();
             }
