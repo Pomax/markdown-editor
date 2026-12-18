@@ -220,20 +220,20 @@ export class Editor extends EditorData {
       ),
     };
 
-    this.attachContainerListeners();
-
-    // Clicking the padding area around the editor (inside
-    // #editor-container but outside #editor) doesn't move focus
+    // Clicking the padding area around the editor (inside its scroll
+    // container but outside the page) doesn't move focus
     // away from the contenteditable, so blur never fires.
     // Explicitly blur when that happens, and keep the press from
     // putting the caret in the nearest editable text, which WebKit
     // does, focusing the editor again.
-    this.container.parentElement?.addEventListener(`mousedown`, (event) => {
+    this.scrollerMouseDown = (event) => {
       if (event.target === this.container.parentElement) {
         event.preventDefault();
         this.container.blur();
       }
-    });
+    };
+
+    this.attachContainerListeners();
 
     document.addEventListener(
       `selectionchange`,
@@ -261,21 +261,25 @@ export class Editor extends EditorData {
   }
 
   /**
-   * Attaches the stored event handlers to the current container.
+   * Attaches the stored event handlers to the current container, and to
+   * its scroll container the one for a press on the space around it.
    */
   attachContainerListeners() {
     for (const [event, handler] of Object.entries(this.boundHandlers)) {
       this.container.addEventListener(event, handler);
     }
+    this.container.parentElement?.addEventListener(`mousedown`, this.scrollerMouseDown);
   }
 
   /**
-   * Detaches the stored event handlers from the current container.
+   * Detaches the stored event handlers from the current container and from
+   * its scroll container.
    */
   detachContainerListeners() {
     for (const [event, handler] of Object.entries(this.boundHandlers)) {
       this.container.removeEventListener(event, handler);
     }
+    this.container.parentElement?.removeEventListener(`mousedown`, this.scrollerMouseDown);
   }
 
   /**

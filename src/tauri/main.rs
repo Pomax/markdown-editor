@@ -309,6 +309,11 @@ fn start(settings_path: &std::path::Path) -> Option<Started> {
     })
 }
 
+/// The background colour of the page (`--color-bg-secondary` in main.css),
+/// which the main window and its webview show where the page is not drawn
+/// yet.
+const PAGE_BACKGROUND: tauri::window::Color = tauri::window::Color(0xf8, 0xf9, 0xfa, 0xff);
+
 /// Opens the settings database at `path`, creating its folder if needed.
 fn load_settings(path: &std::path::Path) -> settings_manager::SettingsManager {
     if let Some(parent) = path.parent() {
@@ -325,9 +330,13 @@ const INSTANCE_LOCK: &str = "instance.lock";
 /// to, in the settings directory.
 const INSTANCE_ADDRESS: &str = "instance.address";
 
-/// How long a launch waits for the running instance: to connect to it, for
-/// its answer, and to become the instance itself.
+/// How long a launch waits for the running instance: for its answer, and to
+/// become the instance itself.
 const HANDOFF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a launch waits to connect to the running instance's loopback
+/// port. An instance that is listening accepts at once.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The running instance's hold on its settings directory: the locked file,
 /// open for as long as the instance runs, and the loopback listener later
@@ -406,7 +415,7 @@ fn hand_to_instance(dir: &std::path::Path) -> bool {
         return false;
     };
     let address = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port));
-    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&address, HANDOFF_TIMEOUT) else {
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) else {
         return false;
     };
     // Safe: takes only a process id, and fails harmlessly for a stale one.
@@ -429,8 +438,8 @@ fn hand_to_instance(dir: &std::path::Path) -> bool {
 /// Opens the file each later launch hands over in a tab of its own, or
 /// switches to its tab, and brings the main window to the front, for as
 /// long as the app runs. A launch is answered only while the main window
-/// is open, so one that reaches an instance that is closing waits for the
-/// lock instead.
+/// is open and not closing, so one that reaches an instance that is
+/// closing waits for the lock instead.
 fn listen_for_launches(app: tauri::AppHandle, lock: InstanceLock) {
     use std::io::{Read, Write};
     use tauri::Manager;
@@ -441,6 +450,7 @@ fn listen_for_launches(app: tauri::AppHandle, lock: InstanceLock) {
             let mut file_path = String::new();
             if stream.read_to_string(&mut file_path).is_err()
                 || app.get_webview_window("main").is_none()
+                || CLOSING.load(std::sync::atomic::Ordering::SeqCst)
             {
                 continue;
             }
@@ -559,6 +569,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let mut builder =
         WebviewWindowBuilder::new(app, "main", WebviewUrl::App("web/index.html".into()))
             .title("Markdown Editor")
+            .background_color(PAGE_BACKGROUND)
             .initialization_script(&bridge_script(&media_origin()?, &settings))
             .visible(false);
 
@@ -1096,6 +1107,7 @@ fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             save_bounds_later(window.app_handle(), changes);
         }
         tauri::WindowEvent::CloseRequested { api, .. } => {
+            CLOSING.store(true, std::sync::atomic::Ordering::SeqCst);
             save_window_bounds(window.app_handle());
             let testing = std::env::var("TESTING").is_ok();
             if testing && !CLOSE_FLOW.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1108,6 +1120,10 @@ fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         _ => {}
     }
 }
+
+/// Whether the main window is closing: from a close request on, until the
+/// close is called off.
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether a close request runs the close flow under TESTING, where a
 /// window otherwise closes at once.
@@ -1175,6 +1191,8 @@ fn close_main_window(app: &tauri::AppHandle) {
     };
     if closes {
         let _ = window.destroy();
+    } else {
+        CLOSING.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

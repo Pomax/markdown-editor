@@ -246,8 +246,8 @@ export class CursorManager extends CursorManagerData {
     // cursorNode was not a text node inside the content element — this
     // happens when the DOM range targets an element container directly
     // (e.g. after selectNodeContents).  In that case `cursorOffset` is a
-    // child-node index, not a character offset.  Sum the text content of
-    // all children before the target index to compute the character offset.
+    // child-node index, not a character offset.  Sum what the children
+    // before the target index show to compute the character offset.
     if (cursorNode.nodeType === Node.ELEMENT_NODE) {
       const children = cursorNode.childNodes;
       let charOffset = 0;
@@ -256,10 +256,10 @@ export class CursorManager extends CursorManagerData {
         if (child.nodeType === Node.ELEMENT_NODE && isListElement(/** @type {Element} */ (child))) {
           continue;
         }
-        charOffset += child.textContent?.length ?? 0;
+        charOffset += this.shownLength(child);
       }
-      // Clamp to total text length in case cursorOffset >= child count.
-      const total = cursorNode.textContent?.length ?? 0;
+      // Clamp to the total shown length in case cursorOffset >= child count.
+      const total = this.shownLength(cursorNode);
       const renderedOff = Math.min(charOffset, total);
       return this.toRawOffset(nodeElement, renderedOff);
     }
@@ -267,6 +267,24 @@ export class CursorManager extends CursorManagerData {
     // Fallback: clamp to content length.
     const renderedOff = Math.min(cursorOffset, offset);
     return this.toRawOffset(nodeElement, renderedOff);
+  }
+
+  /**
+   * The length of what a DOM node shows, as the offset mapping counts it:
+   * its text, and one for each markdown image in it.
+   * @param {Node} node
+   * @returns {number}
+   */
+  shownLength(node) {
+    const text = node.textContent?.length ?? 0;
+    if (!(node instanceof Element)) return text;
+    const images = node.matches(`img`) ? [node] : [...node.querySelectorAll(`img`)];
+    const shown = images.filter(
+      (img) =>
+        this.editor.syntaxTree?.findNodeById(img.getAttribute(`data-node-id`) ?? ``)?.type ===
+        `inline-image`,
+    );
+    return text + shown.length;
   }
 
   /**

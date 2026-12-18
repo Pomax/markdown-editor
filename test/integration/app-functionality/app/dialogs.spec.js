@@ -47,7 +47,7 @@ let page;
 
 test.beforeAll(async () => {
   ({ app, page } = await launchApp());
-  await page.waitForSelector(`#editor`);
+  await page.waitForSelector(`.editor`);
   // The app answers the page's dialogs itself; with a listener present,
   // Playwright does not dismiss them before the app's answer arrives.
   page.on(`dialog`, () => {});
@@ -496,6 +496,20 @@ test(`closing while the page is busy closes the window without waiting for the p
   await keepPageBusy(page);
   await app.requestClose({ testing: false });
   await expect.poll(() => windowOpen(app), { timeout: 2000 }).toBe(false);
+});
+
+test(`an app started while another one is still closing starts, with its file`, async ({}, testInfo) => {
+  const filePath = testInfo.outputPath(`started.md`);
+  fs.writeFileSync(filePath, loremContent);
+  await closeApp(app);
+  ({ app, page } = await launchApp([filePath]));
+  await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
+  await keepPageBusy(page);
+  await app.requestClose({ testing: false });
+  const closing = app;
+  ({ app, page } = await launchApp([filePath]));
+  await closeApp(closing);
+  await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
 });
 
 test(`closing with unsaved changes while the page is busy asks, without waiting for the page, and Discard closes the window`, async ({}, testInfo) => {

@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
+  SHOWN_DOCUMENT,
   clickInEditor,
   clickTab,
   closeApp,
@@ -42,10 +43,10 @@ test(`toolbar heading button activates after switching back to a tab with a head
   // Tab 1: load a heading, click into it, verify heading1 is active
   await loadContent(page, `# Hello\n\nWorld`);
   await setWritingView(page);
-  const headingLine = page.locator(`#editor .md-heading1`);
+  const headingLine = page.locator(`.editor .md-heading1`);
   await clickInEditor(page, headingLine);
 
-  const h1Btn = page.locator(`.toolbar-button[data-button-id="heading1"]`);
+  const h1Btn = page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="heading1"]`);
   await expect(h1Btn).toHaveClass(/active/);
 
   // Open a new (empty) tab — heading1 should no longer be active
@@ -56,7 +57,7 @@ test(`toolbar heading button activates after switching back to a tab with a head
   // Switch back to the first tab and click the heading again
   await clickTab(app, 0);
   await page.waitForTimeout(300);
-  await clickInEditor(page, page.locator(`#editor .md-heading1`));
+  await clickInEditor(page, page.locator(`.editor .md-heading1`));
   await expect(h1Btn).toHaveClass(/active/);
 });
 
@@ -65,7 +66,7 @@ test(`cursor position is preserved across tab switch in writing mode`, async () 
   await setWritingView(page);
 
   // Click into the first line
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, firstLine);
   await page.waitForTimeout(200);
 
@@ -113,7 +114,7 @@ test(`cursor position is preserved across tab switch with inline formatting`, as
   await setWritingView(page);
 
   // Click into the first line
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, firstLine);
   await page.waitForTimeout(200);
 
@@ -164,7 +165,7 @@ test(`cursor position from real click is preserved across tab switch`, async () 
 
   // Click into the first line using real mouse coordinates,
   // slightly right of the left edge so we're definitely on text
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const box = await firstLine.boundingBox();
   if (!box) throw new Error(`first line not visible`);
   await page.mouse.move(box.x + 80, box.y + box.height / 2);
@@ -199,11 +200,11 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
   await loadContent(page, `Some **bold** and *italic* words`);
   await setWritingView(page);
 
-  const boldBtn = page.locator(`.toolbar-button[data-button-id="bold"]`);
-  const italicBtn = page.locator(`.toolbar-button[data-button-id="italic"]`);
+  const boldBtn = page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="bold"]`);
+  const italicBtn = page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="italic"]`);
 
   // Click into the bold text, verify bold is active
-  const line = page.locator(`#editor [data-node-id]`).first();
+  const line = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, line);
   const boldEl = line.locator(`strong`).first();
   await clickInEditor(page, boldEl);
@@ -217,7 +218,7 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
   // Switch back to the first tab, click the italic text
   await clickTab(app, 0);
   await page.waitForTimeout(300);
-  const lineAgain = page.locator(`#editor [data-node-id]`).first();
+  const lineAgain = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, lineAgain);
   const italicEl = lineAgain.locator(`em`).first();
   await clickInEditor(page, italicEl);
@@ -233,17 +234,20 @@ test(`the content area is not scrolled after switching tabs`, async () => {
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
   await expect.poll(async () => (await tabLabels(app)).length).toBe(count + 1);
   await page.evaluate(() => window.editorAPI?.setContent(`# Short\n\nText`));
-  await expect(page.locator(`#toc-sidebar .toc-active`)).toHaveCount(1);
+  await expect(page.locator(`${SHOWN_DOCUMENT} .toc-sidebar .toc-active`)).toHaveCount(1);
 
   await clickTab(app, 0);
   await page.waitForTimeout(300);
   await clickTab(app, -1);
   await page.waitForTimeout(300);
 
-  const scrolled = await page.evaluate(() => ({
-    app: document.getElementById(`app`)?.scrollTop,
-    wrapper: document.getElementById(`content-wrapper`)?.scrollTop,
-  }));
+  const scrolled = await page.evaluate(
+    (shown) => ({
+      app: document.getElementById(`app`)?.scrollTop,
+      wrapper: document.querySelector(shown)?.scrollTop,
+    }),
+    SHOWN_DOCUMENT,
+  );
   await clickTab(app, 0);
   await page.waitForTimeout(300);
   expect(scrolled).toEqual({ app: 0, wrapper: 0 });
@@ -253,10 +257,11 @@ test(`a hidden tab's page stays out of view after it grows`, async () => {
   await loadContent(page, `# Hidden\n\nText`);
   await setWritingView(page);
   const hidden = page.locator(`.editor`, { hasText: `Hidden` });
-  await expect(hidden).not.toHaveClass(/tab-hidden/);
+  const wrapper = page.locator(`.content-wrapper`, { has: hidden });
+  await expect(wrapper).not.toHaveClass(/tab-hidden/);
 
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
-  await expect.poll(() => hidden.evaluate((el) => el.classList.contains(`tab-hidden`))).toBe(true);
+  await expect.poll(() => wrapper.evaluate((el) => el.classList.contains(`tab-hidden`))).toBe(true);
 
   await hidden.evaluate((el) => {
     const block = document.createElement(`div`);
@@ -267,7 +272,9 @@ test(`a hidden tab's page stays out of view after it grows`, async () => {
 
   const overlap = await hidden.evaluate((el) => {
     const pageBox = el.getBoundingClientRect();
-    const view = /** @type {HTMLElement} */ (el.parentElement).getBoundingClientRect();
+    const view = /** @type {HTMLElement} */ (
+      document.getElementById(`app`)
+    ).getBoundingClientRect();
     const w = Math.min(pageBox.right, view.right) - Math.max(pageBox.left, view.left);
     const h = Math.min(pageBox.bottom, view.bottom) - Math.max(pageBox.top, view.top);
     return Math.max(0, w) * Math.max(0, h);
@@ -277,7 +284,7 @@ test(`a hidden tab's page stays out of view after it grows`, async () => {
 
 test(`closing the last tab shows the ToC of the new empty document`, async () => {
   const tabCount = async () => (await tabLabels(app)).length;
-  const tocLinks = page.locator(`#toc-sidebar .toc-link`);
+  const tocLinks = page.locator(`${SHOWN_DOCUMENT} .toc-sidebar .toc-link`);
   for (let count = await tabCount(); count > 1; count--) {
     await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
     await expect.poll(tabCount).toBe(count - 1);

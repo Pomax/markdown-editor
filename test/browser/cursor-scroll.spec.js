@@ -47,26 +47,26 @@ async function loadLoremFixture() {
 
 test(`placing the cursor on an off-screen node scrolls it into view`, async ({ page }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
   // Click into the editor to initialise it
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   // Load the lorem fixture so most of the document is off-screen
   const content = await loadLoremFixture();
   await page.evaluate((md) => window.editorAPI?.setContent(md), content);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
   // Scroll to the very top to ensure the target line is off-screen
   await page.evaluate(() => {
-    const container = document.getElementById(`editor-container`);
+    const container = document.querySelector(`.editor-container`);
     if (container) container.scrollTop = 0;
   });
   await page.waitForTimeout(100);
 
   // Verify the target line is NOT visible before we place the cursor
-  const targetLocator = page.locator(`#editor [data-node-id]`, {
+  const targetLocator = page.locator(`.editor [data-node-id]`, {
     hasText: TARGET_TEXT,
   });
   const beforeRect =
@@ -75,7 +75,7 @@ test(`placing the cursor on an off-screen node scrolls it into view`, async ({ p
     );
   const containerBox =
     /** @type {NonNullable<Awaited<ReturnType<import('@playwright/test').Locator['boundingBox']>>>} */ (
-      await page.locator(`#editor-container`).boundingBox()
+      await page.locator(`.editor-container`).boundingBox()
     );
   expect(beforeRect).toBeDefined();
   expect(containerBox).toBeDefined();
@@ -87,7 +87,7 @@ test(`placing the cursor on an off-screen node scrolls it into view`, async ({ p
   // Programmatically place the cursor on the target node, simulating
   // what session restore does.
   await page.evaluate((target) => {
-    const lines = document.querySelectorAll(`#editor [data-node-id]`);
+    const lines = document.querySelectorAll(`.editor [data-node-id]`);
     for (const line of lines) {
       if (line.textContent?.includes(target)) {
         const nodeId = line.getAttribute(`data-node-id`);

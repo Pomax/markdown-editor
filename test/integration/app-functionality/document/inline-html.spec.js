@@ -40,13 +40,13 @@ test(`clicking <strong> text does not destroy the content`, async () => {
   await page.waitForTimeout(200);
 
   // Defocus first: click the second paragraph.
-  const secondLine = page.locator(`#editor [data-node-id]`).nth(1);
+  const secondLine = page.locator(`.editor [data-node-id]`).nth(1);
   await clickInEditor(page, secondLine);
   await page.waitForTimeout(200);
 
   // Now click directly on the <strong> element in the first line,
   // using discrete mouse steps so selectionchange can interleave.
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const strong = firstLine.locator(`strong`);
   await expect(strong).toBeVisible();
   const box = await strong.boundingBox();
@@ -72,11 +72,11 @@ test(`clicking <em> text does not destroy the content`, async () => {
   await setWritingView(page);
   await page.waitForTimeout(200);
 
-  const secondLine = page.locator(`#editor [data-node-id]`).nth(1);
+  const secondLine = page.locator(`.editor [data-node-id]`).nth(1);
   await clickInEditor(page, secondLine);
   await page.waitForTimeout(200);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const em = firstLine.locator(`em`);
   await expect(em).toBeVisible();
   const emBox = await em.boundingBox();
@@ -102,7 +102,7 @@ test(`cursor offset is correct after view-mode switch with inline HTML`, async (
   await setWritingView(page);
 
   // Click on the last paragraph
-  const lastLine = page.locator(`#editor [data-node-id]`).last();
+  const lastLine = page.locator(`.editor [data-node-id]`).last();
   await clickInEditor(page, lastLine);
   await page.waitForTimeout(200);
 
@@ -127,7 +127,7 @@ test(`cursor offset is correct after view-mode switch with inline HTML`, async (
 test(`&nbsp; shows as a no-break space in writing view`, async () => {
   await loadContent(page, `a&nbsp;b`);
   await setWritingView(page);
-  const line = page.locator(`#editor [data-node-id]`).first();
+  const line = page.locator(`.editor [data-node-id]`).first();
   const text = await line.evaluate((el) => (el.querySelector(`.md-content`) ?? el).textContent);
   expect(text).toBe(`a b`);
 });
@@ -135,7 +135,7 @@ test(`&nbsp; shows as a no-break space in writing view`, async () => {
 test(`&#160; shows as a no-break space in writing view`, async () => {
   await loadContent(page, `&#160;`);
   await setWritingView(page);
-  const line = page.locator(`#editor [data-node-id]`).first();
+  const line = page.locator(`.editor [data-node-id]`).first();
   const text = await line.evaluate((el) => (el.querySelector(`.md-content`) ?? el).textContent);
   expect(text).toBe(` `);
 });
@@ -146,7 +146,7 @@ test(`&nbsp;, <br> and <span> in a table cell show in writing view`, async () =>
     `| a |\n|---|\n| &nbsp;&nbsp;weight<br><span style="border-top:1px solid black;">wing area</span> |`,
   );
   await setWritingView(page);
-  const cell = page.locator(`#editor td`).first();
+  const cell = page.locator(`.editor td`).first();
   expect(await cell.evaluate((el) => el.textContent)).toBe(`  weightwing area`);
   await expect(cell.locator(`br`)).toHaveCount(1);
   const span = cell.locator(`span`);

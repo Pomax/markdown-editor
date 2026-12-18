@@ -106,7 +106,7 @@ test.describe(`Strikethrough first word, toggle off`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickStrikethroughButton(page);
 
@@ -119,11 +119,11 @@ test.describe(`Strikethrough first word, toggle off`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickStrikethroughButton(page);
 
-    const firstLineAgain = page.locator(`#editor [data-node-id]`).first();
+    const firstLineAgain = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLineAgain, `text1`, `first`);
     await clickStrikethroughButton(page);
 
@@ -138,7 +138,7 @@ test.describe(`Strikethrough middle word, paragraph 1`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickStrikethroughButton(page);
 
@@ -151,11 +151,11 @@ test.describe(`Strikethrough middle word, paragraph 1`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickStrikethroughButton(page);
 
-    const firstLineAgain = page.locator(`#editor [data-node-id]`).first();
+    const firstLineAgain = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLineAgain, `text1`, `middle`);
     await clickStrikethroughButton(page);
 
@@ -170,7 +170,7 @@ test.describe(`Strikethrough first word, paragraph 2`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const secondLine = page.locator(`#editor [data-node-id]`).nth(1);
+    const secondLine = page.locator(`.editor [data-node-id]`).nth(1);
     await dblclickWord(page, secondLine, `text2`, `first`);
     await clickStrikethroughButton(page);
 
@@ -187,7 +187,7 @@ test.describe(`Strikethrough middle word, paragraph 2`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const secondLine = page.locator(`#editor [data-node-id]`).nth(1);
+    const secondLine = page.locator(`.editor [data-node-id]`).nth(1);
     await dblclickWord(page, secondLine, `text2`, `middle`);
     await clickStrikethroughButton(page);
 
@@ -204,7 +204,7 @@ test.describe(`Selection after strikethrough`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickStrikethroughButton(page);
 
@@ -215,7 +215,7 @@ test.describe(`Selection after strikethrough`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickStrikethroughButton(page);
 
@@ -279,7 +279,7 @@ test.describe(`Collapsed cursor — strikethrough word under caret`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await clickInsideWord(page, firstLine, `text1`, `middle`);
     await clickStrikethroughButton(page);
 
@@ -293,7 +293,7 @@ test.describe(`Collapsed cursor — strikethrough word under caret`, () => {
     await loadContent(page, struckContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await clickInsideWord(page, firstLine, `text1`, `middle`);
     await clickStrikethroughButton(page);
 

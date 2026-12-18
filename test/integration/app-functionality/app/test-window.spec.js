@@ -83,7 +83,7 @@ test(`the window title follows document.title`, async () => {
   }, readmePath);
   await expect.poll(windowTitle).toBe(`README.md - Markdown Editor`);
 
-  await clickInEditor(page, page.locator(`#editor [data-node-id]:visible`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]:visible`).first());
   await page.keyboard.type(`x`);
   await expect.poll(windowTitle).toBe(`README.md • - Markdown Editor`);
 });

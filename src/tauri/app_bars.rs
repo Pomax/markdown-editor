@@ -1742,7 +1742,7 @@ mod host {
         CallWindowProcW, CreateWindowExW, DefWindowProcW, GWLP_HINSTANCE, GWLP_WNDPROC,
         GetClientRect, GetCursorPos, GetWindowLongPtrW, HTCLIENT, IDC_ARROW, IDC_HAND, IDC_NO,
         IsWindowVisible, KillTimer, LWA_ALPHA, LoadCursorW, RegisterClassW, SIZE_MINIMIZED,
-        SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
+        SIZE_RESTORED, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
         SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
         WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP,
         WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE,
@@ -2328,9 +2328,11 @@ mod host {
         update_tooltip();
     }
 
-    /// The main window's procedure: its own, and once that has fitted the
-    /// webview to the resized window, the webview is moved between the
-    /// bars.
+    /// The main window's procedure: its own, and then the webview is put
+    /// between the bars. Its own fits the webview to the whole window on
+    /// a size message, but not on one for a minimized window, so the size
+    /// of a restored window is passed on as that of a minimized one, and
+    /// the webview gets one size for each resize.
     unsafe extern "system" fn main_procedure(
         hwnd: HWND,
         message: u32,
@@ -2339,9 +2341,14 @@ mod host {
     ) -> LRESULT {
         // Safe: the stored value is the procedure the window had, which
         // Windows gave as a pointer-sized integer.
+        let passed = if message == WM_SIZE && wparam.0 == SIZE_RESTORED as usize {
+            WPARAM(SIZE_MINIMIZED as usize)
+        } else {
+            wparam
+        };
         let result = unsafe {
             let wrapped: WNDPROC = std::mem::transmute(MAIN_PROCEDURE.load(Ordering::SeqCst));
-            CallWindowProcW(wrapped, hwnd, message, wparam, lparam)
+            CallWindowProcW(wrapped, hwnd, message, passed, lparam)
         };
         if message == WM_SIZE && wparam.0 != SIZE_MINIMIZED as usize {
             layout();

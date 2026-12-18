@@ -189,8 +189,8 @@ export class KeyboardHandler extends KeyboardHandlerData {
 
   /**
    * Executes an action from a shortcut by clicking the corresponding
-   * toolbar button, so that keyboard shortcuts and button clicks share
-   * a single code path.
+   * toolbar button of the document the editor draws, so that keyboard
+   * shortcuts and button clicks share a single code path.
    * @param {string} action - The action to execute
    */
   executeAction(action) {
@@ -207,7 +207,9 @@ export class KeyboardHandler extends KeyboardHandlerData {
     }
 
     const button = /** @type {HTMLElement | undefined} */ (
-      document.querySelector(`.toolbar-button[data-button-id="${actionValue}"]`) ?? undefined
+      this.editor.container
+        .closest(`.document-area`)
+        ?.querySelector(`.toolbar-button[data-button-id="${actionValue}"]`) ?? undefined
     );
     if (button) {
       button.click();

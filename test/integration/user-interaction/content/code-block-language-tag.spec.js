@@ -37,14 +37,14 @@ test.describe(`Code-block language tag dialog`, () => {
   test(`single click on language tag opens dialog even when code block is not focused`, async () => {
     await loadContent(page, `some text\n\n\`\`\`js\ncode\n\`\`\``);
     // Click the paragraph first so the code block is NOT focused.
-    await page.locator(`#editor .md-paragraph`).first().click();
+    await page.locator(`.editor .md-paragraph`).first().click();
 
     // Use low-level mouse events with a pause between mousedown and
     // mouseup so that the browser's selectionchange event fires and
     // the writing-mode re-render runs (destroying the original span)
     // before the click event arrives — reproducing the real two-click
     // bug where the span is gone by the time handleClick inspects it.
-    const topTag = page.locator(`#editor [data-lang].top`);
+    const topTag = page.locator(`.editor [data-lang].top`);
     const box = /** @type {NonNullable<Awaited<ReturnType<typeof topTag.boundingBox>>>} */ (
       await topTag.boundingBox()
     );
@@ -64,7 +64,7 @@ test.describe(`Code-block language tag dialog`, () => {
 
   test(`clicking the language tag opens the code-language dialog`, async () => {
     await loadContent(page, `\`\`\`js\ncode\n\`\`\``);
-    const topTag = page.locator(`#editor [data-lang].top`);
+    const topTag = page.locator(`.editor [data-lang].top`);
     await topTag.click();
     const dialog = page.locator(`.code-language-dialog`);
     await expect(dialog).toBeVisible();
@@ -75,7 +75,7 @@ test.describe(`Code-block language tag dialog`, () => {
 
   test(`dialog is pre-filled with the current language`, async () => {
     await loadContent(page, `\`\`\`python\ncode\n\`\`\``);
-    await page.locator(`#editor [data-lang].top`).click();
+    await page.locator(`.editor [data-lang].top`).click();
     const input = page.locator(`#code-language-input`);
     await expect(input).toHaveValue(`python`);
     await page.locator(`.code-language-btn--cancel`).click();
@@ -83,12 +83,12 @@ test.describe(`Code-block language tag dialog`, () => {
 
   test(`submitting a new language updates the code block`, async () => {
     await loadContent(page, `\`\`\`js\ncode\n\`\`\``);
-    await page.locator(`#editor [data-lang].top`).click();
+    await page.locator(`.editor [data-lang].top`).click();
     const input = page.locator(`#code-language-input`);
     await input.fill(`typescript`);
     await page.locator(`.code-language-btn--insert`).click();
     // The tag should now show "typescript"
-    const tags = page.locator(`#editor .md-code-block [data-lang]`);
+    const tags = page.locator(`.editor .md-code-block [data-lang]`);
     await expect(tags.nth(0)).toHaveText(`typescript`);
     await expect(tags.nth(1)).toHaveText(`typescript`);
     // And the markdown should be updated
@@ -98,12 +98,12 @@ test.describe(`Code-block language tag dialog`, () => {
 
   test(`submitting empty string clears the language`, async () => {
     await loadContent(page, `\`\`\`js\ncode\n\`\`\``);
-    await page.locator(`#editor [data-lang].top`).click();
+    await page.locator(`.editor [data-lang].top`).click();
     const input = page.locator(`#code-language-input`);
     await input.fill(``);
     await page.locator(`.code-language-btn--insert`).click();
     // Tags should now show placeholder
-    const tags = page.locator(`#editor .md-code-block [data-lang]`);
+    const tags = page.locator(`.editor .md-code-block [data-lang]`);
     await expect(tags.nth(0)).toHaveText(`lang`);
     await expect(tags.nth(0)).toHaveClass(/empty/);
     // Markdown should have bare fences
@@ -114,16 +114,16 @@ test.describe(`Code-block language tag dialog`, () => {
   test(`cursor offset is correct in source view after changing language in writing view`, async () => {
     await loadContent(page, `\`\`\`js\ncode\n\`\`\``);
     // Wait for the code block to render with expected content
-    await expect(page.locator(`#editor .md-code-block .md-content`)).toHaveText(`code`);
-    await clickInEditor(page, page.locator(`#editor .md-code-block .md-content`));
+    await expect(page.locator(`.editor .md-code-block .md-content`)).toHaveText(`code`);
+    await clickInEditor(page, page.locator(`.editor .md-code-block .md-content`));
     // Read the cursor offset wherever the click landed
     const offsetBefore = await page.evaluate(() => {
       return /** @type {any} */ (window).__editor?.syntaxTree?.treeCursor?.offset;
     });
     expect(offsetBefore).toBeDefined();
     // Open the language dialog and change the language
-    await expect(page.locator(`#editor [data-lang].top`)).toBeVisible();
-    await page.locator(`#editor [data-lang].top`).click({ force: true });
+    await expect(page.locator(`.editor [data-lang].top`)).toBeVisible();
+    await page.locator(`.editor [data-lang].top`).click({ force: true });
     const input = page.locator(`#code-language-input`);
     await expect(input).toBeVisible();
     await input.fill(`python`);
@@ -136,7 +136,7 @@ test.describe(`Code-block language tag dialog`, () => {
     // offset maps to selectionStart === 10 + offset.
     await setSourceView(page);
     const cursorPos = await page
-      .locator(`#editor textarea`)
+      .locator(`.editor textarea`)
       .evaluate((/** @type {HTMLTextAreaElement} */ el) => el.selectionStart);
     expect(cursorPos).toBe(10 + offsetBefore);
   });
@@ -146,7 +146,7 @@ test.describe(`Code-block language tag dialog`, () => {
 
     // Click inside the code content using real mouse coordinates,
     // the same way a user would — no keyboard navigation.
-    const codeContent = page.locator(`#editor .md-code-block .md-content`);
+    const codeContent = page.locator(`.editor .md-code-block .md-content`);
     const box = /** @type {NonNullable<Awaited<ReturnType<typeof codeContent.boundingBox>>>} */ (
       await codeContent.boundingBox()
     );
@@ -161,7 +161,7 @@ test.describe(`Code-block language tag dialog`, () => {
     expect(offsetBefore).toBeGreaterThan(0);
 
     // Open the language dialog and change the language.
-    await page.locator(`#editor [data-lang].top`).click();
+    await page.locator(`.editor [data-lang].top`).click();
     const input = page.locator(`#code-language-input`);
     await input.fill(`python`);
     await page.locator(`.code-language-btn--insert`).click();
@@ -177,7 +177,7 @@ test.describe(`Code-block language tag dialog`, () => {
     await loadContent(page, `\`\`\`js\nhello world\n\`\`\``);
 
     // Click inside the code content to place the cursor first.
-    const codeContent = page.locator(`#editor .md-code-block .md-content`);
+    const codeContent = page.locator(`.editor .md-code-block .md-content`);
     const box = /** @type {NonNullable<Awaited<ReturnType<typeof codeContent.boundingBox>>>} */ (
       await codeContent.boundingBox()
     );
@@ -205,7 +205,7 @@ test.describe(`Code-block language tag dialog`, () => {
     expect(rangeBefore.startOffset).not.toBe(rangeBefore.endOffset);
 
     // Open the language dialog and change the language.
-    await page.locator(`#editor [data-lang].top`).click();
+    await page.locator(`.editor [data-lang].top`).click();
     const input = page.locator(`#code-language-input`);
     await input.fill(`python`);
     await page.locator(`.code-language-btn--insert`).click();
@@ -221,13 +221,13 @@ test.describe(`Code-block language tag dialog`, () => {
 
   test(`clicking placeholder lang tag on a bare code block opens the dialog empty`, async () => {
     await loadContent(page, `\`\`\`\ncode\n\`\`\``);
-    await page.locator(`#editor [data-lang].top`).click();
+    await page.locator(`.editor [data-lang].top`).click();
     const input = page.locator(`#code-language-input`);
     await expect(input).toHaveValue(``);
     // Set a language
     await input.fill(`ruby`);
     await page.locator(`.code-language-btn--insert`).click();
-    const tags = page.locator(`#editor .md-code-block [data-lang]`);
+    const tags = page.locator(`.editor .md-code-block [data-lang]`);
     await expect(tags.nth(0)).toHaveText(`ruby`);
     const md = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
     expect(md).toContain(`\`\`\`ruby`);

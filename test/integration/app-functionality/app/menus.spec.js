@@ -71,7 +71,7 @@ let page;
 
 test.beforeAll(async () => {
   ({ app, page } = await launchApp());
-  await page.waitForSelector(`#editor`);
+  await page.waitForSelector(`.editor`);
 });
 
 test.afterAll(async () => {
@@ -287,7 +287,7 @@ async function settle() {
 async function cursorAtEnd() {
   await loadContent(page, `Start`);
   await setWritingView(page);
-  await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
   await page.keyboard.press(`End`);
   await settle();
 }
@@ -389,7 +389,7 @@ test(`New adds a tab and Close removes it`, async () => {
 });
 
 test(`Writing View and Source View switch the view mode`, async () => {
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await app.menu.click([`View`, `Source View`]);
   await expect(editor).toHaveAttribute(`data-view-mode`, `source`);
   await app.menu.click([`View`, `Writing View`]);
@@ -422,7 +422,7 @@ for (const { state, withShiftZ } of REDO_SETTINGS) {
     try {
       await loadContent(page, `Start`);
       await setWritingView(page);
-      await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+      await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
       await page.keyboard.press(`End`);
       await page.keyboard.type(` more`);
       await expect.poll(() => editorContent()).toContain(`Start more`);
@@ -441,7 +441,7 @@ for (const { state, withShiftZ } of REDO_SETTINGS) {
 test(`Select All selects the editor's content`, async () => {
   await loadContent(page, `Alpha beta gamma`);
   await setWritingView(page);
-  await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
   await app.menu.click([`Edit`, `Select All`]);
   await expect.poll(() => selectionText()).toContain(`Alpha beta gamma`);
 });

@@ -36,13 +36,13 @@ test.afterAll(async () => {
 test(`a click and typing on the real mouse and keyboard reach the editor`, async () => {
   await loadContent(page, `start`);
   runner(`focus`, app.pid);
-  const point = await clientPoint(page.locator(`#editor [data-node-id]`).first());
+  const point = await clientPoint(page.locator(`.editor [data-node-id]`).first());
   runner(`click`, app.pid, point.x, point.y);
   runner(`keys`, app.pid, `End`);
   runner(`type`, app.pid, ` typed`);
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
-    .toBe(`start typed`);
+    .toBe(`start typed\n`);
 });
 
 /**
@@ -52,7 +52,7 @@ test(`a click and typing on the real mouse and keyboard reach the editor`, async
  */
 function textBeforeCaret() {
   return page.evaluate(() => {
-    const editor = document.querySelector(`#editor`);
+    const editor = document.querySelector(`.editor`);
     const selection = window.getSelection();
     if (!editor || !selection?.anchorNode || !selection.isCollapsed) return undefined;
     const range = document.createRange();
@@ -79,7 +79,7 @@ test(`the right arrow key at the end of a link moves the cursor to the next line
   await expect
     .poll(() =>
       page.evaluate((id) => {
-        const line = document.querySelector(`#editor [data-node-id="${id}"]`);
+        const line = document.querySelector(`.editor [data-node-id="${id}"]`);
         const selection = window.getSelection();
         return !!line && !!selection?.isCollapsed && line.contains(selection.anchorNode);
       }, next),

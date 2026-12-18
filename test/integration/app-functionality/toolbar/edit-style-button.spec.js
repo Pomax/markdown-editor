@@ -387,7 +387,7 @@ for (const setting of REDO_SETTINGS) {
     await chooseRedoKey(setting.withShiftZ);
     try {
       await loadContent(page, `# Title\n\nText`);
-      await clickInEditor(page, page.locator(`#editor p`, { hasText: `Text` }));
+      await clickInEditor(page, page.locator(`.editor p`, { hasText: `Text` }));
       await page.keyboard.press(END);
       await page.keyboard.type(` more`);
       await openPanel();
@@ -506,7 +506,7 @@ test(`the document can be scrolled and clicked while the panel is open`, async (
   await defocusEditor(page);
   await openPanel();
 
-  const target = await page.locator(`#editor p`, { hasText: /^Paragraph 2$/ }).boundingBox();
+  const target = await page.locator(`.editor p`, { hasText: /^Paragraph 2$/ }).boundingBox();
   if (!target) throw new Error(`the paragraph must be visible`);
   await page.mouse.click(target.x + 5, target.y + target.height / 2);
   await expect
@@ -515,7 +515,7 @@ test(`the document can be scrolled and clicked while the panel is open`, async (
     )
     .toBe(`Paragraph 2`);
 
-  const scroller = page.locator(`#editor-container`);
+  const scroller = page.locator(`.editor-container`);
   const start = await scroller.evaluate((el) => el.scrollTop);
   await page.keyboard.press(`PageDown`);
   await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(start);
@@ -547,21 +547,21 @@ test(`switching to source view closes the panel`, async () => {
   await loadContent(page, `# Title\n\nText`);
   await openPanel();
   await clickTopRowButton(app, `view-switch`);
-  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
+  await page.locator(`.editor[data-view-mode="source"]`).waitFor();
   await expectPanelClosed();
 });
 
 test(`source view shows the style block between the title and the rest of the document`, async () => {
   await loadContent(page, `# Title\n\nText\n\n<style>\na { b: c; }\n</style>`);
   await setSourceView(page);
-  await expect(page.locator(`#editor textarea`)).toHaveValue(
+  await expect(page.locator(`.editor textarea`)).toHaveValue(
     `# Title\n\n<style>\na { b: c; }\n</style>\n\nText\n`,
   );
 });
 
 test(`a style block pasted in writing view is merged into the style node in document order`, async () => {
   await loadContent(page, `# Title\n\n<style>\na { b: 1; }\n</style>\n\nText`);
-  await clickInEditor(page, page.locator(`#editor p`, { hasText: `Text` }));
+  await clickInEditor(page, page.locator(`.editor p`, { hasText: `Text` }));
   await page.keyboard.press(END);
   await page.evaluate(() => {
     const data = new DataTransfer();

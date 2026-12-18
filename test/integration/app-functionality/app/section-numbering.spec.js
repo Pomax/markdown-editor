@@ -51,7 +51,7 @@ async function numberingItems() {
  */
 function tocNumbers() {
   return page
-    .locator(`#toc-sidebar .toc-link`)
+    .locator(`.toc-sidebar .toc-link`)
     .evaluateAll((links) =>
       links.map((link) => /** @type {HTMLElement} */ (link).dataset.number ?? ``),
     );
@@ -71,7 +71,7 @@ function beforeContent(locator) {
  * @returns {Promise<boolean>}
  */
 async function tocNumberShows() {
-  const content = await beforeContent(page.locator(`#toc-sidebar .toc-link`, { hasText: `First` }));
+  const content = await beforeContent(page.locator(`.toc-sidebar .toc-link`, { hasText: `First` }));
   return content !== `none` && content !== `normal`;
 }
 
@@ -80,7 +80,7 @@ async function tocNumberShows() {
  * @returns {Promise<boolean>}
  */
 async function headingNumberShows() {
-  const content = await beforeContent(page.locator(`#editor h3`, { hasText: `Inner` }));
+  const content = await beforeContent(page.locator(`.editor h3`, { hasText: `Inner` }));
   return content.includes(`counter(h3)`);
 }
 
@@ -124,9 +124,9 @@ test(`by default the headings and the ToC show their section numbers, the ToC's 
   await expect.poll(tocNumbers).toEqual([``, `1`, `1.1`, `2`, `2.1`, `2.1.1`]);
   expect(await tocNumberShows()).toBe(true);
   expect(
-    await beforeContent(page.locator(`#toc-sidebar .toc-link`, { hasText: `First` })),
+    await beforeContent(page.locator(`.toc-sidebar .toc-link`, { hasText: `First` })),
   ).toContain(`) `);
-  expect(await beforeContent(page.locator(`#editor h3`, { hasText: `Inner` }))).toContain(
+  expect(await beforeContent(page.locator(`.editor h3`, { hasText: `Inner` }))).toContain(
     `counter(h2)`,
   );
   expect(await headingNumberShows()).toBe(true);

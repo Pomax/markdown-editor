@@ -7,11 +7,8 @@ import { LinkModal } from '../../editor/content-types/link/link-modal.js';
 import { mediaData } from '../../editor/content-types/media/media-helper.js';
 import { TableModal } from '../../editor/content-types/table/table-modal.js';
 import { toolbarPosition } from '../preferences/preferences-modal.js';
-import { StyleEditorWindow } from '../style-editor/style-editor-window.js';
 import { ToolbarButton } from './toolbar-button.js';
 import { ToolbarData } from '../../editor/types.js';
-
-const { pageToBackendBridge } = window;
 
 /**
  * Toolbar component for the markdown editor.
@@ -333,14 +330,6 @@ export class Toolbar extends ToolbarData {
    * Initializes the toolbar.
    */
   initialize() {
-    // The window for the document's CSS, which the app's Edit Style button
-    // opens and closes
-    this.styleEditor = new StyleEditorWindow(this.editor);
-    this.setViewMode(this.editor.viewMode);
-
-    // The app's view switch and the view shortcut switch the view
-    document.addEventListener(`view:toggle`, () => this.toggleViewMode());
-
     // Toolbar, in the document area
     this.toolbarElement = document.createElement(`div`);
     this.toolbarElement.className = `toolbar`;
@@ -363,54 +352,28 @@ export class Toolbar extends ToolbarData {
 
     this.documentArea.appendChild(this.toolbarElement);
     this.trackScrollbarWidth();
-    new ResizeObserver(() => this.updateSize()).observe(this.toolbarElement);
+    const sizeObserver = new ResizeObserver(() => this.updateSize());
+    sizeObserver.observe(this.toolbarElement);
+    this.observers.push(sizeObserver);
     this.updateSize();
 
-    // Listen for selection changes on document so tab switches
-    // (which swap editor.container) keep working.
-    document.addEventListener(
-      `editor:selectionchange`,
-      /** @type {EventListener} */ (this.handleSelectionChange.bind(this)),
-    );
+    // Listen for selection changes on document, where the editor
+    // reports them for the document it draws.
+    this.selectionHandler = /** @type {EventListener} */ (this.handleSelectionChange.bind(this));
+    document.addEventListener(`editor:selectionchange`, this.selectionHandler);
 
     // Initial state
     this.updateButtonStates(undefined);
   }
 
   /**
-   * The order in which modes cycle when the view is switched.
-   * @type {ViewMode[]}
+   * Stops following the editor and the sizes in the document area. Call
+   * this when the toolbar's document closes.
    */
-  static VIEW_MODE_CYCLE = [`writing`, `source`];
-
-  /**
-   * The mode the view switches to from a mode.
-   * @param {string} mode
-   * @returns {ViewMode}
-   */
-  static nextViewMode(mode) {
-    const cycle = Toolbar.VIEW_MODE_CYCLE;
-    return cycle[(cycle.indexOf(/** @type {ViewMode} */ (mode)) + 1) % cycle.length];
-  }
-
-  /**
-   * Switches the editor to the view after the one it shows.
-   */
-  async toggleViewMode() {
-    const newMode = Toolbar.nextViewMode(this.editor.viewMode);
-    await this.editor.setViewMode(newMode);
-    this.setViewMode(newMode);
-  }
-
-  /**
-   * Tells the app the view mode, which its view switch and its Edit Style
-   * button follow, and closes the Edit Style window in any view but the
-   * writing view. Call this after the view mode changes.
-   * @param {string} mode
-   */
-  setViewMode(mode) {
-    pageToBackendBridge.notifyViewMode(mode);
-    if (mode !== `writing`) this.styleEditor.close();
+  destroy() {
+    document.removeEventListener(`editor:selectionchange`, this.selectionHandler);
+    for (const observer of this.observers) observer.disconnect();
+    this.observers = [];
   }
 
   /**
@@ -540,10 +503,12 @@ export class Toolbar extends ToolbarData {
   }
 
   /**
-   * Handles selection changes in the editor.
+   * Handles selection changes in the editor, while the editor draws the
+   * document this toolbar is the button bar of.
    * @param {CustomEvent} event - The selection change event
    */
   handleSelectionChange(event) {
+    if (!this.documentArea.contains(this.editor.container)) return;
     const { node } = event.detail;
     this.updateButtonStates(node);
   }
@@ -659,13 +624,15 @@ export class Toolbar extends ToolbarData {
    * the part of the document area the scrollbar leaves.
    */
   trackScrollbarWidth() {
-    const scroller = this.documentArea.querySelector(`#editor-container`);
+    const scroller = this.documentArea.querySelector(`.editor-container`);
     if (!(scroller instanceof HTMLElement)) return;
     const update = () => {
       const width = scroller.offsetWidth - scroller.clientWidth;
       this.documentArea.style.setProperty(`--scrollbar-width`, `${width}px`);
     };
-    new ResizeObserver(update).observe(scroller);
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    this.observers.push(observer);
     update();
   }
 

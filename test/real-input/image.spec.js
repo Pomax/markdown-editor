@@ -43,14 +43,14 @@ test(`an image picked with Browse and put in with Insert is shown`, async ({}, t
   fs.copyFileSync(path.join(projectRoot, `test`, `fixtures`, `image.png`), imagePath);
   await app.setFileDialogResult(imagePath);
   await loadContent(page, `picture`);
-  await clickElement(app, page.locator(`#editor [data-node-id]`).first());
+  await clickElement(app, page.locator(`.editor [data-node-id]`).first());
   runner(`keys`, app.pid, `End`, `Control+Shift+I`);
   await expect(page.locator(`.image-dialog[open]`)).toHaveCount(1);
   await clickElement(app, page.locator(`.image-browse-btn`));
   await expect(page.locator(`#image-src`)).toHaveValue(imagePath);
   await clickElement(app, page.locator(`.image-btn--insert`));
   await expect(page.locator(`.image-dialog[open]`)).toHaveCount(0);
-  const image = page.locator(`#editor img`);
+  const image = page.locator(`.editor img`);
   await expect(image).toHaveCount(1);
   await expect
     .poll(() => image.evaluate((/** @type {HTMLImageElement} */ img) => img.naturalWidth))
@@ -70,7 +70,7 @@ test(`the paragraph holding an image that does not load, selected with Shift+Hom
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const line = document.querySelector(`#editor p.md-paragraph:has(img)`);
+        const line = document.querySelector(`.editor p.md-paragraph:has(img)`);
         const selection = window.getSelection();
         return !!line && !!selection?.isCollapsed && line.contains(selection.anchorNode);
       }),
@@ -80,7 +80,7 @@ test(`the paragraph holding an image that does not load, selected with Shift+Hom
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const line = document.querySelector(`#editor p.md-paragraph:has(img)`);
+        const line = document.querySelector(`.editor p.md-paragraph:has(img)`);
         const img = line?.querySelector(`img`);
         const selection = window.getSelection();
         if (!line || !img || !selection || selection.rangeCount === 0) return false;
@@ -94,5 +94,5 @@ test(`the paragraph holding an image that does not load, selected with Shift+Hom
     )
     .toBe(true);
   runner(`keys`, app.pid, `Delete`);
-  await expect.poll(() => page.evaluate(() => window.editorAPI?.getContent())).toBe(`text`);
+  await expect.poll(() => page.evaluate(() => window.editorAPI?.getContent())).toBe(`text\n`);
 });

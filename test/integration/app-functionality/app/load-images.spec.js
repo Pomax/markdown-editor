@@ -28,12 +28,12 @@ test(`images in a loaded markdown file resolve and load successfully`, async () 
   const { app, page } = await launchApp([testFile]);
 
   // Wait for the editor to finish rendering the loaded document.
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
   // The app defaults to writing mode, so unfocused image nodes render
   // as <img> elements.  Wait for at least one to appear (the document
   // has many images).
-  const images = page.locator(`#editor img`);
+  const images = page.locator(`.editor img`);
   await expect(images.first()).toBeVisible({ timeout: 10_000 });
 
   const count = await images.count();
@@ -43,7 +43,7 @@ test(`images in a loaded markdown file resolve and load successfully`, async () 
   // check naturalWidth.
   await page.evaluate(() =>
     Promise.all(
-      [...document.querySelectorAll(`#editor img`)].map((img) =>
+      [...document.querySelectorAll(`.editor img`)].map((img) =>
         /** @type {HTMLImageElement} */ (img).complete
           ? Promise.resolve()
           : new Promise((r) => {
@@ -70,14 +70,14 @@ test(`relative video, audio and source sources in a loaded markdown file load fr
   test.setTimeout(60_000);
 
   const { app, page } = await launchApp([path.join(projectRoot, `test`, `fixtures`, `media.md`)]);
-  await page.waitForSelector(`#editor [data-node-id]`);
-  await expect(page.locator(`#editor video, #editor audio`)).toHaveCount(5);
+  await page.waitForSelector(`.editor [data-node-id]`);
+  await expect(page.locator(`.editor video, .editor audio`)).toHaveCount(5);
 
   await expect
     .poll(
       () =>
         page.evaluate(() =>
-          [...document.querySelectorAll(`#editor video, #editor audio`)]
+          [...document.querySelectorAll(`.editor video, .editor audio`)]
             .filter(
               (media) =>
                 /** @type {HTMLMediaElement} */ (media).readyState < HTMLMediaElement.HAVE_METADATA,
@@ -95,8 +95,8 @@ test(`video and audio elements render with controls, at most as wide as the page
   test.setTimeout(60_000);
 
   const { app, page } = await launchApp([path.join(projectRoot, `test`, `fixtures`, `media.md`)]);
-  await page.waitForSelector(`#editor [data-node-id]`);
-  const media = page.locator(`#editor video, #editor audio`);
+  await page.waitForSelector(`.editor [data-node-id]`);
+  const media = page.locator(`.editor video, .editor audio`);
   await expect(media).toHaveCount(5);
 
   const shown = await media.evaluateAll((elements) =>
@@ -125,8 +125,8 @@ test(`video and audio that cannot load their file are tinted, and those that can
   test.setTimeout(60_000);
 
   const { app, page } = await launchApp([missingFiles]);
-  await page.waitForSelector(`#editor [data-node-id]`);
-  const media = page.locator(`#editor video, #editor audio`);
+  await page.waitForSelector(`.editor [data-node-id]`);
+  const media = page.locator(`.editor video, .editor audio`);
   await expect(media).toHaveCount(3);
 
   await expect
@@ -146,8 +146,8 @@ test(`an image that cannot load shows the image-not-found placeholder, and one t
   test.setTimeout(60_000);
 
   const { app, page } = await launchApp([missingFiles]);
-  await page.waitForSelector(`#editor [data-node-id]`);
-  const images = page.locator(`#editor img`);
+  await page.waitForSelector(`.editor [data-node-id]`);
+  const images = page.locator(`.editor img`);
   await expect(images).toHaveCount(2);
 
   await expect
@@ -208,9 +208,9 @@ test(`the HTML elements of the document DOCUMENT names render as the HTML they w
   expect(written.length).toBeGreaterThan(0);
 
   const { app, page } = await launchApp([String(named)]);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const elements = page.locator(`#editor [data-html-block-id]`);
+  const elements = page.locator(`.editor [data-html-block-id]`);
   await expect(elements).toHaveCount(written.length);
   for (let i = 0; i < written.length; i++) {
     const element = elements.nth(i);

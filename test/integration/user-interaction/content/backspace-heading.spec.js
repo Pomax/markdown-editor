@@ -10,9 +10,9 @@ const heading = `# main`;
 
 test(`typing "# main" then backspace 6 times results in empty document`, async () => {
   const { app, page } = await launchApp();
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
   for (const char of heading) {
     await page.keyboard.type(char);

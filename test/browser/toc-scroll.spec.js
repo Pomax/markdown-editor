@@ -30,7 +30,7 @@ test(`clicking a TOC link scrolls the heading to the top of the editor container
   page,
 }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
   // Build a document with enough content to force scrolling:
   // An h1, many paragraphs, then an h2 that will be off-screen.
@@ -40,13 +40,13 @@ test(`clicking a TOC link scrolls the heading to the top of the editor container
   for (let i = 0; i < 60; i++) lines.push(`More content ${i + 1}`);
 
   await page.evaluate((md) => window.editorAPI?.setContent(md), lines.join(`\n`));
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
   // Wait for the TOC to pick up the headings
-  await page.waitForSelector(`#toc-sidebar .toc-link`);
+  await page.waitForSelector(`.toc-sidebar .toc-link`);
 
   // Find the TOC link for "Second Heading"
-  const tocLink = page.locator(`#toc-sidebar .toc-link`, { hasText: `Second Heading` });
+  const tocLink = page.locator(`.toc-sidebar .toc-link`, { hasText: `Second Heading` });
   await expect(tocLink).toBeVisible();
 
   // Click the TOC link
@@ -59,7 +59,7 @@ test(`clicking a TOC link scrolls the heading to the top of the editor container
   // We measure the heading's top relative to the container's top:
   // it should be ≈ 0 (within a tolerance for browser scroll adjustments).
   const offset = await page.evaluate(() => {
-    const container = document.getElementById(`editor-container`);
+    const container = document.querySelector(`.editor-container`);
     const heading = document.querySelector(`.md-heading2`);
     if (!container || !heading) return;
     const containerRect = container.getBoundingClientRect();
@@ -75,7 +75,7 @@ test(`clicking a TOC link scrolls the heading to the top of the editor container
 
 test(`TOC lists h4 headings nested under their h3`, async ({ page }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
   const md = [
     `# Level One`,
@@ -86,12 +86,12 @@ test(`TOC lists h4 headings nested under their h3`, async ({ page }) => {
   ].join(`\n`);
 
   await page.evaluate((content) => window.editorAPI?.setContent(content), md);
-  await page.waitForSelector(`#toc-sidebar .toc-link`);
+  await page.waitForSelector(`.toc-sidebar .toc-link`);
 
-  const h4Link = page.locator(`#toc-sidebar .toc-level-3 > .toc-list > .toc-level-4 > .toc-link`);
+  const h4Link = page.locator(`.toc-sidebar .toc-level-3 > .toc-list > .toc-level-4 > .toc-link`);
   await expect(h4Link).toHaveCount(1);
   await expect(h4Link).toHaveText(`Level Four`);
 
-  const h5Link = page.locator(`#toc-sidebar .toc-link`, { hasText: `Level Five` });
+  const h5Link = page.locator(`.toc-sidebar .toc-link`, { hasText: `Level Five` });
   await expect(h5Link).toHaveCount(0);
 });

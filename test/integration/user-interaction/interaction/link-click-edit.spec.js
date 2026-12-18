@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
+  SHOWN_DOCUMENT,
   activeTabLabel,
   clickInEditor,
   closeApp,
@@ -141,7 +142,7 @@ test.describe(`Link click-to-edit`, () => {
     await expect(dialog).toBeVisible();
 
     // The editor content should still be present
-    const editorVisible = await page.locator(`#editor`).isVisible();
+    const editorVisible = await page.locator(`.editor`).isVisible();
     expect(editorVisible).toBe(true);
 
     // Cancel
@@ -201,7 +202,7 @@ test.describe(`Link with nested formatting`, () => {
  * @returns {import('@playwright/test').Locator}
  */
 function shown(selector) {
-  return page.locator(`.editor:not(.tab-hidden) ${selector}`);
+  return page.locator(`${SHOWN_DOCUMENT} .editor ${selector}`);
 }
 
 /**

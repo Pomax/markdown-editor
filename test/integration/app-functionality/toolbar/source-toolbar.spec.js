@@ -48,7 +48,7 @@ test.beforeEach(async () => {
  * @returns {Promise<string>}
  */
 async function getTextareaValue(pg) {
-  return pg.locator(`#editor.source-view-v2 textarea`).inputValue();
+  return pg.locator(`.editor.source-view-v2 textarea`).inputValue();
 }
 
 /**
@@ -66,7 +66,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await loadContent(page, readmeContent);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     // Select the first 5 characters of the textarea
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 7));
@@ -83,7 +83,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await loadContent(page, `make this italic`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 9));
 
@@ -97,7 +97,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await loadContent(page, `strike this out`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(7, 11));
 
@@ -111,7 +111,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await loadContent(page, `make this code`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 9));
 
@@ -125,7 +125,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await loadContent(page, `H2O`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(1, 2));
 
@@ -139,7 +139,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     await loadContent(page, `x2`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(1, 2));
 
@@ -163,7 +163,7 @@ test.describe(`Source toolbar — inline formatting via button click`, () => {
     test(`${buttonId} button on ${partly} formats all of it, and clicking again removes that`, async () => {
       await loadContent(page, partly);
       await setSourceView(page);
-      const textarea = page.locator(`#editor.source-view-v2 textarea`);
+      const textarea = page.locator(`.editor.source-view-v2 textarea`);
       await textarea.focus();
       await textarea.evaluate(
         (/** @type {HTMLTextAreaElement} */ el, length) => el.setSelectionRange(0, length),
@@ -183,7 +183,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `plain paragraph`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
 
@@ -197,7 +197,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `plain paragraph`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
 
@@ -211,7 +211,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `plain paragraph`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
 
@@ -225,7 +225,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `plain paragraph`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
 
@@ -239,7 +239,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `## a heading`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 5));
 
@@ -253,7 +253,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `a quote`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
 
@@ -267,7 +267,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `> > a quote`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 6));
 
@@ -280,7 +280,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `> a heading`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(4, 4));
 
@@ -293,7 +293,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `> # a heading`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 6));
 
@@ -306,7 +306,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `a list item`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
 
@@ -320,7 +320,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `a numbered item`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
 
@@ -334,7 +334,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `a task`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
 
@@ -348,7 +348,7 @@ test.describe(`Source toolbar — block formatting via button click`, () => {
     await loadContent(page, `some code`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
 
@@ -364,7 +364,7 @@ test.describe(`Source toolbar — collapsed cursor formatting`, () => {
     await loadContent(page, `bold this word`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(7, 7));
 
@@ -378,7 +378,7 @@ test.describe(`Source toolbar — collapsed cursor formatting`, () => {
     await loadContent(page, `italic this word`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(9, 9));
 
@@ -394,7 +394,7 @@ test.describe(`Source toolbar — README.md content`, () => {
     await loadContent(page, readmeContent);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
 
     // Select the text of the README's first node

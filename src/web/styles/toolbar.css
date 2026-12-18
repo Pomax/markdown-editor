@@ -111,7 +111,7 @@
     }
 }
 
-#document-area {
+.document-area {
     &:has(> .toolbar.docked:is([data-position="top"], [data-position="bottom"])) {
         flex-direction: column;
     }

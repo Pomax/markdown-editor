@@ -44,7 +44,7 @@ test.afterAll(async () => {
  */
 async function load(content) {
   await page.evaluate((markdown) => window.editorAPI?.setContent(markdown), content);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
   await setWritingView(page);
 }
 
@@ -69,7 +69,7 @@ for (const [kind, name, key] of [
 ]) {
   test(`Ctrl+Shift+${key} opens the ${kind} modal, and the ${kind} button's tooltip shows it`, async () => {
     await load(`some text`);
-    await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
     await page.keyboard.press(`${MOD}+Shift+${key}`);
 
     await expect(page.locator(`.${kind}-dialog[open]`)).toBeVisible();
@@ -115,14 +115,14 @@ for (const [kind, name, file] of [
     await page.locator(`.${kind}-btn--insert`).click();
     await expect(dialog).not.toBeVisible();
 
-    await expect(page.locator(`#editor ${kind}`)).toHaveCount(1);
+    await expect(page.locator(`.editor ${kind}`)).toHaveCount(1);
     expect(await markdown()).toContain(`<${kind} src="${file}"></${kind}>`);
   });
 }
 
 test(`clicking a video opens its edit modal, and updating it rewrites its source and keeps its other attributes`, async () => {
   await load(`some text\n\n<video src="a.mp4" loop></video>`);
-  await page.locator(`#editor video`).click({ position: { x: 150, y: 20 } });
+  await page.locator(`.editor video`).click({ position: { x: 150, y: 20 } });
 
   await expect(page.locator(`.video-dialog-header h2`)).toHaveText(`Edit Video`);
   await expect(page.locator(`#video-src`)).toHaveValue(`a.mp4`);
@@ -134,7 +134,7 @@ test(`clicking a video opens its edit modal, and updating it rewrites its source
 
 test(`editing a video written with a source element rewrites that source`, async () => {
   await load(`some text\n\n<video><source src="a.mp4"></video>`);
-  await page.locator(`#editor video`).click({ position: { x: 150, y: 20 } });
+  await page.locator(`.editor video`).click({ position: { x: 150, y: 20 } });
 
   await expect(page.locator(`#video-src`)).toHaveValue(`a.mp4`);
   await page.fill(`#video-src`, `b.mp4`);
@@ -146,7 +146,7 @@ test(`editing a video written with a source element rewrites that source`, async
 test(`clicking a video that can play, outside its controls, opens its edit modal and does not play it`, async () => {
   const sound = path.join(projectRoot, `test`, `fixtures`, `sound.wav`);
   await load(`some text\n\n<video src="${sound}"></video>`);
-  const video = page.locator(`#editor video`);
+  const video = page.locator(`.editor video`);
   await expect
     .poll(() => video.evaluate((/** @type {HTMLVideoElement} */ element) => element.readyState))
     .toBeGreaterThanOrEqual(1);
@@ -164,7 +164,7 @@ test(`clicking a video that can play, outside its controls, opens its edit modal
 
 test(`clicking an audio element opens its edit modal, and updating it rewrites its source`, async () => {
   await load(`some text\n\n<audio src="a.mp3"></audio>`);
-  await page.locator(`#editor audio`).click({ position: { x: 90, y: 10 }, force: true });
+  await page.locator(`.editor audio`).click({ position: { x: 90, y: 10 }, force: true });
 
   await expect(page.locator(`.audio-dialog[open] .audio-dialog-header h2`)).toHaveText(
     `Edit Audio`,
@@ -178,7 +178,7 @@ test(`clicking an audio element opens its edit modal, and updating it rewrites i
 
 test(`editing an inline audio element rewrites it in its paragraph`, async () => {
   await load(`some text\n\nAn inline <audio src="a.mp3"></audio> element.`);
-  await page.locator(`#editor audio`).click({ position: { x: 90, y: 10 }, force: true });
+  await page.locator(`.editor audio`).click({ position: { x: 90, y: 10 }, force: true });
 
   await expect(page.locator(`.audio-dialog[open] .audio-dialog-header h2`)).toHaveText(
     `Edit Audio`,
@@ -193,7 +193,7 @@ test(`editing an inline audio element rewrites it in its paragraph`, async () =>
 test(`clicking the play button of an audio element plays it and opens no modal`, async () => {
   const sound = path.join(projectRoot, `test`, `fixtures`, `sound.wav`);
   await load(`some text\n\n<audio src="${sound}"></audio>`);
-  const audio = page.locator(`#editor audio`);
+  const audio = page.locator(`.editor audio`);
   await expect
     .poll(() => audio.evaluate((/** @type {HTMLAudioElement} */ element) => element.readyState))
     .toBeGreaterThanOrEqual(1);

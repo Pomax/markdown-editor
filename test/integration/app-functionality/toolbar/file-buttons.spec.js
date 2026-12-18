@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, topRowButton } from '../../test-utils.js';
+import { closeApp, launchApp, pageMisfit, topRowButton } from '../../test-utils.js';
 
 /** The top row's padding at its left and its right, in CSS pixels. */
 const PADDING = 16;
@@ -62,35 +62,18 @@ test(`the file buttons are at the left of the top row, and the View switch at it
   );
 });
 
-/**
- * How far the page's size is from the room the window leaves it, in CSS
- * pixels, with that room's width: the page is to be as wide as the top
- * row, and as high as what is between the top row and the tab bar.
- * @returns {Promise<{ width: number, height: number, roomWidth: number }>}
- */
-async function pageMisfit() {
-  const { top, tabBarTop } = await app.bars.state();
-  const size = await page.evaluate(() => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
-  }));
-  return {
-    width: Math.abs(size.width - top.width),
-    height: Math.abs(size.height - (tabBarTop - top.height)),
-    roomWidth: top.width,
-  };
-}
-
 test(`the page fills the window between the top row and the tab bar, also after the window is resized`, async () => {
-  const before = await pageMisfit();
+  const before = await pageMisfit(app, page);
   expect(Math.max(before.width, before.height), JSON.stringify(before)).toBeLessThanOrEqual(1);
 
   const state = await app.windowState();
   await app.setWindowBounds({ width: state.width - 100, height: state.height });
-  await expect.poll(async () => (await pageMisfit()).roomWidth).toBeLessThan(before.roomWidth - 50);
+  await expect
+    .poll(async () => (await pageMisfit(app, page)).roomWidth)
+    .toBeLessThan(before.roomWidth - 50);
   await expect
     .poll(async () => {
-      const after = await pageMisfit();
+      const after = await pageMisfit(app, page);
       return Math.max(after.width, after.height);
     })
     .toBeLessThanOrEqual(1);

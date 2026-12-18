@@ -13,12 +13,12 @@ const { pageToBackendBridge } = window;
 export class MenuHandler extends MenuHandlerData {
   /**
    * @param {Editor} editor - The editor instance
-   * @param {Toolbar} toolbar - The toolbar instance
+   * @param {MenuHandlerData['app']} app - The app, for its Edit Style window and its view mode
    */
-  constructor(editor, toolbar) {
+  constructor(editor, app) {
     super();
     this.editor = editor;
-    this.toolbar = toolbar;
+    this.app = app;
   }
 
   /**
@@ -116,13 +116,13 @@ export class MenuHandler extends MenuHandlerData {
         this.handleFormat(args[0]);
         break;
       case `style:toggle`:
-        this.toolbar.styleEditor.toggle();
+        this.app.styleEditor.toggle();
         break;
       case `style:changed`:
-        this.toolbar.styleEditor.changed(args[0], args[1]);
+        this.app.styleEditor.changed(args[0], args[1]);
         break;
       case `style:closed`:
-        this.toolbar.styleEditor.closed();
+        this.app.styleEditor.closed();
         break;
       default:
         console.warn(`Unknown menu action: ${action}`);
@@ -240,7 +240,7 @@ export class MenuHandler extends MenuHandlerData {
    */
   async handleViewWriting() {
     await this.editor.setViewMode(`writing`);
-    this.toolbar.setViewMode(`writing`);
+    this.app.setViewMode(`writing`);
   }
 
   /**
@@ -248,7 +248,7 @@ export class MenuHandler extends MenuHandlerData {
    */
   async handleViewSource() {
     await this.editor.setViewMode(`source`);
-    this.toolbar.setViewMode(`source`);
+    this.app.setViewMode(`source`);
   }
 
   /**

@@ -112,7 +112,7 @@ test(`Enter at the start of a paragraph puts an empty paragraph above it and kee
   await loadContent(page, `before\n\ntext`);
   await clickWritingViewBetween(page, `te`, `xt`);
   const id = await page
-    .locator(`#editor [data-node-id]`, { hasText: `text` })
+    .locator(`.editor [data-node-id]`, { hasText: `text` })
     .first()
     .getAttribute(`data-node-id`);
   await page.keyboard.press(HOME);
@@ -122,7 +122,7 @@ test(`Enter at the start of a paragraph puts an empty paragraph above it and kee
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
     .toBe(`before\n\n\n\nxtext\n`);
-  await expect(page.locator(`#editor [data-node-id="${id}"]`)).toHaveText(`xtext`);
+  await expect(page.locator(`.editor [data-node-id="${id}"]`)).toHaveText(`xtext`);
 });
 
 test(`Backspace at the start of a paragraph with an empty list item above it removes that item and keeps the paragraph`, async () => {
