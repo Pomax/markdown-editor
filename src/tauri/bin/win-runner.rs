@@ -163,7 +163,11 @@ mod windows_input {
     use serde_json::{Value, json};
     use std::time::Duration;
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::Graphics::Gdi::{
+        BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
+        CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HGDIOBJ,
+        ReleaseDC, SRCCOPY, SelectObject,
+    };
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::HiDpi::{
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -176,8 +180,8 @@ mod windows_input {
         VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, EnumWindows, GA_ROOT, GUI_INMENUMODE, GUITHREADINFO, GetAncestor,
-        GetClassNameW, GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMenu,
+        BringWindowToTop, EnumWindows, GA_PARENT, GA_ROOT, GUI_INMENUMODE, GUITHREADINFO,
+        GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMenu,
         GetMenuItemCount, GetMenuStringW, GetSystemMetrics, GetWindowTextW,
         GetWindowThreadProcessId, HMENU, IsIconic, IsWindowVisible, MF_BYPOSITION, MN_GETHMENU,
         SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE,
@@ -190,6 +194,9 @@ mod windows_input {
 
     /// How many steps a drag moves in.
     const DRAG_STEPS: i32 = 20;
+
+    /// How many steps a watched drag moves in.
+    const WATCH_STEPS: i32 = 60;
 
     /// How long a drag waits after pressing the button and after each step.
     const DRAG_PAUSE: Duration = Duration::from_millis(15);
@@ -252,8 +259,19 @@ mod windows_input {
             }
             "drag" => {
                 let points = numbers(arguments, 4, "drag needs x and y to start and to end at")?;
-                drag(window, (points[0], points[1]), (points[2], points[3]))?;
+                let (from, to) = ((points[0], points[1]), (points[2], points[3]));
+                drag(window, from, to, DRAG_STEPS, || {})?;
                 Ok(json!(true))
+            }
+            "watch" => {
+                let points = numbers(arguments, 4, "watch needs x and y to start and to end at")?;
+                let (from, to) = ((points[0], points[1]), (points[2], points[3]));
+                let before = black_pixels(window);
+                let mut during = Vec::new();
+                drag(window, from, to, WATCH_STEPS, || {
+                    during.push(black_pixels(window));
+                })?;
+                Ok(json!({ "before": before, "during": during }))
             }
             "menu" => Ok(menu_state(window)),
             other => Err(format!("unknown command {other}")),
@@ -542,8 +560,14 @@ mod windows_input {
     /// frame, moves to another point in steps, and lets go there, if the
     /// window is the one under the first point. Both points are put on
     /// screen before the drag starts, so resizing the window does not move
-    /// them.
-    fn drag(window: HWND, from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
+    /// them. `after_step` runs after each step's wait.
+    fn drag(
+        window: HWND,
+        from: (i32, i32),
+        to: (i32, i32),
+        steps: i32,
+        mut after_step: impl FnMut(),
+    ) -> Result<(), String> {
         let start = screen_point(window, from.0, from.1);
         if !under_point(window, start) {
             return Err("another window covers the starting point; no drag was sent".to_string());
@@ -554,14 +578,121 @@ mod windows_input {
         std::thread::sleep(DRAG_PAUSE);
         send(&[mouse_event(sx, sy, MOUSEEVENTF_LEFTDOWN)]);
         std::thread::sleep(DRAG_PAUSE);
-        for (x, y) in drag_path((start.x, start.y), (end.x, end.y), DRAG_STEPS) {
+        for (x, y) in drag_path((start.x, start.y), (end.x, end.y), steps) {
             let (ax, ay) = input_point(POINT { x, y });
             send(&[mouse_event(ax, ay, MOUSEEVENTF_MOVE)]);
             std::thread::sleep(DRAG_PAUSE);
+            after_step();
         }
         let (ex, ey) = input_point(end);
         send(&[mouse_event(ex, ey, MOUSEEVENTF_LEFTUP)]);
         Ok(())
+    }
+
+    /// How wide the bands at the window's edges are in which black pixels
+    /// are counted apart.
+    const EDGE: i32 = 50;
+
+    /// The black pixels of the window's client area, as the screen shows
+    /// it: how many there are, how many of them lie in its right, bottom
+    /// and top bands, and the area's size.
+    fn black_pixels(window: HWND) -> Value {
+        let (left, top, width, height) = client_area(window);
+        if width <= 0 || height <= 0 {
+            return json!({ "count": 0, "width": width, "height": height });
+        }
+        let mut pixels = vec![0u32; (width * height) as usize];
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // Safe: the device contexts and the bitmap are made, used and
+        // released here, and the buffer holds width times height pixels of
+        // 32 bits.
+        unsafe {
+            let screen = GetDC(None);
+            let memory = CreateCompatibleDC(Some(screen));
+            let bitmap = CreateCompatibleBitmap(screen, width, height);
+            let before = SelectObject(memory, HGDIOBJ(bitmap.0));
+            let _ = BitBlt(
+                memory,
+                0,
+                0,
+                width,
+                height,
+                Some(screen),
+                left,
+                top,
+                SRCCOPY,
+            );
+            SelectObject(memory, before);
+            GetDIBits(
+                memory,
+                bitmap,
+                0,
+                height as u32,
+                Some(pixels.as_mut_ptr().cast()),
+                &mut info,
+                DIB_RGB_COLORS,
+            );
+            let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            let _ = DeleteDC(memory);
+            ReleaseDC(None, screen);
+        }
+        let (mut count, mut at_right, mut at_bottom, mut at_top) = (0, 0, 0, 0);
+        let mut between = None;
+        for (index, pixel) in pixels.iter().enumerate() {
+            if pixel & 0x00ff_ffff != 0 {
+                continue;
+            }
+            let (x, y) = (index as i32 % width, index as i32 / width);
+            count += 1;
+            if between.is_none() && y >= EDGE && y < height - EDGE {
+                between = Some(POINT {
+                    x: left + x,
+                    y: top + y,
+                });
+            }
+            if x >= width - EDGE {
+                at_right += 1;
+            }
+            if y >= height - EDGE {
+                at_bottom += 1;
+            }
+            if y < EDGE {
+                at_top += 1;
+            }
+        }
+        json!({
+            "count": count,
+            "right": at_right,
+            "bottom": at_bottom,
+            "top": at_top,
+            "width": width,
+            "height": height,
+            "owner": between.map(owners),
+        })
+    }
+
+    /// The class names of the window at a screen point and of the windows
+    /// it is in, innermost first.
+    fn owners(point: POINT) -> Vec<String> {
+        let mut names = Vec::new();
+        // Safe: reads windows by handle.
+        let mut window = unsafe { WindowFromPoint(point) };
+        while !window.is_invalid() && names.len() < 8 {
+            names.push(class_name(window));
+            // Safe: reads a window's parent.
+            window = unsafe { GetAncestor(window, GA_PARENT) };
+        }
+        names
     }
 
     /// What the search for an open popup menu is looking for, and what it

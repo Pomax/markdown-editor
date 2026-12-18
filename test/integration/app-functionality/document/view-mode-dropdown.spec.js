@@ -62,7 +62,7 @@ test(`clicking toggle from source switches back to writing mode`, async () => {
   // Set up: ensure we are in source mode.
   await loadContent(page, readmeContent);
   await page.evaluate(() => window.editorAPI?.setViewMode(`source`));
-  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
+  await page.locator(`.editor[data-view-mode="source"]`).waitFor();
   await expect.poll(toggleText).toBe(`Writing View`);
 
   // Click to advance from source to writing.
@@ -70,14 +70,14 @@ test(`clicking toggle from source switches back to writing mode`, async () => {
 
   await expect.poll(toggleText).toBe(`Source View`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await expect(editor).toHaveAttribute(`data-view-mode`, `writing`);
 
   // Defocus the editor so no node is focused.
   await defocusEditor(page);
 
   // In writing mode, unfocused headings hide their `#` syntax.
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).not.toContain(`#`);
   const [readmeNode] = (await parser.parse(readmeContent)).children;
@@ -87,28 +87,28 @@ test(`clicking toggle from source switches back to writing mode`, async () => {
 test(`toggle stays in sync when view mode changes via menu`, async () => {
   // Set up: ensure we start in writing mode.
   await page.evaluate(() => window.editorAPI?.setViewMode(`writing`));
-  await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
+  await page.locator(`.editor[data-view-mode="writing"]`).waitFor();
   await expect.poll(toggleText).toBe(`Source View`);
 
   // Switch to source programmatically (simulating a menu action).
   await page.evaluate(() => window.editorAPI?.setViewMode(`source`));
-  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
+  await page.locator(`.editor[data-view-mode="source"]`).waitFor();
 
   await expect.poll(toggleText).toBe(`Writing View`);
 
   // Switch back to writing programmatically.
   await page.evaluate(() => window.editorAPI?.setViewMode(`writing`));
-  await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
+  await page.locator(`.editor[data-view-mode="writing"]`).waitFor();
 
   await expect.poll(toggleText).toBe(`Source View`);
 });
 
 test(`Ctrl+/ toggles from writing view to source view and back`, async () => {
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
 
   await page.evaluate(() => window.editorAPI?.setViewMode(`writing`));
-  await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
-  await page.locator(`#editor [data-node-id]`).first().click();
+  await page.locator(`.editor[data-view-mode="writing"]`).waitFor();
+  await page.locator(`.editor [data-node-id]`).first().click();
 
   await page.keyboard.press(`${MOD}+/`);
   await expect(editor).toHaveAttribute(`data-view-mode`, `source`);

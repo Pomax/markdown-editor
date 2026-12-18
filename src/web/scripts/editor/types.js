@@ -22,6 +22,7 @@
  * @typedef {import('./content-types/table/table-modal.js').TableModal} TableModal
  * @typedef {import('../utility/toolbar/toolbar-button.js').ToolbarButton} ToolbarButton
  * @typedef {import('../utility/toolbar/toolbar.js').Toolbar} Toolbar
+ * @typedef {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} StyleEditorWindow
  * @typedef {import('../utility/search/search-bar.js').SearchBar} SearchBar
  * @typedef {import('../utility/toc/toc.js').TableOfContents} TableOfContents
  * @typedef {import('../utility/tab-bar/tab-bar.js').TabBar} TabBar
@@ -97,6 +98,12 @@ export class EditorData {
   lastRenderedNodeId;
   /** @type {Record<string, EventListener>} */
   boundHandlers = {};
+  /**
+   * Takes the focus off the page when the space around it in its scroll
+   * container is pressed.
+   * @type {EventListener}
+   */
+  scrollerMouseDown = () => {};
 }
 
 export class SourceRendererV2Data {
@@ -145,8 +152,12 @@ export class KeyboardHandlerData {
 export class MenuHandlerData {
   /** @type {Editor} */
   editor;
-  /** @type {Toolbar} */
-  toolbar;
+  /**
+   * The app, for its Edit Style window and for what it does when the view
+   * mode changes.
+   * @type {{ styleEditor: StyleEditorWindow, setViewMode: (mode: string) => void }}
+   */
+  app;
   /** @type {function | undefined} */
   cleanupMenuListener;
 }
@@ -231,8 +242,14 @@ export class ToolbarData {
   toolbarElement;
   /** @type {ToolbarButton[]} */
   buttons = [];
-  /** @type {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} */
-  styleEditor;
+  /**
+   * The observers that keep the document area's sizes of the toolbar and of
+   * the scrollbar.
+   * @type {ResizeObserver[]}
+   */
+  observers = [];
+  /** @type {EventListener} */
+  selectionHandler;
   /** @type {LinkModal} */
   linkModal;
   /** @type {TableModal} */
@@ -308,14 +325,13 @@ export class TableOfContentsData {
    */
   nodesChanged = false;
   /**
-   * The outline last built for each editor container, with the heading
-   * each of its nodes is under and the headings it was built from, as
-   * JSON.
-   * @type {WeakMap<HTMLElement, { outline: Element, nodeToHeadingId: Map<string, string>, headings: string }>}
+   * The headings the outline was built from, as JSON.
+   * @type {string | undefined}
    */
-  outlines = new WeakMap();
+  headings;
   /**
-   * The editor container the observer watches.
+   * The page of the document the table of contents is of, which the
+   * observer watches.
    * @type {HTMLElement | undefined}
    */
   observed;
@@ -365,29 +381,44 @@ export class PreferencesModalData {
   linkAll = false;
 }
 
+/**
+ * What a tab's document has of its own in the page.
+ * @typedef {object} DocumentParts
+ * @property {HTMLElement} wrapper - The element that holds the rest, which a tab switch moves out of the way
+ * @property {HTMLElement} page - The page the editor draws the document in
+ * @property {HTMLElement} scrollContainer - The page's scroll container
+ * @property {Toolbar} toolbar - The document's button bar
+ * @property {TableOfContents} toc - The document's table of contents
+ */
+
 export class AppData {
   /** @type {Editor} */
   editor;
-  /** @type {Toolbar} */
-  toolbar;
+  /** @type {StyleEditorWindow} */
+  styleEditor;
   /** @type {MenuHandler} */
   menuHandler;
   /** @type {KeyboardHandler} */
   keyboardHandler;
   /** @type {SearchBar} */
   searchBar;
-  /** @type {TableOfContents} */
-  toc;
   /** @type {TabBar} */
   tabBar;
   /** @type {Map<string, DocumentState>} */
   documentStates = new Map();
-  /** @type {Map<string, HTMLElement>} */
-  tabContainers = new Map();
+  /**
+   * What each tab's document has of its own in the page, by tab id.
+   * @type {Map<string, DocumentParts>}
+   */
+  documents = new Map();
   /** @type {Promise<void>} */
   fileActions = Promise.resolve();
-  /** @type {HTMLElement} */
-  scrollContainer;
+  /**
+   * Watches each document's document area and button bar for the smallest
+   * size the window may have.
+   * @type {ResizeObserver | undefined}
+   */
+  windowMinimum;
   /** @type {number} */
   tabCounter = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */

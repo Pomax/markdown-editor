@@ -31,7 +31,7 @@ test.afterAll(async () => {
 test(`ToC includes heading nested inside an HTML block`, async () => {
   // The TOC should list both h2 headings: the one inside the <div>
   // ("and this an h2") and the one outside ("with another heading").
-  const tocLinks = page.locator(`#toc-sidebar .toc-link`);
+  const tocLinks = page.locator(`.toc-sidebar .toc-link`);
 
   // There should be at least 3 TOC entries: the h1 title plus 2 h2s.
   await expect(tocLinks).toHaveCount(3);

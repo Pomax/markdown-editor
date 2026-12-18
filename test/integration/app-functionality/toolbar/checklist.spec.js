@@ -41,7 +41,7 @@ test(`clicking checklist button converts paragraph to checklist item`, async () 
   await loadContent(page, `A simple paragraph\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `A simple paragraph` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `A simple paragraph` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -58,7 +58,7 @@ test(`clicking checklist button on checklist item toggles back to paragraph`, as
   await loadContent(page, `- [ ] Task item\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Task item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Task item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -75,7 +75,7 @@ test(`clicking bullet button on checklist item switches to bullet list`, async (
   await loadContent(page, `- [ ] Checklist item\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Checklist item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Checklist item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -94,7 +94,7 @@ test(`clicking ordered button on checklist item switches to ordered list`, async
   await loadContent(page, `- [ ] Checklist item\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Checklist item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Checklist item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -111,7 +111,7 @@ test(`clicking checklist button on bullet list switches to checklist`, async () 
   await loadContent(page, `- Bullet item\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Bullet item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Bullet item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -128,7 +128,7 @@ test(`clicking checklist button on ordered list switches to checklist`, async ()
   await loadContent(page, `1. Ordered item\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Ordered item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Ordered item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -145,7 +145,7 @@ test(`clicking checkbox in writing view toggles checked state`, async () => {
   await loadContent(page, `- [ ] Toggle me\n`);
   await setWritingView(page);
 
-  const checkbox = page.locator(`#editor .md-list-item input[type="checkbox"]`);
+  const checkbox = page.locator(`.editor .md-list-item input[type="checkbox"]`);
   await expect(checkbox).not.toBeChecked();
 
   // Use mousedown guard approach: get bounding box and use mouse steps
@@ -164,7 +164,7 @@ test(`clicking checkbox in writing view toggles checked state`, async () => {
   await page.waitForTimeout(200);
 
   // Verify checked state changed
-  const checkboxAfter = page.locator(`#editor .md-list-item input[type="checkbox"]`);
+  const checkboxAfter = page.locator(`.editor .md-list-item input[type="checkbox"]`);
   await expect(checkboxAfter).toBeChecked();
 
   // Verify markdown roundtrip
@@ -177,7 +177,7 @@ test(`Enter key in checklist item creates new unchecked checklist item`, async (
   await loadContent(page, `- [x] First task\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `First task` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `First task` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -202,7 +202,7 @@ test(`Enter on empty checklist item exits to paragraph`, async () => {
   await setWritingView(page);
 
   // Click the second (empty) checklist item
-  const lines = page.locator(`#editor [data-node-id].md-list-item`);
+  const lines = page.locator(`.editor [data-node-id].md-list-item`);
   await lines.nth(1).click();
   await page.waitForTimeout(200);
 
@@ -222,7 +222,7 @@ test(`switching entire contiguous checklist run to bullet via toolbar`, async ()
   await loadContent(page, `- [ ] Task A\n- [x] Task B\n- [ ] Task C\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Task B` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Task B` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -254,7 +254,7 @@ test(`switching entire contiguous checklist run to bullet via toolbar`, async ()
  */
 async function setCrossNodeSelection(p, startText, startOff, endText, endOff) {
   // Click the start node to ensure the editor is focused and active on it.
-  const startLine = p.locator(`#editor [data-node-id]`, { hasText: startText }).first();
+  const startLine = p.locator(`.editor [data-node-id]`, { hasText: startText }).first();
   await startLine.click();
   await p.waitForTimeout(200);
 
@@ -347,7 +347,7 @@ test(`multi-select across html-block converts all nodes to checklist after confi
   // Switch to source view to verify
   await setSourceView(page);
 
-  const value = await page.locator(`#editor textarea`).inputValue();
+  const value = await page.locator(`.editor textarea`).inputValue();
   const allLines = value.split(`\n`);
 
   // Collect all lines that are checklist items
@@ -389,7 +389,7 @@ test(`multi-select across html-block aborts on cancel`, async () => {
   // Switch to source view — nothing should have changed
   await setSourceView(page);
 
-  const value = await page.locator(`#editor textarea`).inputValue();
+  const value = await page.locator(`.editor textarea`).inputValue();
   const allText = value.split(`\n`);
 
   // No checklist markers should be present
@@ -402,7 +402,7 @@ test(`typing x into checkbox brackets in source view checks the item`, async () 
   await loadContent(page, ``);
   await setWritingView(page);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   await page.keyboard.type(`- [ ] cake`);
@@ -420,7 +420,7 @@ test(`typing x into checkbox brackets in source view checks the item`, async () 
 
   await setWritingView(page);
 
-  const item = page.locator(`#editor [data-node-id]`, { hasText: `cake` });
+  const item = page.locator(`.editor [data-node-id]`, { hasText: `cake` });
   const checkbox = item.locator(`input[type="checkbox"]`);
   await expect(checkbox).toBeChecked();
 });

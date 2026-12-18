@@ -60,7 +60,7 @@ async function recordedCount() {
  * @returns {Promise<{ x: number, y: number }>}
  */
 async function paragraphPoint() {
-  const paragraph = page.locator(`#editor [data-node-id]`).nth(1);
+  const paragraph = page.locator(`.editor [data-node-id]`).nth(1);
   let box = await paragraph.boundingBox();
   while (!box) box = await paragraph.boundingBox();
   return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
@@ -138,7 +138,7 @@ test(`no menu shows for a right-click on the toolbar`, async () => {
 });
 
 test(`no menu shows for a right-click on the table of contents`, async () => {
-  expect(await rightClickAt(await middleOf(`#toc-sidebar`))).toEqual({
+  expect(await rightClickAt(await middleOf(`.toc-sidebar`))).toEqual({
     recorded: 0,
     prevented: true,
   });
@@ -156,8 +156,8 @@ test(`no menu shows for a right-click on the tab bar beside the tabs`, async () 
 });
 
 test(`no menu shows for a right-click in the margin beside the page`, async () => {
-  const box = await page.locator(`#editor-container`).boundingBox();
-  if (!box) throw new Error(`#editor-container not laid out`);
+  const box = await page.locator(`.editor-container`).boundingBox();
+  if (!box) throw new Error(`.editor-container not laid out`);
   const point = { x: Math.round(box.x + 10), y: Math.round(box.y + box.height / 2) };
   const inDocument = await page.evaluate(
     ({ x, y }) => document.elementFromPoint(x, y)?.closest(`.editor`) !== null,
@@ -215,7 +215,7 @@ test(`Inspect Element opens DevTools on the image under the pointer`, async () =
   test.skip(process.platform === `linux`, `the app inspects a point on Windows and macOS only`);
   expect(await app.isDevtoolsOpen()).toBe(false);
   const count = await recordedCount();
-  const image = await middleOf(`#editor img`);
+  const image = await middleOf(`.editor img`);
   await page.mouse.click(image.x, image.y, { button: `right` });
   await expect.poll(recordedCount).toBe(count + 1);
   const { x, y } = (await app.contextMenus()).at(-1);

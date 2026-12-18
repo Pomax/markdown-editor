@@ -52,7 +52,7 @@ test.afterAll(async () => {
  * @param {string} selector - CSS selector for the inline element within the line
  */
 async function clickInlineElement(pg, lineIndex, selector) {
-  const line = pg.locator(`#editor > [data-node-id]`).nth(lineIndex);
+  const line = pg.locator(`.editor > [data-node-id]`).nth(lineIndex);
   // Click the line first to make it the focused node (ensures inline
   // elements are rendered in writing view).
   await clickInEditor(pg, line);
@@ -201,7 +201,7 @@ test(`no format buttons are active when cursor is in plain text`, async () => {
   await setWritingView(page);
 
   // Line 5: "Plain paragraph."
-  const line = page.locator(`#editor > [data-node-id]`).nth(5);
+  const line = page.locator(`.editor > [data-node-id]`).nth(5);
   await clickInEditor(page, line);
   await page.waitForTimeout(200);
 
@@ -306,10 +306,10 @@ test(`clicking bold button inside <strong> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
   await setSourceView(page);
 
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.click();
   await page.evaluate((tag) => {
-    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`#editor textarea`));
+    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`.editor textarea`));
     const idx = ta.value.indexOf(tag);
     ta.selectionStart = idx + tag.length + 1;
     ta.selectionEnd = idx + tag.length + 1;
@@ -323,10 +323,10 @@ test(`clicking bold button inside <b> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
   await setSourceView(page);
 
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.click();
   await page.evaluate((tag) => {
-    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`#editor textarea`));
+    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`.editor textarea`));
     const idx = ta.value.indexOf(tag);
     ta.selectionStart = idx + tag.length + 1;
     ta.selectionEnd = idx + tag.length + 1;
@@ -340,10 +340,10 @@ test(`clicking italic button inside <em> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
   await setSourceView(page);
 
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.click();
   await page.evaluate((tag) => {
-    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`#editor textarea`));
+    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`.editor textarea`));
     const idx = ta.value.indexOf(tag);
     ta.selectionStart = idx + tag.length + 1;
     ta.selectionEnd = idx + tag.length + 1;
@@ -357,10 +357,10 @@ test(`clicking italic button inside <i> tag strips the tag`, async () => {
   await loadContent(page, fixtureContent);
   await setSourceView(page);
 
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.click();
   await page.evaluate((tag) => {
-    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`#editor textarea`));
+    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`.editor textarea`));
     const idx = ta.value.indexOf(tag);
     ta.selectionStart = idx + tag.length + 1;
     ta.selectionEnd = idx + tag.length + 1;
@@ -374,10 +374,10 @@ test(`clicking strikethrough button inside <del> tag strips the tag`, async () =
   await loadContent(page, fixtureContent);
   await setSourceView(page);
 
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.click();
   await page.evaluate((tag) => {
-    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`#editor textarea`));
+    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`.editor textarea`));
     const idx = ta.value.indexOf(tag);
     ta.selectionStart = idx + tag.length + 1;
     ta.selectionEnd = idx + tag.length + 1;
@@ -391,10 +391,10 @@ test(`clicking strikethrough button inside <s> tag strips the tag`, async () => 
   await loadContent(page, fixtureContent);
   await setSourceView(page);
 
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.click();
   await page.evaluate((tag) => {
-    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`#editor textarea`));
+    const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector(`.editor textarea`));
     const idx = ta.value.indexOf(tag);
     ta.selectionStart = idx + tag.length + 1;
     ta.selectionEnd = idx + tag.length + 1;

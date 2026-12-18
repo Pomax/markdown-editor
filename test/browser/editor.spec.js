@@ -26,7 +26,7 @@ test.describe(`Application Launch`, () => {
     // Verify that the editor's CSS min-height enforces the A4 aspect
     // ratio relative to its max-width.  Both computed values resolve
     // to pixels, so the ratio is viewport-independent.
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     const ratio = await editor.evaluate((el) => {
       const style = getComputedStyle(el);
       const minHeight = Number.parseFloat(style.minHeight);
@@ -42,7 +42,7 @@ test.describe(`Application Launch`, () => {
 
 test.describe(`Editor Container`, () => {
   test(`should have an editor element`, async () => {
-    const editor = await page.locator(`#editor`);
+    const editor = await page.locator(`.editor`);
     await expect(editor).toBeVisible();
   });
 
@@ -52,7 +52,7 @@ test.describe(`Editor Container`, () => {
   });
 
   test(`editor should be editable`, async () => {
-    const editor = await page.locator(`#editor`);
+    const editor = await page.locator(`.editor`);
     const isEditable = await editor.getAttribute(`contenteditable`);
     expect(isEditable).toBe(`true`);
   });

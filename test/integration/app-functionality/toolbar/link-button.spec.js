@@ -38,7 +38,7 @@ test.afterAll(async () => {
  * @param {number} length
  */
 async function selectLineStart(pg, length) {
-  const line = pg.locator(`#editor [data-node-id]`).first();
+  const line = pg.locator(`.editor [data-node-id]`).first();
   await clickInEditor(pg, line);
   await pg.keyboard.press(`Home`);
   for (let i = 0; i < length; i++) {

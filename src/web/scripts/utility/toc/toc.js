@@ -48,8 +48,9 @@ export class TableOfContents extends TableOfContentsData {
 
     this.initResizeHandle();
 
-    // Observe changes in the editor container so we can refresh the TOC
-    // when a re-render of the document changes its headings.
+    // Observe changes in the document's page, which the editor draws in
+    // now, so we can refresh the TOC when a re-render of the document
+    // changes its headings.
     this.observer = new MutationObserver(() => this.refreshChangedHeadings());
     this.observed = this.editor.container;
     this.observer.observe(this.observed, {
@@ -58,12 +59,12 @@ export class TableOfContents extends TableOfContentsData {
       characterData: true,
     });
 
-    // Listen for scroll on the editor's scroll container so we can
+    // Listen for scroll on the page's scroll container so we can
     // highlight the ToC heading whose section is most visible.
-    const scrollContainer = this.editor.container.parentElement;
+    const scrollContainer = this.observed.parentElement;
     if (scrollContainer) {
       this.scrollHandler = () => {
-        if (this.programmaticScroll) return;
+        if (this.programmaticScroll || !this.isCurrent()) return;
         // User scrolled — clear the locked heading so normal
         // scroll-based highlighting resumes.
         this.lockedHeadingId = undefined;
@@ -76,35 +77,22 @@ export class TableOfContents extends TableOfContentsData {
   }
 
   /**
-   * Re-attaches the MutationObserver to the editor's current container.
-   * Call this after swapping the editor container (e.g. on tab switch).
-   * Shows the outline last built for that container, or builds one when
-   * there is none. A container that changed without its outline being
-   * rebuilt loses its outline. A shown outline marks its active heading
-   * in the next frame.
+   * Whether the editor holds the document this table of contents is of:
+   * the editor's syntax tree is that document's only while it draws in
+   * the document's page.
+   * @returns {boolean}
    */
-  reobserve() {
-    if (this.observer) {
-      if (this.observer.takeRecords().length > 0 && this.observed) {
-        this.outlines.delete(this.observed);
-      }
-      this.observer.disconnect();
-      this.observed = this.editor.container;
-      this.observer.observe(this.observed, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-      });
-    }
-    const nav = this.container.querySelector(`.toc-nav`);
-    const saved = this.outlines.get(this.editor.container);
-    if (!nav || !saved) {
-      this.refresh();
-      return;
-    }
-    nav.replaceChildren(saved.outline);
-    this.nodeToHeadingId = saved.nodeToHeadingId;
-    this.nodesChanged = true;
+  isCurrent() {
+    return this.editor.container === this.observed;
+  }
+
+  /**
+   * Brings the outline up to date with the document, and marks its active
+   * heading in the next frame. Call this when the editor has taken up the
+   * document (e.g. on tab switch).
+   */
+  resume() {
+    this.refreshChangedHeadings();
     requestAnimationFrame(() => this.updateActiveHeading());
   }
 
@@ -115,8 +103,8 @@ export class TableOfContents extends TableOfContentsData {
    * TOC as it is.
    */
   refreshChangedHeadings() {
-    const shown = this.outlines.get(this.editor.container)?.headings;
-    if (JSON.stringify(this.extractHeadings()) === shown) this.nodesChanged = true;
+    if (!this.isCurrent()) return;
+    if (JSON.stringify(this.extractHeadings()) === this.headings) this.nodesChanged = true;
     else this.refresh();
   }
 
@@ -128,10 +116,10 @@ export class TableOfContents extends TableOfContentsData {
     if (!nav) return;
 
     const headings = this.extractHeadings();
+    this.headings = JSON.stringify(headings);
 
     if (headings.length === 0) {
       nav.innerHTML = `<p class="toc-empty">No headings</p>`;
-      this.saveOutline(nav, headings);
       return;
     }
 
@@ -140,25 +128,8 @@ export class TableOfContents extends TableOfContentsData {
 
     const list = this.buildNestedList(headings);
     nav.replaceChildren(list);
-    this.saveOutline(nav, headings);
 
     this.updateActiveHeading();
-  }
-
-  /**
-   * Keeps the outline in the nav as the editor's current container's,
-   * with the headings it was built from.
-   * @param {Element} nav
-   * @param {TocHeading[]} headings
-   */
-  saveOutline(nav, headings) {
-    const outline = nav.firstElementChild;
-    if (!outline) return;
-    this.outlines.set(this.editor.container, {
-      outline,
-      nodeToHeadingId: this.nodeToHeadingId,
-      headings: JSON.stringify(headings),
-    });
   }
 
   /**
@@ -256,14 +227,13 @@ export class TableOfContents extends TableOfContentsData {
       return;
     }
 
-    const scrollContainer = this.editor.container.parentElement;
-    if (!scrollContainer) return;
+    const page = this.observed;
+    const scrollContainer = page?.parentElement;
+    if (!page || !scrollContainer || !this.isCurrent()) return;
 
     if (this.nodesChanged) {
       this.buildNodeToHeadingMap(this.extractHeadings());
       this.nodesChanged = false;
-      const saved = this.outlines.get(this.editor.container);
-      if (saved) saved.nodeToHeadingId = this.nodeToHeadingId;
     }
 
     const containerRect = scrollContainer.getBoundingClientRect();
@@ -273,7 +243,7 @@ export class TableOfContents extends TableOfContentsData {
     /** @type {Map<string, number>} heading ID → visible pixels */
     const visiblePixels = new Map();
 
-    const children = this.editor.container.children;
+    const children = page.children;
     for (let i = 0; i < children.length; i++) {
       const el = /** @type {HTMLElement} */ (children[i]);
       const nodeId = el.dataset.nodeId;
@@ -614,7 +584,7 @@ export class TableOfContents extends TableOfContentsData {
       this.observer = undefined;
     }
     if (this.scrollHandler) {
-      const scrollContainer = this.editor.container.parentElement;
+      const scrollContainer = this.observed?.parentElement;
       if (scrollContainer) {
         scrollContainer.removeEventListener(`scroll`, this.scrollHandler);
       }

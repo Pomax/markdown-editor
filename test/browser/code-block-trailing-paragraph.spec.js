@@ -30,7 +30,7 @@ test(`loading a document that ends in a code block appends a phantom paragraph i
   await setWritingView(page);
 
   // A phantom paragraph should exist in the DOM after the code block.
-  const phantom = page.locator(`#editor > [data-is-phantom]`);
+  const phantom = page.locator(`.editor > [data-is-phantom]`);
   await expect(phantom).toBeVisible();
 
   // The phantom should be empty (no visible text).

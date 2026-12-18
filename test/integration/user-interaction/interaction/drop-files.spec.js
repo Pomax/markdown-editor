@@ -41,7 +41,7 @@ test.afterAll(async () => {
  * @returns {Promise<{ x: number, y: number }>}
  */
 async function dropPoint() {
-  const box = await page.locator(`#editor [data-node-id]`).first().boundingBox();
+  const box = await page.locator(`.editor [data-node-id]`).first().boundingBox();
   if (!box) throw new Error(`editor not laid out`);
   const ratio = await page.evaluate(() => window.devicePixelRatio);
   return { x: (box.x + box.width / 2) * ratio, y: (box.y + box.height / 2) * ratio };
@@ -49,7 +49,7 @@ async function dropPoint() {
 
 test(`a dropped image is inserted into the document`, async () => {
   await loadContent(page, `A paragraph to drop an image after.`);
-  await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
   await app.dropFiles([imagePath], await dropPoint());
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))

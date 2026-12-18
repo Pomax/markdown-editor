@@ -35,11 +35,11 @@ test.afterAll(async () => {
 test(`flushing open files saves the current cursorPath`, async () => {
   const content = await readFile(MANY_SECTIONS, `utf-8`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   await page.evaluate((md) => window.editorAPI?.setContent(md), content);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
   // Place the cursor on "Section 15" (a heading roughly in the middle)
   await page.evaluate(() => {
@@ -78,16 +78,16 @@ test(`flushing open files saves the current cursorPath`, async () => {
 test(`flushing open files saves the active ToC heading path`, async () => {
   const content = await readFile(MANY_SECTIONS, `utf-8`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   await page.evaluate((md) => window.editorAPI?.setContent(md), content);
-  await page.waitForSelector(`#toc-sidebar .toc-link`);
+  await page.waitForSelector(`.toc-sidebar .toc-link`);
 
   // Scroll so that "Section 20" fills most of the viewport
   await page.evaluate((text) => {
-    const container = document.getElementById(`editor-container`);
-    const lines = document.querySelectorAll(`#editor > [data-node-id]`);
+    const container = document.querySelector(`.editor-container`);
+    const lines = document.querySelectorAll(`.editor > [data-node-id]`);
     for (const line of lines) {
       if (line.textContent?.includes(text)) {
         const containerRect = container?.getBoundingClientRect();
@@ -106,7 +106,7 @@ test(`flushing open files saves the active ToC heading path`, async () => {
   // has taken effect and _updateActiveHeading has run.
   await page.waitForFunction(
     () => {
-      const text = document.querySelector(`#toc-sidebar .toc-link.toc-active`)?.textContent ?? ``;
+      const text = document.querySelector(`.toc-sidebar .toc-link.toc-active`)?.textContent ?? ``;
       const m = text.match(/^Section (\d+)$/);
       return m && Number(m[1]) >= 19;
     },
@@ -115,7 +115,7 @@ test(`flushing open files saves the active ToC heading path`, async () => {
 
   // Read the heading that is actually active after scroll
   const activeHeadingText = await page.evaluate(
-    () => document.querySelector(`#toc-sidebar .toc-link.toc-active`)?.textContent ?? ``,
+    () => document.querySelector(`.toc-sidebar .toc-link.toc-active`)?.textContent ?? ``,
   );
   expect(activeHeadingText).toBeTruthy();
 
@@ -126,7 +126,7 @@ test(`flushing open files saves the active ToC heading path`, async () => {
   const tocHeadingPath = await page.evaluate(() => {
     const tree = /** @type {any} */ (window).__editor?.syntaxTree;
     if (!tree) return;
-    const tocActive = document.querySelector(`#toc-sidebar .toc-link.toc-active`);
+    const tocActive = document.querySelector(`.toc-sidebar .toc-link.toc-active`);
     if (!tocActive) return;
     const nodeId = /** @type {HTMLElement} */ (tocActive).dataset.nodeId;
     if (!nodeId) return;
@@ -162,7 +162,7 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
     },
     { timeout: 10000 },
   );
-  await page1.waitForSelector(`#toc-sidebar .toc-link`);
+  await page1.waitForSelector(`.toc-sidebar .toc-link`);
 
   // Place cursor on "Section 15" at offset 4
   await page1.evaluate(() => {
@@ -179,8 +179,8 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
 
   // Scroll so that "Section 15" content is visible (triggers ToC highlight)
   await page1.evaluate((text) => {
-    const container = document.getElementById(`editor-container`);
-    const lines = document.querySelectorAll(`#editor > [data-node-id]`);
+    const container = document.querySelector(`.editor-container`);
+    const lines = document.querySelectorAll(`.editor > [data-node-id]`);
     for (const line of lines) {
       if (line.textContent?.includes(text)) {
         const containerRect = container?.getBoundingClientRect();
@@ -196,7 +196,7 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
   // Wait for the ToC to highlight a section in the Section 15 neighbourhood.
   await page1.waitForFunction(
     () => {
-      const text = document.querySelector(`#toc-sidebar .toc-link.toc-active`)?.textContent ?? ``;
+      const text = document.querySelector(`.toc-sidebar .toc-link.toc-active`)?.textContent ?? ``;
       const m = text.match(/^Section (\d+)$/);
       return m && Number(m[1]) >= 14;
     },
@@ -205,7 +205,7 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
 
   // Read whichever heading the ToC actually highlighted after scroll
   const savedHeadingText = await page1.evaluate(
-    () => document.querySelector(`#toc-sidebar .toc-link.toc-active`)?.textContent ?? ``,
+    () => document.querySelector(`.toc-sidebar .toc-link.toc-active`)?.textContent ?? ``,
   );
   expect(savedHeadingText).toBeTruthy();
 
@@ -247,7 +247,7 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
   // Wait for the ToC to highlight the same heading that was saved
   await page2.waitForFunction(
     (expected) =>
-      document.querySelector(`#toc-sidebar .toc-link.toc-active`)?.textContent === expected,
+      document.querySelector(`.toc-sidebar .toc-link.toc-active`)?.textContent === expected,
     savedHeadingText,
     { timeout: 10000 },
   );
@@ -269,7 +269,7 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
   expect(c.offset).toBe(4);
 
   // Verify the ToC highlights the same heading that was active at save
-  const tocAfter = await page2.locator(`#toc-sidebar .toc-link.toc-active`).textContent();
+  const tocAfter = await page2.locator(`.toc-sidebar .toc-link.toc-active`).textContent();
   expect(tocAfter).toBe(savedHeadingText);
 
   ({ app, page } = app2);

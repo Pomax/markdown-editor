@@ -13,10 +13,13 @@ import {
   applyPageWidth,
 } from './utility/preferences/preferences-modal.js';
 import { SearchBar } from './utility/search/search-bar.js';
+import { StyleEditorWindow } from './utility/style-editor/style-editor-window.js';
 import { TabBar, getDisambiguatedLabels } from './utility/tab-bar/tab-bar.js';
 import { TableOfContents } from './utility/toc/toc.js';
 import { Toolbar } from './utility/toolbar/toolbar.js';
 import { AppData } from './editor/types.js';
+
+/** @typedef {import('./editor/types.js').DocumentParts} DocumentParts */
 
 const { pageToBackendBridge } = window;
 
@@ -53,19 +56,14 @@ class App extends AppData {
     this.settings = pageToBackendBridge.settings ?? this.settings;
     this.applyPageSettings();
 
-    // Get container elements
-    const editorContainer = document.getElementById(`editor`);
-    const documentArea = document.getElementById(`document-area`);
-    const tocContainer = document.getElementById(`toc-sidebar`);
+    // The page of the first tab's document, which the app's page starts
+    // with, inside the wrapper of what that document has of its own.
+    const editorContainer = /** @type {HTMLElement | null} */ (document.querySelector(`.editor`));
 
-    if (!editorContainer || !documentArea) {
+    if (!editorContainer) {
       console.error(`Required container elements not found`);
       return;
     }
-
-    // The scroll container is `#editor-container`; each tab will
-    // get its own contenteditable div inside it.
-    this.scrollContainer = /** @type {HTMLElement} */ (editorContainer.parentElement);
 
     // Initialize editor with the original contenteditable div
     this.editor = new Editor(editorContainer, this.settings);
@@ -75,12 +73,16 @@ class App extends AppData {
     // Store the retarget function so tab switches can update the handles.
     this.retargetResizeHandles = initPageResizeHandles(editorContainer);
 
-    // Initialize toolbar
-    this.toolbar = new Toolbar(documentArea, this.editor, this.settings);
-    this.toolbar.initialize();
+    // The window for the document's CSS, which the app's Edit Style button
+    // opens and closes
+    this.styleEditor = new StyleEditorWindow(this.editor);
+    this.setViewMode(this.editor.viewMode);
+
+    // The app's view switch and the view shortcut switch the view
+    document.addEventListener(`view:toggle`, () => this.toggleViewMode());
 
     // Initialize handlers
-    this.menuHandler = new MenuHandler(this.editor, this.toolbar);
+    this.menuHandler = new MenuHandler(this.editor, this);
 
     this.keyboardHandler = new KeyboardHandler(this.editor);
     this.keyboardHandler.initialize();
@@ -97,25 +99,17 @@ class App extends AppData {
       if (this.searchBar?.isOpen) this.searchBar.close();
     });
 
-    // Initialize Table of Contents sidebar
-    if (tocContainer) {
-      this.toc = new TableOfContents(tocContainer, this.editor, this.settings);
-      const toc = this.toc;
-      const toolbar = this.toolbar;
-      if (toolbar) toc.widthLimit = () => toc.getWidth() + toolbar.spareWidth();
-      this.toc.initialize();
-    }
-    this.applyNumbering();
+    this.trackWindowMinimum();
 
-    this.trackWindowMinimum(documentArea);
+    // Give the first tab's document, on the initial .editor element, its
+    // button bar and its table of contents
+    const firstTabId = this.nextTabId();
+    this.addDocument(firstTabId, editorContainer);
+    this.applyNumbering();
 
     // Initialize the tabs, which the app draws in its tab bar
     this.tabBar = new TabBar();
-
-    // Register the initial #editor element as the first tab's container
-    const firstTabId = this.nextTabId();
     this.tabBar.addTab(firstTabId, undefined, true);
-    this.tabContainers.set(firstTabId, editorContainer);
 
     // Handle a tab dragged to another place in the app's tab bar
     document.addEventListener(`tab:move`, (e) => {
@@ -243,25 +237,146 @@ class App extends AppData {
   }
 
   /**
-   * Keeps the page from getting smaller than leaves the document area room
-   * for the toolbar, as these change size.
-   * @param {HTMLElement} documentArea
+   * Keeps the page from getting smaller than leaves the document area of
+   * the active tab's document room for its toolbar, as the document area
+   * and the toolbar of any document change size.
    */
-  trackWindowMinimum(documentArea) {
-    const toolbar = this.toolbar;
-    if (!toolbar) return;
+  trackWindowMinimum() {
     let sent = ``;
-    const update = () => {
+    this.windowMinimum = new ResizeObserver(() => {
+      const toolbar = this.activeDocument?.toolbar;
+      if (!toolbar) return;
+      const { documentArea } = toolbar;
       const needed = toolbar.requiredArea();
       const width = Math.ceil(window.innerWidth - documentArea.clientWidth + needed.width);
       const height = Math.ceil(window.innerHeight - documentArea.clientHeight + needed.height);
       if (`${width}x${height}` === sent) return;
       sent = `${width}x${height}`;
       pageToBackendBridge.setWindowMinimum(width, height, window.innerWidth, window.innerHeight);
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(documentArea);
-    observer.observe(toolbar.toolbarElement);
+    });
+  }
+
+  /**
+   * The order in which modes cycle when the view is switched.
+   * @type {ViewMode[]}
+   */
+  static VIEW_MODE_CYCLE = [`writing`, `source`];
+
+  /**
+   * The mode the view switches to from a mode.
+   * @param {string} mode
+   * @returns {ViewMode}
+   */
+  static nextViewMode(mode) {
+    const cycle = App.VIEW_MODE_CYCLE;
+    return cycle[(cycle.indexOf(/** @type {ViewMode} */ (mode)) + 1) % cycle.length];
+  }
+
+  /**
+   * Switches the editor to the view after the one it shows.
+   */
+  async toggleViewMode() {
+    const newMode = App.nextViewMode(this.editor.viewMode);
+    await this.editor.setViewMode(newMode);
+    this.setViewMode(newMode);
+  }
+
+  /**
+   * Tells the app the view mode, which its view switch and its Edit Style
+   * button follow, and closes the Edit Style window in any view but the
+   * writing view. Call this after the view mode changes.
+   * @param {string} mode
+   */
+  setViewMode(mode) {
+    pageToBackendBridge.notifyViewMode(mode);
+    if (mode !== `writing`) this.styleEditor.close();
+  }
+
+  /**
+   * What the active tab's document has of its own in the page.
+   * @returns {DocumentParts | undefined}
+   */
+  get activeDocument() {
+    return this.documents.get(this.tabBar?.activeTabId ?? ``);
+  }
+
+  /**
+   * Adds the elements of a new document to the page, after those of the
+   * documents it has: a wrapper that holds the document's table of contents
+   * sidebar and its document area, in which its scroll container holds its
+   * page.
+   * @returns {HTMLElement} The document's page.
+   */
+  createPage() {
+    const wrapper = document.createElement(`div`);
+    wrapper.className = `content-wrapper`;
+    const sidebar = document.createElement(`div`);
+    sidebar.className = `toc-sidebar`;
+    const documentArea = document.createElement(`div`);
+    documentArea.className = `document-area`;
+    const scrollContainer = document.createElement(`div`);
+    scrollContainer.className = `editor-container`;
+    const page = document.createElement(`div`);
+    page.className = `editor`;
+    page.contentEditable = `true`;
+    page.spellcheck = false;
+    page.dataset.viewMode = this.editor.viewMode;
+    scrollContainer.appendChild(page);
+    documentArea.appendChild(scrollContainer);
+    wrapper.append(sidebar, documentArea);
+
+    const last = [...this.documents.values()].pop();
+    if (last) last.wrapper.after(wrapper);
+    else document.getElementById(`app`)?.prepend(wrapper);
+    return page;
+  }
+
+  /**
+   * Makes a page the page of a tab's document: has the editor draw in it,
+   * and gives the document a button bar and a table of contents of its
+   * own, in the wrapper the page is in.
+   * @param {string} tabId
+   * @param {HTMLElement} page
+   * @returns {DocumentParts}
+   */
+  addDocument(tabId, page) {
+    const scrollContainer = /** @type {HTMLElement} */ (page.parentElement);
+    const documentArea = /** @type {HTMLElement} */ (scrollContainer.parentElement);
+    const wrapper = /** @type {HTMLElement} */ (documentArea.parentElement);
+    const sidebar = /** @type {HTMLElement} */ (wrapper.querySelector(`.toc-sidebar`));
+
+    this.editor.swapContainer(page);
+    this.retargetResizeHandles?.(page);
+
+    const toolbar = new Toolbar(documentArea, this.editor, this.settings);
+    toolbar.initialize();
+
+    const toc = new TableOfContents(sidebar, this.editor, this.settings);
+    toc.widthLimit = () => toc.getWidth() + toolbar.spareWidth();
+    toc.initialize();
+    toc.setNumbered(this.numberingShown(`tocNumbering`));
+
+    this.windowMinimum?.observe(documentArea);
+    this.windowMinimum?.observe(toolbar.toolbarElement);
+
+    const parts = { wrapper, page, scrollContainer, toolbar, toc };
+    this.documents.set(tabId, parts);
+    return parts;
+  }
+
+  /**
+   * Takes what a tab's document has of its own off the page.
+   * @param {string} tabId
+   */
+  removeDocument(tabId) {
+    const parts = this.documents.get(tabId);
+    if (!parts) return;
+    this.windowMinimum?.unobserve(parts.toolbar.documentArea);
+    this.windowMinimum?.unobserve(parts.toolbar.toolbarElement);
+    parts.toc.destroy();
+    parts.toolbar.destroy();
+    parts.wrapper.remove();
+    this.documents.delete(tabId);
   }
 
   /**
@@ -284,9 +399,9 @@ class App extends AppData {
   update() {
     this.applyPageSettings();
     this.editor?.update();
-    this.toc?.update();
+    for (const parts of this.documents.values()) parts.toc.update();
     this.applyNumbering();
-    this.toolbar?.update();
+    for (const parts of this.documents.values()) parts.toolbar.update();
     if (this.editor) this.retargetResizeHandles?.(this.editor.container);
   }
 
@@ -318,7 +433,7 @@ class App extends AppData {
     const sections = this.numberingShown(`sectionNumbering`);
     const toc = this.numberingShown(`tocNumbering`);
     document.body.classList.toggle(`with-section-numbering`, sections);
-    this.toc?.setNumbered(toc);
+    for (const parts of this.documents.values()) parts.toc.setNumbered(toc);
     pageToBackendBridge.notifyNumbering(toc, sections);
   }
 
@@ -348,7 +463,8 @@ class App extends AppData {
    */
   saveCurrentState() {
     const tabId = this.tabBar?.activeTabId;
-    if (!tabId || !this.editor) return;
+    const shown = this.activeDocument;
+    if (!tabId || !shown || !this.editor) return;
 
     const md = this.editor.getMarkdown();
     let absOffset = 0;
@@ -365,9 +481,9 @@ class App extends AppData {
 
     // Capture the currently highlighted ToC heading so it can be
     // restored without recomputing viewport-based highlighting.
-    let tocHeadingId = this.toc?.lockedHeadingId;
-    if (!tocHeadingId && this.toc) {
-      const activeLink = this.toc.container.querySelector(`.toc-active`);
+    let tocHeadingId = shown.toc.lockedHeadingId;
+    if (!tocHeadingId) {
+      const activeLink = shown.toc.container.querySelector(`.toc-active`);
       if (activeLink) {
         tocHeadingId = /** @type {HTMLElement} */ (activeLink).dataset.nodeId;
       }
@@ -384,13 +500,13 @@ class App extends AppData {
       contentHash: hash,
       syntaxTree: this.editor.syntaxTree,
       treeRange: this.editor.treeRange ? { ...this.editor.treeRange } : undefined,
-      scrollTop: this.scrollContainer ? this.scrollContainer.scrollTop : 0,
+      scrollTop: shown.scrollContainer.scrollTop,
       tocActiveHeadingId: tocHeadingId,
       undoStack: [...this.editor.undoManager.undoStack],
       redoStack: [...this.editor.undoManager.redoStack],
     });
 
-    this.editor.container.classList.add(`tab-hidden`);
+    shown.wrapper.classList.add(`tab-hidden`);
   }
 
   /**
@@ -400,20 +516,22 @@ class App extends AppData {
   restoreState(tabId) {
     if (!this.editor) return;
 
-    const targetContainer = this.tabContainers.get(tabId);
+    const target = this.documents.get(tabId);
     const state = this.documentStates.get(tabId);
 
-    if (targetContainer) {
-      // Suppress the ToC's scroll handler while we swap containers
-      if (this.toc) {
-        this.toc.programmaticScroll = true;
-      }
+    if (target) {
+      const targetContainer = target.page;
+      const toc = target.toc;
 
-      // Swap the editor to the target tab's container
+      // Suppress the ToC's scroll handler while we swap containers
+      toc.programmaticScroll = true;
+
+      // Swap the editor to the target tab's page, and show all that is
+      // the tab's document's own
       const previousContainer = this.editor.container;
       this.editor.swapContainer(targetContainer);
       if (previousContainer !== targetContainer) previousContainer.blur();
-      targetContainer.classList.remove(`tab-hidden`);
+      target.wrapper.classList.remove(`tab-hidden`);
 
       // Re-target resize handles to the new container
       if (this.retargetResizeHandles) {
@@ -432,16 +550,16 @@ class App extends AppData {
         this.editor.setUnsavedChanges(state.modified);
       }
       this.editor.applyDocumentStyle();
-      this.toolbar?.styleEditor.refresh();
+      this.styleEditor.refresh();
 
-      // Restore scroll position on the shared scroll container.
+      // Restore scroll position on the document's scroll container.
       // If scrollTop is 0 but we have a saved ToC heading, scroll
       // to that heading instead — this happens after a session
       // restore where the tab was loaded fresh (scrollTop reset
       // to 0) but the heading was preserved.
-      if (this.scrollContainer && state) {
+      if (state) {
         if (state.scrollTop) {
-          this.scrollContainer.scrollTop = state.scrollTop;
+          target.scrollContainer.scrollTop = state.scrollTop;
         } else if (state.tocActiveHeadingId) {
           const el = this.editor.container.querySelector(
             `[data-node-id="${state.tocActiveHeadingId}"]`,
@@ -475,22 +593,18 @@ class App extends AppData {
         }),
       );
 
-      if (this.toc) {
-        // Lock the ToC to the heading that was active when we
-        // left this tab so refresh() doesn't recompute it from
-        // viewport geometry.
-        this.toc.lockedHeadingId = state?.tocActiveHeadingId;
-        this.toc.reobserve();
-        // Keep the programmatic-scroll flag active until the
-        // next frame — scroll events from scrollTop / placeCursor
-        // are dispatched asynchronously and would otherwise clear
-        // the locked heading.
-        requestAnimationFrame(() => {
-          if (this.toc) {
-            this.toc.programmaticScroll = false;
-          }
-        });
-      }
+      // Lock the ToC to the heading that was active when we
+      // left this tab so refresh() doesn't recompute it from
+      // viewport geometry.
+      toc.lockedHeadingId = state?.tocActiveHeadingId;
+      toc.resume();
+      // Keep the programmatic-scroll flag active until the
+      // next frame: scroll events from scrollTop / placeCursor
+      // are dispatched asynchronously and would otherwise clear
+      // the locked heading.
+      requestAnimationFrame(() => {
+        toc.programmaticScroll = false;
+      });
     } else {
       this.editor.reset();
     }
@@ -542,7 +656,8 @@ class App extends AppData {
       }
 
       // Wait for the ToC to have rendered its links
-      const tocLinks = this.toc?.container.querySelectorAll(`.toc-link`);
+      const toc = this.activeDocument?.toc;
+      const tocLinks = toc?.container.querySelectorAll(`.toc-link`);
       if (!tocLinks?.length) {
         requestAnimationFrame(tryRestore);
         return;
@@ -583,20 +698,20 @@ class App extends AppData {
       // Lock the ToC heading BEFORE any re-render so that
       // MutationObserver-triggered refresh() respects it.
       let tocNode;
-      if (activeEntry.tocHeadingPath && this.toc) {
+      if (activeEntry.tocHeadingPath && toc) {
         tocNode = this.editor.syntaxTree.getNodeAtPath(activeEntry.tocHeadingPath);
         if (tocNode) {
-          this.toc.programmaticScroll = true;
-          this.toc.lockedHeadingId = tocNode.id;
-          this.toc.setActiveLink(tocNode.id);
+          toc.programmaticScroll = true;
+          toc.lockedHeadingId = tocNode.id;
+          toc.setActiveLink(tocNode.id);
         }
       }
 
       // The active tab's file was loaded with its cursor at the saved
       // path and the view scrolled to it.
       requestAnimationFrame(() => {
-        if (this.toc) {
-          this.toc.programmaticScroll = false;
+        if (toc) {
+          toc.programmaticScroll = false;
         }
       });
     };
@@ -658,7 +773,7 @@ class App extends AppData {
    * @param {number[]} [cursorPath]
    */
   async createNewTab(filePath, content, cursorPath) {
-    if (!this.editor || !this.tabBar || !this.scrollContainer) return;
+    if (!this.editor || !this.tabBar) return;
 
     // Save the current tab's state before switching
     this.saveCurrentState();
@@ -666,33 +781,19 @@ class App extends AppData {
     const tabId = this.nextTabId();
     this.tabBar.addTab(tabId, filePath, true);
 
-    // Create a new contenteditable div for this tab
-    const newContainer = document.createElement(`div`);
-    newContainer.className = `editor`;
-    newContainer.contentEditable = `true`;
-    newContainer.spellcheck = false;
-    newContainer.dataset.viewMode = this.editor.viewMode;
-    this.scrollContainer.appendChild(newContainer);
-
-    // Swap the editor to the new container and register it
-    this.editor.swapContainer(newContainer);
-    this.tabContainers.set(tabId, newContainer);
-
-    // Re-target resize handles to the new container
-    if (this.retargetResizeHandles) {
-      this.retargetResizeHandles(newContainer);
-    }
+    // Add a page for this tab's document, with a button bar and a table
+    // of contents of its own, and swap the editor to it
+    const added = this.addDocument(tabId, this.createPage());
 
     // Load the new content into the editor
     this.editor.currentFilePath = filePath;
     await this.editor.loadMarkdown(content, cursorPath);
 
-    // Re-attach the ToC observer to the new container so it picks
-    // up the freshly rendered content.
-    this.toc?.reobserve();
+    // Have the document's ToC pick up the freshly rendered content.
+    added.toc.resume();
 
     // Reset scroll for the new tab
-    this.scrollContainer.scrollTop = 0;
+    added.scrollContainer.scrollTop = 0;
     if (cursorPath) this.scrollToCursor();
 
     this.editor.updateWindowTitle();
@@ -709,7 +810,7 @@ class App extends AppData {
     if (tabId === this.tabBar.activeTabId) {
       // Already on this tab — just ensure the ToC reflects
       // the current container (needed after multi-file restore).
-      this.toc?.reobserve();
+      this.activeDocument?.toc.resume();
       return;
     }
 
@@ -766,12 +867,8 @@ class App extends AppData {
 
     this.documentStates.delete(tabId);
 
-    // Remove the tab's container element from the DOM
-    const closedContainer = this.tabContainers.get(tabId);
-    if (closedContainer) {
-      closedContainer.remove();
-      this.tabContainers.delete(tabId);
-    }
+    // Remove all that is the tab's document's own from the DOM
+    this.removeDocument(tabId);
 
     // Re-check active state — it may have changed if we switched above
     const wasActive = tabId === this.tabBar.activeTabId;
@@ -782,25 +879,12 @@ class App extends AppData {
       const newId = this.nextTabId();
       this.tabBar.addTab(newId, undefined, true);
 
-      // Create a new container for the fresh tab
-      const newContainer = document.createElement(`div`);
-      newContainer.className = `editor`;
-      newContainer.contentEditable = `true`;
-      newContainer.spellcheck = false;
-      newContainer.dataset.viewMode = this.editor.viewMode;
-      if (this.scrollContainer) {
-        this.scrollContainer.appendChild(newContainer);
-      }
-      this.editor.swapContainer(newContainer);
-      this.tabContainers.set(newId, newContainer);
-
-      // Re-target resize handles to the new container
-      if (this.retargetResizeHandles) {
-        this.retargetResizeHandles(newContainer);
-      }
+      // Add a page for the fresh tab's document, with a button bar and a
+      // table of contents of its own, and swap the editor to it
+      const added = this.addDocument(newId, this.createPage());
 
       this.editor.reset();
-      this.toc?.reobserve();
+      added.toc.resume();
     } else if (wasActive && this.tabBar.activeTabId) {
       // removeTab already picked a new active tab; restore its state
       this.restoreState(this.tabBar.activeTabId);
@@ -859,11 +943,11 @@ class App extends AppData {
           this.editor.getPrefixLength.bind(this.editor),
         );
         entry.cursorPath = this.editor.syntaxTree.getPathToCursor() ?? undefined;
-        entry.scrollTop = this.scrollContainer ? this.scrollContainer.scrollTop : 0;
+        entry.scrollTop = this.activeDocument?.scrollContainer.scrollTop ?? 0;
+        const toc = this.activeDocument?.toc;
         const tocId =
-          this.toc?.lockedHeadingId ??
-          /** @type {HTMLElement} */ (this.toc?.container.querySelector(`.toc-active`))?.dataset
-            ?.nodeId;
+          toc?.lockedHeadingId ??
+          /** @type {HTMLElement} */ (toc?.container.querySelector(`.toc-active`))?.dataset?.nodeId;
         if (tocId && this.editor.syntaxTree) {
           entry.tocHeadingPath = this.editor.syntaxTree.getPathToNode(tocId) ?? undefined;
         }
@@ -902,7 +986,7 @@ class App extends AppData {
       getViewMode: () => this.editor?.viewMode ?? `writing`,
       setViewMode: async (/** @type {string} */ mode) => {
         await this.editor?.setViewMode(/** @type {ViewMode} */ (mode));
-        this.toolbar?.setViewMode(mode);
+        this.setViewMode(mode);
       },
       setUnsavedChanges: (v) => this.editor?.setUnsavedChanges(v),
       placeCursorAtNode: (/** @type {string} */ nodeId, /** @type {number} */ offset) => {

@@ -30,9 +30,9 @@ test(`editor page height grows when content exceeds initial min-height`, async (
   await page.goto(baseURL);
 
   // Wait for the editor to initialize
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   // Measure the initial height of the editor (should be the A4 min-height)

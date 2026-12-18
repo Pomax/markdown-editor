@@ -50,7 +50,7 @@ export function computeNewWidth({ startWidth, startX, currentX, side, maxContain
  * Returns a function that re-targets the handles to a different editor
  * element (used when switching tabs).
  *
- * @param {HTMLElement} editor - The `.editor` paper element (`#editor`).
+ * @param {HTMLElement} editor - The `.editor` paper element.
  * @returns {((newEditor: HTMLElement) => void) | undefined}
  */
 export function initPageResizeHandles(editor) {
@@ -72,11 +72,31 @@ export function initPageResizeHandles(editor) {
 
   // Re-position whenever the editor or container resizes.
   const ro = new ResizeObserver(update);
-  ro.observe(editor);
-  ro.observe(container);
 
-  // Re-position on scroll (the editor container is the scroll parent).
-  container.addEventListener(`scroll`, update, { passive: true });
+  /**
+   * Has the handles follow an editor element: its size, and the size and
+   * the scrolling of its container, which is its scroll parent.
+   * @param {HTMLElement} target
+   */
+  const watch = (target) => {
+    ro.observe(target);
+    if (!target.parentElement) return;
+    ro.observe(target.parentElement);
+    target.parentElement.addEventListener(`scroll`, update, { passive: true });
+  };
+
+  /**
+   * Has the handles follow an editor element no longer.
+   * @param {HTMLElement} target
+   */
+  const unwatch = (target) => {
+    ro.unobserve(target);
+    if (!target.parentElement) return;
+    ro.unobserve(target.parentElement);
+    target.parentElement.removeEventListener(`scroll`, update);
+  };
+
+  watch(editor);
 
   attachDrag(editorRef, leftHandle, `left`, rightHandle);
   attachDrag(editorRef, rightHandle, `right`, leftHandle);
@@ -88,9 +108,9 @@ export function initPageResizeHandles(editor) {
    * @param {HTMLElement} newEditor
    */
   return (newEditor) => {
-    ro.unobserve(editorRef.current);
+    unwatch(editorRef.current);
     editorRef.current = newEditor;
-    ro.observe(newEditor);
+    watch(newEditor);
   };
 }
 

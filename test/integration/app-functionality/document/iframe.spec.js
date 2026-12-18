@@ -18,7 +18,7 @@ test(`iframe elements render in the editor`, async () => {
   const { app, page } = await launchApp();
   await loadContent(page, iframeMarkdown);
 
-  const iframe = page.locator(`#editor iframe`);
+  const iframe = page.locator(`.editor iframe`);
   await expect(iframe).toBeAttached();
   expect(await iframe.getAttribute(`src`)).toBe(`https://example.com`);
 

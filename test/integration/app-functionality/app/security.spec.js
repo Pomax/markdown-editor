@@ -97,7 +97,7 @@ test(`window.open of an https URL opens no window and reaches the system browser
 
 test(`an iframe srcdoc in a document is sandboxed away from the page`, async () => {
   await loadContent(page, `<iframe srcdoc="&lt;p&gt;inside&lt;/p&gt;">\n</iframe>`);
-  const frame = page.locator(`#editor iframe`).first();
+  const frame = page.locator(`.editor iframe`).first();
   await expect(frame).toBeAttached();
   const sandbox = await frame.getAttribute(`sandbox`);
   expect(sandbox).not.toBeNull();

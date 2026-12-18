@@ -89,7 +89,7 @@ test(`Escape closes the search bar when editor is focused`, async () => {
   await expect(page.locator(`.search-bar`)).toBeVisible();
 
   // Move focus back to the editor
-  await page.locator(`#editor`).focus();
+  await page.locator(`.editor`).focus();
   await page.keyboard.press(`Escape`);
   await expect(page.locator(`.search-bar`)).toBeHidden();
 });
@@ -122,12 +122,12 @@ test(`plain text search highlights matches in source view`, async () => {
   await expect(matchCount).not.toHaveText(`No results`);
 
   // There should be <mark> elements in the editor.
-  const marks = page.locator(`#editor mark.search-highlight`);
+  const marks = page.locator(`.editor mark.search-highlight`);
   const count = await marks.count();
   expect(count).toBeGreaterThanOrEqual(2); // heading + paragraph + code
 
   // One should be the active match.
-  const active = page.locator(`#editor mark.search-highlight--active`);
+  const active = page.locator(`.editor mark.search-highlight--active`);
   await expect(active).toHaveCount(1);
 
   await page.keyboard.press(`Escape`);
@@ -144,7 +144,7 @@ test(`plain text search is case insensitive by default`, async () => {
   const matchCount = page.locator(`.search-match-count`);
   await expect(matchCount).not.toHaveText(`No results`);
 
-  const marks = page.locator(`#editor mark.search-highlight`);
+  const marks = page.locator(`.editor mark.search-highlight`);
   const count = await marks.count();
   expect(count).toBeGreaterThanOrEqual(2);
 
@@ -182,7 +182,7 @@ test(`regex search finds pattern matches`, async () => {
   await input.fill(`cake|pie`);
 
   // Should find multiple matches.
-  const marks = page.locator(`#editor mark.search-highlight`);
+  const marks = page.locator(`.editor mark.search-highlight`);
   const count = await marks.count();
   expect(count).toBeGreaterThanOrEqual(3); // 'cake' in heading + paragraph + code, 'pie' in paragraph
 
@@ -275,7 +275,7 @@ test(`Escape in the editor closes the search bar only with no modifier held`, as
   await page.keyboard.press(`${MOD}+f`);
   const bar = page.locator(`.search-bar`);
   await expect(bar).toBeVisible();
-  await page.locator(`#editor`).focus();
+  await page.locator(`.editor`).focus();
 
   for (const modifier of [`Alt`, `Control`, `Meta`, `Shift`]) {
     await page.keyboard.press(`${modifier}+Escape`);
@@ -314,7 +314,7 @@ test(`search works in writing view (bare text)`, async () => {
 
   // In writing view, **bold** delimiters are stripped, so searching
   // for 'cake' should still find the heading and paragraph matches.
-  const marks = page.locator(`#editor mark.search-highlight`);
+  const marks = page.locator(`.editor mark.search-highlight`);
   const count = await marks.count();
   expect(count).toBeGreaterThanOrEqual(2);
 
@@ -344,14 +344,14 @@ test(`highlights are removed when search bar closes`, async () => {
   await input.fill(`cake`);
 
   // Marks should exist.
-  let marks = page.locator(`#editor mark.search-highlight`);
+  let marks = page.locator(`.editor mark.search-highlight`);
   expect(await marks.count()).toBeGreaterThan(0);
 
   // Close the search bar.
   await page.keyboard.press(`Escape`);
 
   // Marks should be gone.
-  marks = page.locator(`#editor mark.search-highlight`);
+  marks = page.locator(`.editor mark.search-highlight`);
   await expect(marks).toHaveCount(0);
 });
 
@@ -388,7 +388,7 @@ test(`plain text search requires at least 2 characters`, async () => {
   const matchCount = page.locator(`.search-match-count`);
   await expect(matchCount).toHaveText(``);
 
-  const marks = page.locator(`#editor mark.search-highlight`);
+  const marks = page.locator(`.editor mark.search-highlight`);
   await expect(marks).toHaveCount(0);
 
   await page.keyboard.press(`Escape`);
@@ -404,7 +404,7 @@ test(`regex search still works with single character`, async () => {
   await input.fill(`c`);
 
   // Regex mode should allow single char.
-  const marks = page.locator(`#editor mark.search-highlight`);
+  const marks = page.locator(`.editor mark.search-highlight`);
   expect(await marks.count()).toBeGreaterThan(0);
 
   await page.locator(`.search-toggle[data-action="regex"]`).click();
@@ -417,7 +417,7 @@ test(`initial match is closest to cursor position`, async () => {
 
   // Place cursor 5 characters into "## Another heading" (offset 60
   // in the textarea) so it sits between "## An" and "other heading".
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el, pos) => {
     el.focus();
     el.setSelectionRange(pos, pos);
@@ -453,7 +453,7 @@ test(`writing view search does not highlight in source pre`, async () => {
   await input.fill(`cake`);
 
   // Writing DOM should have highlights.
-  const editorMarks = page.locator(`#editor mark.search-highlight`);
+  const editorMarks = page.locator(`.editor mark.search-highlight`);
   expect(await editorMarks.count()).toBeGreaterThan(0);
 
   // Source pre must not contain any highlights.
@@ -483,7 +483,7 @@ test(`closing search preserves cursor position in source view`, async () => {
   await loadContent(page, FIXTURE);
   await setSourceView(page);
 
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el, pos) => {
     el.focus();
     el.setSelectionRange(pos, pos);
@@ -553,13 +553,13 @@ test(`scroll position is restored when search has zero results`, async () => {
 
   // Scroll to the middle of the document.
   await page.evaluate(() => {
-    const container = document.getElementById(`editor-container`);
+    const container = document.querySelector(`.editor-container`);
     if (container) container.scrollTop = container.scrollHeight / 2;
   });
   await page.waitForTimeout(200);
 
   const scrollBefore = await page.evaluate(() => {
-    return document.getElementById(`editor-container`)?.scrollTop ?? 0;
+    return document.querySelector(`.editor-container`)?.scrollTop ?? 0;
   });
   expect(scrollBefore).toBeGreaterThan(0);
 
@@ -578,7 +578,7 @@ test(`scroll position is restored when search has zero results`, async () => {
 
   // With zero results the scroll should be back where we started.
   const scrollAfter = await page.evaluate(() => {
-    return document.getElementById(`editor-container`)?.scrollTop ?? 0;
+    return document.querySelector(`.editor-container`)?.scrollTop ?? 0;
   });
   expect(scrollAfter).toBe(scrollBefore);
 

@@ -142,7 +142,7 @@ export class SearchBar extends SearchBarData {
     this.input.select();
     // Save the current scroll position so we can restore it if
     // the search ends up with zero results.
-    this.savedScrollTop = document.getElementById(`editor-container`)?.scrollTop;
+    this.savedScrollTop = this.editor.container.parentElement?.scrollTop;
     // Re-run the search in case the view mode changed since
     // the bar was last open.
     this.onSearchChanged();
@@ -243,7 +243,7 @@ export class SearchBar extends SearchBarData {
     if (this.matches.length > 0) {
       this.scrollToCurrentMatch();
     } else if (this.savedScrollTop) {
-      document.getElementById(`editor-container`)?.scrollTo(0, this.savedScrollTop);
+      this.editor.container.parentElement?.scrollTo(0, this.savedScrollTop);
     }
   }
 

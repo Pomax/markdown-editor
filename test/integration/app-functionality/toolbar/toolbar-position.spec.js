@@ -15,6 +15,7 @@ import {
   expectToolbarToFit,
   launchApp,
   pageMargins,
+  pageMisfit,
   toolbarLayout,
 } from '../../test-utils.js';
 
@@ -71,7 +72,7 @@ function dockedLayout() {
       bottom: Math.round(outer.bottom - inner.bottom) + 0,
       left: Math.round(inner.left - outer.left) + 0,
     });
-    const area = box(`#document-area`);
+    const area = box(`.document-area`);
     const bar = box(`.toolbar`);
     const buttons = [...document.querySelectorAll(`.toolbar > .toolbar-button`)].map((button) =>
       button.getBoundingClientRect(),
@@ -84,7 +85,7 @@ function dockedLayout() {
     };
     return {
       bar: gaps(bar, area),
-      scroller: gaps(box(`#editor-container`), area),
+      scroller: gaps(box(`.editor-container`), area),
       buttons: gaps(extent, bar),
       width: Math.round(bar.width),
       height: Math.round(bar.height),
@@ -122,7 +123,8 @@ async function shrinkWindow(before) {
 }
 
 /**
- * Gives the window the size it had before, asking again until it has it.
+ * Gives the window the size it had before, asking again until it has it,
+ * and waits for the page to have the size the window leaves it.
  * @param {{ width: number, height: number, innerWidth: number, innerHeight: number }} before - The window's state before.
  */
 async function restoreWindow(before) {
@@ -133,6 +135,12 @@ async function restoreWindow(before) {
       return { width: now.innerWidth, height: now.innerHeight };
     })
     .toEqual({ width: before.innerWidth, height: before.innerHeight });
+  await expect
+    .poll(async () => {
+      const misfit = await pageMisfit(app, page);
+      return Math.max(misfit.width, misfit.height);
+    })
+    .toBeLessThanOrEqual(1);
 }
 
 test(`unticking Show content button bar hides the toolbar, and leaves the position changeable`, async () => {
@@ -248,7 +256,7 @@ test(`with the button bar hidden, nothing is added to the document's margins`, a
 test(`the document's resize handles stay at the document's edges when the button bar moves to another edge`, async () => {
   const offsets = () =>
     page.evaluate(() => {
-      const paper = /** @type {HTMLElement} */ (document.getElementById(`editor`));
+      const paper = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
       const edges = paper.getBoundingClientRect();
       return [edges.left, edges.right].map((edge, i) => {
         const side = i === 0 ? `left` : `right`;

@@ -39,7 +39,7 @@ test(`clicking HTML img in writing mode opens edit modal with style field`, asyn
   await setWritingView(page);
 
   // Click on the first paragraph, then arrow down to the image
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, firstLine);
   await page.keyboard.press(`ArrowDown`);
   await page.waitForTimeout(100);
@@ -76,7 +76,7 @@ test(`editing style via modal updates the parse tree`, async () => {
 
   // Click the image preview element directly — the event handler requires
   // event.target to be the <img>, not the wrapper div.
-  const image = page.locator(`#editor p.md-paragraph img`);
+  const image = page.locator(`.editor p.md-paragraph img`);
   await expect(image).toBeVisible();
   await clickInEditor(page, image);
 
@@ -103,7 +103,7 @@ test(`clearing style converts HTML img to markdown syntax`, async () => {
 
   // Click the image preview element directly — the event handler requires
   // event.target to be the <img>, not the wrapper div.
-  const image = page.locator(`#editor p.md-paragraph img`);
+  const image = page.locator(`.editor p.md-paragraph img`);
   await expect(image).toBeVisible();
   await clickInEditor(page, image);
 
@@ -129,7 +129,7 @@ test(`markdown image without style does not show style in modal`, async () => {
   await setWritingView(page);
 
   // Navigate to the image
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, firstLine);
   await page.keyboard.press(`ArrowDown`);
   await page.waitForTimeout(100);
@@ -155,7 +155,7 @@ test(`edit modal shows the class of an HTML img`, async () => {
   await loadContent(page, HTML_IMG_CLASS_STYLE);
   await setWritingView(page);
 
-  const image = page.locator(`#editor p.md-paragraph img`);
+  const image = page.locator(`.editor p.md-paragraph img`);
   await expect(image).toBeVisible();
   await clickInEditor(page, image);
 
@@ -174,7 +174,7 @@ test(`toolbar image modal shows the class of an HTML img`, async () => {
   await loadContent(page, `some text\n\n${HTML_IMG_CLASS}`);
   await setWritingView(page);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, firstLine);
   await page.keyboard.press(`ArrowDown`);
   await page.waitForTimeout(100);
@@ -196,7 +196,7 @@ test(`editing class via modal updates the parse tree and the rendered image`, as
   await loadContent(page, HTML_IMG_CLASS);
   await setWritingView(page);
 
-  const image = page.locator(`#editor p.md-paragraph img`);
+  const image = page.locator(`.editor p.md-paragraph img`);
   await expect(image).toBeVisible();
   await clickInEditor(page, image);
 
@@ -212,14 +212,14 @@ test(`editing class via modal updates the parse tree and the rendered image`, as
   const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
   expect(markdown).toContain(`<img src=`);
   expect(markdown).toContain(`class="narrow"`);
-  await expect(page.locator(`#editor p.md-paragraph img`)).toHaveClass(`narrow`);
+  await expect(page.locator(`.editor p.md-paragraph img`)).toHaveClass(`narrow`);
 });
 
 test(`adding a class to a markdown image converts it to an HTML img`, async () => {
   await loadContent(page, `![Photo](${FIXTURE_IMAGE})`);
   await setWritingView(page);
 
-  const image = page.locator(`#editor p.md-paragraph img`);
+  const image = page.locator(`.editor p.md-paragraph img`);
   await expect(image).toBeVisible();
   await clickInEditor(page, image);
 
@@ -241,7 +241,7 @@ test(`clearing style keeps the HTML img when a class is set`, async () => {
   await loadContent(page, HTML_IMG_CLASS_STYLE);
   await setWritingView(page);
 
-  const image = page.locator(`#editor p.md-paragraph img`);
+  const image = page.locator(`.editor p.md-paragraph img`);
   await expect(image).toBeVisible();
   await clickInEditor(page, image);
 
@@ -263,7 +263,7 @@ test(`clearing class converts HTML img to markdown syntax`, async () => {
   await loadContent(page, HTML_IMG_CLASS);
   await setWritingView(page);
 
-  const image = page.locator(`#editor p.md-paragraph img`);
+  const image = page.locator(`.editor p.md-paragraph img`);
   await expect(image).toBeVisible();
   await clickInEditor(page, image);
 

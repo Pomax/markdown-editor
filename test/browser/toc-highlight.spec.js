@@ -53,26 +53,26 @@ async function loadManySectionsFixture() {
 
 test(`ToC highlights the heading whose section fills most of the viewport`, async ({ page }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   // Load the lorem fixture — it has multiple chapters with lots of content
   const content = await loadLoremFixture();
   await page.evaluate((md) => window.editorAPI?.setContent(md), content);
-  await page.waitForSelector(`#toc-sidebar .toc-link`);
+  await page.waitForSelector(`.toc-sidebar .toc-link`);
 
   // Scroll to the top — "Main text" section should dominate the viewport
   await page.evaluate(() => {
-    const container = document.getElementById(`editor-container`);
+    const container = document.querySelector(`.editor-container`);
     if (container) container.scrollTop = 0;
   });
   await page.waitForTimeout(100);
 
   // The first real content section is under "Lorem Ipsum" (h1).
   // Its content should dominate the viewport at scroll-top.
-  const activeLink = page.locator(`#toc-sidebar .toc-link.toc-active`);
+  const activeLink = page.locator(`.toc-sidebar .toc-link.toc-active`);
   await expect(activeLink).toHaveCount(1);
   const initialText = await activeLink.textContent();
   // Should be either "Lorem Ipsum" or "Main text" depending on
@@ -81,8 +81,8 @@ test(`ToC highlights the heading whose section fills most of the viewport`, asyn
 
   // Now scroll so that Chapter 5 content fills most of the viewport.
   await page.evaluate((text) => {
-    const container = document.getElementById(`editor-container`);
-    const lines = document.querySelectorAll(`#editor > [data-node-id]`);
+    const container = document.querySelector(`.editor-container`);
+    const lines = document.querySelectorAll(`.editor > [data-node-id]`);
     for (const line of lines) {
       if (line.textContent?.includes(text)) {
         const containerRect = container?.getBoundingClientRect();
@@ -97,32 +97,32 @@ test(`ToC highlights the heading whose section fills most of the viewport`, asyn
   await page.waitForTimeout(100);
 
   // Now Chapter 5 should be the active heading
-  const activeAfterScroll = page.locator(`#toc-sidebar .toc-link.toc-active`);
+  const activeAfterScroll = page.locator(`.toc-sidebar .toc-link.toc-active`);
   await expect(activeAfterScroll).toHaveCount(1);
   await expect(activeAfterScroll).toHaveText(`Chapter 5`);
 });
 
 test(`ToC highlight updates when scrolling between sections`, async ({ page }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   const content = await loadLoremFixture();
   await page.evaluate((md) => window.editorAPI?.setContent(md), content);
-  await page.waitForSelector(`#toc-sidebar .toc-link`);
+  await page.waitForSelector(`.toc-sidebar .toc-link`);
 
   // Scroll to bottom of the document
   await page.evaluate(() => {
-    const container = document.getElementById(`editor-container`);
+    const container = document.querySelector(`.editor-container`);
     if (container) container.scrollTop = container.scrollHeight;
   });
   await page.waitForTimeout(100);
 
   // The last chapter's content should dominate; the active link should
   // NOT be "Chapter 1"
-  const activeLink = page.locator(`#toc-sidebar .toc-link.toc-active`);
+  const activeLink = page.locator(`.toc-sidebar .toc-link.toc-active`);
   await expect(activeLink).toHaveCount(1);
   const activeText = await activeLink.textContent();
   expect(activeText).not.toBe(`Lorem Ipsum`);
@@ -131,30 +131,30 @@ test(`ToC highlight updates when scrolling between sections`, async ({ page }) =
 
 test(`active ToC link is scrolled to the vertical center of the sidebar`, async ({ page }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   // Build a document with many headings so the ToC itself overflows.
   const md = await loadManySectionsFixture();
   await page.evaluate((content) => window.editorAPI?.setContent(content), md);
-  await page.waitForSelector(`#toc-sidebar .toc-link`);
+  await page.waitForSelector(`.toc-sidebar .toc-link`);
 
   // Scroll the editor to the very bottom so that the last section is active.
   await page.evaluate(() => {
-    const container = document.getElementById(`editor-container`);
+    const container = document.querySelector(`.editor-container`);
     if (container) container.scrollTop = container.scrollHeight;
   });
   await page.waitForTimeout(100);
 
   // The active link should be one of the last sections.
-  const activeLink = page.locator(`#toc-sidebar .toc-link.toc-active`);
+  const activeLink = page.locator(`.toc-sidebar .toc-link.toc-active`);
   await expect(activeLink).toHaveCount(1);
 
   // Verify the active link is roughly centered in the ToC sidebar.
   const positions = await page.evaluate(() => {
-    const toc = document.getElementById(`toc-sidebar`);
+    const toc = document.querySelector(`.toc-sidebar`);
     const active = toc?.querySelector(`.toc-link.toc-active`);
     if (!toc || !active) return;
     const tocRect = toc.getBoundingClientRect();
