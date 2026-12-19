@@ -48,9 +48,9 @@ export class TableOfContents extends TableOfContentsData {
 
     this.initResizeHandle();
 
-    // Observe changes in the document's page, which the editor draws in
-    // now, so we can refresh the TOC when a re-render of the document
-    // changes its headings.
+    // Observe changes in the document's page, which the editor draws in,
+    // so we can refresh the TOC when a re-render of the document changes
+    // its headings.
     this.observer = new MutationObserver(() => this.refreshChangedHeadings());
     this.observed = this.editor.container;
     this.observer.observe(this.observed, {
@@ -64,7 +64,7 @@ export class TableOfContents extends TableOfContentsData {
     const scrollContainer = this.observed.parentElement;
     if (scrollContainer) {
       this.scrollHandler = () => {
-        if (this.programmaticScroll || !this.isCurrent()) return;
+        if (this.programmaticScroll) return;
         // User scrolled — clear the locked heading so normal
         // scroll-based highlighting resumes.
         this.lockedHeadingId = undefined;
@@ -77,19 +77,9 @@ export class TableOfContents extends TableOfContentsData {
   }
 
   /**
-   * Whether the editor holds the document this table of contents is of:
-   * the editor's syntax tree is that document's only while it draws in
-   * the document's page.
-   * @returns {boolean}
-   */
-  isCurrent() {
-    return this.editor.container === this.observed;
-  }
-
-  /**
    * Brings the outline up to date with the document, and marks its active
-   * heading in the next frame. Call this when the editor has taken up the
-   * document (e.g. on tab switch).
+   * heading in the next frame. Call this when the document is shown (e.g.
+   * on tab switch).
    */
   resume() {
     this.refreshChangedHeadings();
@@ -103,7 +93,6 @@ export class TableOfContents extends TableOfContentsData {
    * TOC as it is.
    */
   refreshChangedHeadings() {
-    if (!this.isCurrent()) return;
     if (JSON.stringify(this.extractHeadings()) === this.headings) this.nodesChanged = true;
     else this.refresh();
   }
@@ -229,7 +218,7 @@ export class TableOfContents extends TableOfContentsData {
 
     const page = this.observed;
     const scrollContainer = page?.parentElement;
-    if (!page || !scrollContainer || !this.isCurrent()) return;
+    if (!page || !scrollContainer) return;
 
     if (this.nodesChanged) {
       this.buildNodeToHeadingMap(this.extractHeadings());

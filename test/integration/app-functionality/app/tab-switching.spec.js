@@ -2,8 +2,11 @@
  * @fileoverview Integration tests for switching tabs: after switching back
  * to a tab, the caret is where it was, clicking formatted text marks
  * the toolbar's buttons for that formatting as active, the content area is
- * not scrolled, a hidden tab's page stays out of view when it grows, and
- * closing the last tab shows the ToC of the empty document that replaces it.
+ * not scrolled, a hidden tab's page stays out of view when it grows,
+ * closing the last tab shows the ToC of the empty document that replaces it,
+ * and each tab's document has a presentation layer of its own, with its own
+ * ToC, button bar, page and editor, which keeps its document while another
+ * tab is shown.
  */
 
 import fs from 'node:fs';
@@ -297,4 +300,37 @@ test(`closing the last tab shows the ToC of the new empty document`, async () =>
     .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
     .not.toContain(`Alpha`);
   await expect(tocLinks).toHaveCount(0);
+});
+
+test(`each tab's document has a presentation layer of its own, which keeps its document while another tab is shown`, async () => {
+  await loadContent(page, `# First\n\nOne`);
+  const firstEditor = await page.evaluateHandle(() => /** @type {any} */ (window).__editor);
+  const wrappers = page.locator(`.content-wrapper`);
+  const before = await wrappers.count();
+
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await expect(wrappers).toHaveCount(before + 1);
+  await loadContent(page, `# Second\n\nTwo`);
+
+  const parts = await page.evaluate(() =>
+    [...document.querySelectorAll(`.content-wrapper`)].map((wrapper) => ({
+      sidebars: wrapper.querySelectorAll(`.toc-sidebar`).length,
+      toolbars: wrapper.querySelectorAll(`.toolbar`).length,
+      pages: wrapper.querySelectorAll(`.editor`).length,
+    })),
+  );
+  for (const part of parts) expect(part).toEqual({ sidebars: 1, toolbars: 1, pages: 1 });
+
+  const outOfTheWay = await firstEditor.evaluate((editor) => ({
+    shown: editor === /** @type {any} */ (window).__editor,
+    markdown: editor.getMarkdown(),
+    page: editor.container.textContent,
+  }));
+  expect(outOfTheWay).toEqual({ shown: false, markdown: `# First\n\nOne\n`, page: `FirstOne` });
+
+  await clickTab(app, (await tabLabels(app)).length - 2);
+  await expect
+    .poll(() => firstEditor.evaluate((editor) => editor === /** @type {any} */ (window).__editor))
+    .toBe(true);
+  expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`# First\n\nOne\n`);
 });

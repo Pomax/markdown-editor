@@ -357,10 +357,10 @@ export class Toolbar extends ToolbarData {
     this.observers.push(sizeObserver);
     this.updateSize();
 
-    // Listen for selection changes on document, where the editor
-    // reports them for the document it draws.
+    // Listen for selection changes on the document area, which the
+    // editor reports from its page in it.
     this.selectionHandler = /** @type {EventListener} */ (this.handleSelectionChange.bind(this));
-    document.addEventListener(`editor:selectionchange`, this.selectionHandler);
+    this.documentArea.addEventListener(`editor:selectionchange`, this.selectionHandler);
 
     // Initial state
     this.updateButtonStates(undefined);
@@ -371,7 +371,7 @@ export class Toolbar extends ToolbarData {
    * this when the toolbar's document closes.
    */
   destroy() {
-    document.removeEventListener(`editor:selectionchange`, this.selectionHandler);
+    this.documentArea.removeEventListener(`editor:selectionchange`, this.selectionHandler);
     for (const observer of this.observers) observer.disconnect();
     this.observers = [];
   }
@@ -503,12 +503,11 @@ export class Toolbar extends ToolbarData {
   }
 
   /**
-   * Handles selection changes in the editor, while the editor draws the
-   * document this toolbar is the button bar of.
+   * Handles selection changes in the editor of the document this toolbar
+   * is the button bar of.
    * @param {CustomEvent} event - The selection change event
    */
   handleSelectionChange(event) {
-    if (!this.documentArea.contains(this.editor.container)) return;
     const { node } = event.detail;
     this.updateButtonStates(node);
   }

@@ -28,6 +28,7 @@
  * @typedef {import('../utility/tab-bar/tab-bar.js').TabBar} TabBar
  * @typedef {import('./handlers/menu-handler.js').MenuHandler} MenuHandler
  * @typedef {import('./handlers/keyboard-handler.js').KeyboardHandler} KeyboardHandler
+ * @typedef {import('../presentation-layer.js').PresentationLayer} PresentationLayer
  */
 
 /**
@@ -98,6 +99,14 @@ export class EditorData {
   lastRenderedNodeId;
   /** @type {Record<string, EventListener>} */
   boundHandlers = {};
+  /**
+   * The editor's handlers on the document, each with its event type and
+   * whether it captures.
+   * @type {[string, EventListener, boolean][]}
+   */
+  documentHandlers = [];
+  /** Whether the page shows the editor's document. */
+  shown = true;
   /**
    * Takes the focus off the page when the space around it in its scroll
    * container is pressed.
@@ -298,7 +307,7 @@ export class SearchBarData {
   searchViewMode;
   /** @type {number|undefined} */
   savedScrollTop = undefined;
-  /** @type {(() => void) | undefined} */
+  /** @type {((event: Event) => void) | undefined} */
   renderCompleteHandler;
 }
 
@@ -381,19 +390,7 @@ export class PreferencesModalData {
   linkAll = false;
 }
 
-/**
- * What a tab's document has of its own in the page.
- * @typedef {object} DocumentParts
- * @property {HTMLElement} wrapper - The element that holds the rest, which a tab switch moves out of the way
- * @property {HTMLElement} page - The page the editor draws the document in
- * @property {HTMLElement} scrollContainer - The page's scroll container
- * @property {Toolbar} toolbar - The document's button bar
- * @property {TableOfContents} toc - The document's table of contents
- */
-
 export class AppData {
-  /** @type {Editor} */
-  editor;
   /** @type {StyleEditorWindow} */
   styleEditor;
   /** @type {MenuHandler} */
@@ -404,13 +401,16 @@ export class AppData {
   searchBar;
   /** @type {TabBar} */
   tabBar;
-  /** @type {Map<string, DocumentState>} */
-  documentStates = new Map();
   /**
-   * What each tab's document has of its own in the page, by tab id.
-   * @type {Map<string, DocumentParts>}
+   * The presentation layer of each tab's document, by tab id.
+   * @type {Map<string, PresentationLayer>}
    */
-  documents = new Map();
+  layers = new Map();
+  /**
+   * The presentation layer that is shown: the active tab's document's.
+   * @type {PresentationLayer | undefined}
+   */
+  shownLayer;
   /** @type {Promise<void>} */
   fileActions = Promise.resolve();
   /**
@@ -445,6 +445,11 @@ export class WritingRendererData {
   drawingMermaid = false;
   /** When the last key was pressed, as `performance.now()` gives it. */
   lastKeyTime = Number.NEGATIVE_INFINITY;
+  /**
+   * Notes the time of a key press in `lastKeyTime`.
+   * @type {EventListener}
+   */
+  noteKey = () => {};
   /**
    * The height each top-level block holding an image, video, audio or
    * iframe had when last measured.

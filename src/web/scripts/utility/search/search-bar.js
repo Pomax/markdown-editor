@@ -112,11 +112,13 @@ export class SearchBar extends SearchBarData {
     // Start hidden
     this.container.style.display = `none`;
 
-    // Listen for renders so we can re-apply highlights.
+    // Listen for renders of the editor's document so we can re-apply
+    // highlights.
     // If the view mode changed since we last searched, rebuild
     // the offset map and re-run the search so highlights stay
     // correct across source ↔ writing switches.
-    this.renderCompleteHandler = () => {
+    this.renderCompleteHandler = (event) => {
+      if (event.target !== this.editor.container) return;
       if (this.visible && this.editor.viewMode !== this.searchViewMode) {
         this.onSearchChanged();
       } else {

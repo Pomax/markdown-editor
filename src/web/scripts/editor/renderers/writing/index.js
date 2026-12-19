@@ -98,13 +98,21 @@ export class WritingRenderer extends WritingRendererData {
   constructor(editor) {
     super();
     this.editor = editor;
-    document.addEventListener(
-      `keydown`,
-      () => {
-        this.lastKeyTime = performance.now();
-      },
-      true,
-    );
+    this.noteKey = () => {
+      this.lastKeyTime = performance.now();
+    };
+    document.addEventListener(`keydown`, this.noteKey, true);
+  }
+
+  /**
+   * Stops the renderer: it no longer notes key presses, follows the sizes
+   * of the document's media, or has diagrams drawn. Call this when the
+   * renderer's document closes.
+   */
+  destroy() {
+    document.removeEventListener(`keydown`, this.noteKey, true);
+    this.mediaResizes?.disconnect();
+    this.mermaidWaits.clear();
   }
 
   /**

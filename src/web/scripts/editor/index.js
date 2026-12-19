@@ -61,11 +61,21 @@ export class Editor extends EditorData {
    * Sets the path of the document the editor holds, and points the page's
    * `<base>` at the document's folder through the media protocol, so the
    * page resolves every relative URL against that folder. With no path, or
-   * one that names no local file, the page has no `<base>`.
+   * one that names no local file, the page has no `<base>`. An editor whose
+   * document the page does not show leaves the `<base>` as it is.
    * @param {string | undefined} filePath
    */
   set currentFilePath(filePath) {
     this.#filePath = filePath;
+    if (this.shown) this.applyBase();
+  }
+
+  /**
+   * Points the page's `<base>` at the folder of the editor's document, or
+   * takes it out of the page when that document has no local file.
+   */
+  applyBase() {
+    const filePath = this.#filePath;
     const href = filePath ? pageToBackendBridge.toFolderUrl(filePath) : null;
     let base = document.head.querySelector(`base`);
     if (!href) {
@@ -82,14 +92,15 @@ export class Editor extends EditorData {
   /**
    * @param {HTMLElement} container - The editor container element
    * @param {AppSettings} [settings] - The app's settings, shared with the rest of the page
+   * @param {ViewMode} [viewMode] - The view to start in, in place of the settings' default view
    */
-  constructor(container, settings = {}) {
+  constructor(container, settings = {}, viewMode) {
     super();
     this.container = container;
     this.settings = settings;
-    this.viewMode = /** @type {ViewMode} */ (
-      settings.defaultView === `source` ? `source` : `writing`
-    );
+    this.viewMode =
+      viewMode ??
+      /** @type {ViewMode} */ (settings.defaultView === `source` ? `source` : `writing`);
     this.container.dataset.viewMode = this.viewMode;
     if (this.viewMode === `source`) this.container.removeAttribute(`contenteditable`);
     this.readSettings();
@@ -188,8 +199,8 @@ export class Editor extends EditorData {
    * Sets up event listeners for the editor.
    */
   setupEventListeners() {
-    // Store bound handlers so they can be removed/reattached
-    // when swapping to a different container element.
+    // Store bound handlers so they can be removed again when the
+    // editor's document closes.
     this.boundHandlers = {
       keydown: /** @type {EventListener} */ (
         /** @type {unknown} */ (this.inputHandler.handleKeyDown.bind(this.inputHandler))
@@ -235,29 +246,24 @@ export class Editor extends EditorData {
 
     this.attachContainerListeners();
 
-    document.addEventListener(
-      `selectionchange`,
-      this.eventHandler.handleSelectionChange.bind(this.eventHandler),
-    );
-
     const handlePointerUp = this.eventHandler.handlePointerUp.bind(this.eventHandler);
-    document.addEventListener(
-      `pointerdown`,
-      this.eventHandler.handlePointerDown.bind(this.eventHandler),
-      true,
-    );
-    document.addEventListener(`pointerup`, handlePointerUp, true);
-    document.addEventListener(`pointercancel`, handlePointerUp, true);
-    document.addEventListener(
-      `error`,
-      this.eventHandler.handleLoadError.bind(this.eventHandler),
-      true,
-    );
-    document.addEventListener(
-      `loadedmetadata`,
-      this.eventHandler.handleMediaLoaded.bind(this.eventHandler),
-      true,
-    );
+    this.documentHandlers = [
+      [`selectionchange`, this.eventHandler.handleSelectionChange.bind(this.eventHandler), false],
+      [
+        `pointerdown`,
+        /** @type {EventListener} */ (
+          /** @type {unknown} */ (this.eventHandler.handlePointerDown.bind(this.eventHandler))
+        ),
+        true,
+      ],
+      [`pointerup`, handlePointerUp, true],
+      [`pointercancel`, handlePointerUp, true],
+      [`error`, this.eventHandler.handleLoadError.bind(this.eventHandler), true],
+      [`loadedmetadata`, this.eventHandler.handleMediaLoaded.bind(this.eventHandler), true],
+    ];
+    for (const [type, handler, capture] of this.documentHandlers) {
+      document.addEventListener(type, handler, capture);
+    }
   }
 
   /**
@@ -283,14 +289,35 @@ export class Editor extends EditorData {
   }
 
   /**
-   * Swaps the editor's active container to a different element.
-   * Moves event listeners from the old container to the new one.
-   * @param {HTMLElement} newContainer
+   * Stops the editor: takes its event handlers off its container and off
+   * the document, and stops its writing renderer. Call this when the
+   * editor's document closes.
    */
-  swapContainer(newContainer) {
+  destroy() {
     this.detachContainerListeners();
-    this.container = newContainer;
+    for (const [type, handler, capture] of this.documentHandlers) {
+      document.removeEventListener(type, handler, capture);
+    }
+    this.writingRenderer.destroy();
+  }
+
+  /**
+   * Makes the editor's document the one the page shows, or one of those it
+   * does not show. The one shown has the page's `<base>`, the window's
+   * title and the app's unsaved mark, and handles the events of its
+   * container; the others leave those as they are.
+   * @param {boolean} shown
+   */
+  setShown(shown) {
+    if (shown === this.shown) return;
+    this.shown = shown;
+    if (!shown) {
+      this.detachContainerListeners();
+      return;
+    }
     this.attachContainerListeners();
+    this.applyBase();
+    this.setUnsavedChanges(this.hasUnsavedChanges);
   }
 
   /**
@@ -480,18 +507,23 @@ export class Editor extends EditorData {
     this.cursorManager.syncCursorFromDOM({ preserveRange });
   }
 
-  /** Places the DOM cursor at the position described by `this.syntaxTree.treeCursor`. */
+  /**
+   * Places the DOM cursor at the position described by
+   * `this.syntaxTree.treeCursor`, when the page shows the editor's
+   * document: the page has one selection, which is the shown document's.
+   */
   placeCursor() {
-    this.cursorManager.placeCursor();
+    if (this.shown) this.cursorManager.placeCursor();
   }
 
   /**
-   * Rebuilds the DOM selection from the tree's treeRange (if set).
+   * Rebuilds the DOM selection from the tree's treeRange (if set), when
+   * the page shows the editor's document.
    * Called after operations (e.g. view-mode switch) that destroy and
    * re-create the DOM so the user's selection is visually restored.
    */
   placeSelection() {
-    this.cursorManager.placeSelection();
+    if (this.shown) this.cursorManager.placeSelection();
   }
 
   /**
@@ -556,7 +588,7 @@ export class Editor extends EditorData {
     } finally {
       this.isRendering = false;
     }
-    document.dispatchEvent(new CustomEvent(`editor:renderComplete`));
+    this.container.dispatchEvent(new CustomEvent(`editor:renderComplete`, { bubbles: true }));
   }
 
   /**
@@ -640,7 +672,7 @@ export class Editor extends EditorData {
     } finally {
       this.isRendering = false;
     }
-    document.dispatchEvent(new CustomEvent(`editor:renderComplete`));
+    this.container.dispatchEvent(new CustomEvent(`editor:renderComplete`, { bubbles: true }));
   }
 
   /**
@@ -1529,23 +1561,25 @@ export class Editor extends EditorData {
    */
   setUnsavedChanges(hasChanges) {
     this.hasUnsavedChanges = hasChanges;
-    if (pageToBackendBridge) {
+    if (pageToBackendBridge && this.shown) {
       pageToBackendBridge.setUnsavedChanges(hasChanges);
     }
     this.updateWindowTitle();
   }
 
   /**
-   * Updates the window title to reflect the current state.
-   * Dispatches a 'editor:fileStateChanged' event for other components.
+   * Updates the window title to reflect the current state, when the page
+   * shows the editor's document. Dispatches an 'editor:fileStateChanged'
+   * event from the editor's container for other components.
    */
   updateWindowTitle() {
     const fileName = this.currentFilePath ? this.currentFilePath.split(/[\\/]/).pop() : `Untitled`;
     const modified = this.hasUnsavedChanges ? ` •` : ``;
-    document.title = `${fileName}${modified} - Markdown Editor`;
+    if (this.shown) document.title = `${fileName}${modified} - Markdown Editor`;
 
-    document.dispatchEvent(
+    this.container.dispatchEvent(
       new CustomEvent(`editor:fileStateChanged`, {
+        bubbles: true,
         detail: {
           filePath: this.currentFilePath,
           modified: this.hasUnsavedChanges,
