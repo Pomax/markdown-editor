@@ -105,7 +105,7 @@ test.describe(`Selection after subscript`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickSubscriptButton(page);
 

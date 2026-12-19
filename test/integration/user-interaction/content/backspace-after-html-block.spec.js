@@ -49,7 +49,7 @@ test(`writing view: backspace at start of paragraph after </details> merges with
   await setWritingView(page);
 
   // Click on "And then this is the main doc again."
-  const targetLine = page.locator(`#editor [data-node-id]`, {
+  const targetLine = page.locator(`.editor [data-node-id]`, {
     hasText: `And then this is the main doc again.`,
   });
   await clickInEditor(page, targetLine.first());
@@ -65,7 +65,7 @@ test(`writing view: backspace at start of paragraph after </details> merges with
 
   // The merged text should now be "betterAnd then this is the main doc again."
   // located inside the fake details block.
-  const mergedLine = page.locator(`#editor .html-details [data-node-id]`, {
+  const mergedLine = page.locator(`.editor .html-details [data-node-id]`, {
     hasText: `betterAnd then this is the main doc again.`,
   });
   const mergedCount = await mergedLine.count();
@@ -74,7 +74,7 @@ test(`writing view: backspace at start of paragraph after </details> merges with
   // The standalone paragraph should no longer exist outside details.
   // Use :not(.html-element) to exclude the html-block wrapper whose
   // descendant text now includes the merged content.
-  const standaloneLine = page.locator(`#editor > [data-node-id]:not(.html-element)`, {
+  const standaloneLine = page.locator(`.editor > [data-node-id]:not(.html-element)`, {
     hasText: `And then this is the main doc again.`,
   });
   const standaloneCount = await standaloneLine.count();

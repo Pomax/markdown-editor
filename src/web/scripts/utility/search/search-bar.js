@@ -112,11 +112,13 @@ export class SearchBar extends SearchBarData {
     // Start hidden
     this.container.style.display = `none`;
 
-    // Listen for renders so we can re-apply highlights.
+    // Listen for renders of the editor's document so we can re-apply
+    // highlights.
     // If the view mode changed since we last searched, rebuild
     // the offset map and re-run the search so highlights stay
     // correct across source ↔ writing switches.
-    this.renderCompleteHandler = () => {
+    this.renderCompleteHandler = (event) => {
+      if (event.target !== this.editor.container) return;
       if (this.visible && this.editor.viewMode !== this.searchViewMode) {
         this.onSearchChanged();
       } else {
@@ -142,7 +144,7 @@ export class SearchBar extends SearchBarData {
     this.input.select();
     // Save the current scroll position so we can restore it if
     // the search ends up with zero results.
-    this.savedScrollTop = document.getElementById(`editor-container`)?.scrollTop;
+    this.savedScrollTop = this.editor.container.parentElement?.scrollTop;
     // Re-run the search in case the view mode changed since
     // the bar was last open.
     this.onSearchChanged();
@@ -243,7 +245,7 @@ export class SearchBar extends SearchBarData {
     if (this.matches.length > 0) {
       this.scrollToCurrentMatch();
     } else if (this.savedScrollTop) {
-      document.getElementById(`editor-container`)?.scrollTo(0, this.savedScrollTop);
+      this.editor.container.parentElement?.scrollTo(0, this.savedScrollTop);
     }
   }
 

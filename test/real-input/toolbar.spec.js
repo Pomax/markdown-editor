@@ -6,7 +6,8 @@
  * dragging the window's corner in with the real mouse stops where the
  * toolbar still fits. With the toolbar hidden the corner drags in further,
  * and dragging the edge of the table of contents out stops where the
- * toolbar still fits.
+ * toolbar still fits. While the corner is dragged out and back in, the
+ * window shows no black fields.
  */
 
 import { expect, test } from '@playwright/test';
@@ -92,7 +93,7 @@ for (const position of POSITIONS) {
   test(`with the toolbar at the ${position}, a real click on the Bold button bolds the selected word`, async () => {
     await setToolbarPreferences({ visible: true, position });
     await loadContent(page, `word`);
-    await clickElement(app, page.locator(`#editor [data-node-id]`).first());
+    await clickElement(app, page.locator(`.editor [data-node-id]`).first());
     runner(`keys`, app.pid, `Home`, `Shift+End`);
     await clickElement(app, page.locator(`[data-button-id="bold"]`));
     await expect.poll(async () => (await content()).trimEnd()).toBe(`**word**`);
@@ -155,5 +156,38 @@ test(`dragging the edge of the table of contents out with the real mouse stops w
     await app.setWindowBounds({ width: start.width, height: start.height });
     const grip = await clientPoint(handle);
     runner(`drag`, app.pid, grip.x, grip.y, first.x, first.y);
+  }
+});
+
+/** How many more black pixels than before a drag make a black field. */
+const BLACK_FIELD = 1000;
+
+/**
+ * Drags from one point of the window to another with the real mouse and
+ * expects no step of the drag to show a black field.
+ * @param {{ x: number, y: number }} from
+ * @param {{ x: number, y: number }} to
+ */
+function expectNoBlackFieldWhileDragging(from, to) {
+  const watched = runner(`watch`, app.pid, from.x, from.y, to.x, to.y);
+  const worst = watched.during.reduce(
+    (/** @type {{ count: number }} */ most, /** @type {{ count: number }} */ step) =>
+      step.count > most.count ? step : most,
+  );
+  const report = JSON.stringify({ before: watched.before, worst });
+  expect(worst.count - watched.before.count, report).toBeLessThan(BLACK_FIELD);
+}
+
+test(`while the window's corner is dragged out and back in with the real mouse, the window shows no black fields`, async () => {
+  const start = await app.windowState();
+  try {
+    const small = await dragCornerIn();
+    const corner = { x: small.width + 3, y: small.height + 3 };
+    expectNoBlackFieldWhileDragging(corner, { x: corner.x + 200, y: corner.y + 150 });
+    await expect.poll(() => runner(`window`, app.pid).client.width).toBeGreaterThan(small.width);
+    const large = runner(`window`, app.pid).client;
+    expectNoBlackFieldWhileDragging({ x: large.width + 3, y: large.height + 3 }, corner);
+  } finally {
+    await app.setWindowBounds({ width: start.width, height: start.height });
   }
 });

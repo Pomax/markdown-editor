@@ -31,9 +31,9 @@ test(`typing "# main" letter by letter creates a heading with correct content`, 
   await page.goto(baseURL);
 
   // Wait for the editor to initialize and render its first line
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
 
   // Type each character individually to simulate real user input
@@ -52,9 +52,9 @@ test(`Enter at the start of a heading puts an empty paragraph above it and keeps
   page,
 }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
   await page.keyboard.type(`# Title`);
   await page.keyboard.press(HOME);
@@ -73,9 +73,9 @@ test(`Backspace at the start of a heading with an empty paragraph above it remov
   page,
 }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
   await page.keyboard.type(`# Title`);
   await page.keyboard.press(HOME);
@@ -93,9 +93,9 @@ test(`Backspace at the start of a heading with text above it joins the heading's
   page,
 }) => {
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await clickInEditor(page, editor);
   await page.keyboard.type(`before`);
   await page.keyboard.press(`Enter`);

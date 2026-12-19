@@ -18,6 +18,7 @@ import {
   setSourceView,
   setWritingView,
   sourceViewTextAroundCaret,
+  tabLabels,
   writingViewTextAroundCaret,
 } from '../../test-utils.js';
 
@@ -63,9 +64,7 @@ let page;
 
 test.beforeAll(async () => {
   ({ app, page } = await launchApp([FIXTURE_DOCUMENT]));
-  await expect(
-    page.locator(`#tab-bar .tab-button`, { hasText: path.basename(FIXTURE_DOCUMENT) }),
-  ).toBeVisible();
+  await expect.poll(() => tabLabels(app)).toContain(path.basename(FIXTURE_DOCUMENT));
 });
 
 test.afterAll(async () => {

@@ -13,12 +13,12 @@ const { pageToBackendBridge } = window;
 export class MenuHandler extends MenuHandlerData {
   /**
    * @param {Editor} editor - The editor instance
-   * @param {Toolbar} toolbar - The toolbar instance
+   * @param {MenuHandlerData['app']} app - The app, for its Edit Style window and its view mode
    */
-  constructor(editor, toolbar) {
+  constructor(editor, app) {
     super();
     this.editor = editor;
-    this.toolbar = toolbar;
+    this.app = app;
   }
 
   /**
@@ -54,6 +54,9 @@ export class MenuHandler extends MenuHandlerData {
       case `file:new`:
         this.handleNew();
         break;
+      case `file:open`:
+        await this.handleOpen();
+        break;
       case `file:loaded`:
         this.handleLoaded(args[0]);
         break;
@@ -67,7 +70,12 @@ export class MenuHandler extends MenuHandlerData {
         await this.handleExportHtml();
         break;
       case `file:close`:
-        this.handleClose();
+        this.handleClose(args[0]);
+        break;
+      case `tab:move`:
+        document.dispatchEvent(
+          new CustomEvent(`tab:move`, { detail: { tabId: args[0], index: args[1] } }),
+        );
         break;
       case `file:wordCount`:
         this.handleWordCount();
@@ -90,6 +98,7 @@ export class MenuHandler extends MenuHandlerData {
       case `view:switchFile`:
         this.handleSwitchFile(args[0]);
         break;
+      case `view:toggle`:
       case `view:toggleTocNumbering`:
       case `view:toggleSectionNumbering`:
         document.dispatchEvent(new CustomEvent(action));
@@ -106,11 +115,14 @@ export class MenuHandler extends MenuHandlerData {
       case `element:format`:
         this.handleFormat(args[0]);
         break;
+      case `style:toggle`:
+        this.app.styleEditor.toggle();
+        break;
       case `style:changed`:
-        this.toolbar.styleEditor.changed(args[0], args[1]);
+        this.app.styleEditor.changed(args[0], args[1]);
         break;
       case `style:closed`:
-        this.toolbar.styleEditor.closed();
+        this.app.styleEditor.closed();
         break;
       default:
         console.warn(`Unknown menu action: ${action}`);
@@ -127,10 +139,23 @@ export class MenuHandler extends MenuHandlerData {
 
   /**
    * Handles the Close action.
-   * Dispatches a 'file:close' event so the app can close the active tab.
+   * Dispatches a 'file:close' event so the app can close the tab given, or
+   * the active tab when none is.
+   * @param {string} [tabId]
    */
-  handleClose() {
-    document.dispatchEvent(new CustomEvent(`file:close`));
+  handleClose(tabId) {
+    document.dispatchEvent(new CustomEvent(`file:close`, { detail: { tabId } }));
+  }
+
+  /**
+   * Handles the app's Open File button: shows the Load dialog, and hands
+   * the file chosen in it to the Loaded action.
+   */
+  async handleOpen() {
+    if (!pageToBackendBridge) return;
+
+    const result = await pageToBackendBridge.loadFile();
+    if (result) this.handleLoaded(result);
   }
 
   /**
@@ -215,7 +240,7 @@ export class MenuHandler extends MenuHandlerData {
    */
   async handleViewWriting() {
     await this.editor.setViewMode(`writing`);
-    this.toolbar.setViewMode(`writing`);
+    this.app.setViewMode(`writing`);
   }
 
   /**
@@ -223,7 +248,7 @@ export class MenuHandler extends MenuHandlerData {
    */
   async handleViewSource() {
     await this.editor.setViewMode(`source`);
-    this.toolbar.setViewMode(`source`);
+    this.app.setViewMode(`source`);
   }
 
   /**

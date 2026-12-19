@@ -121,36 +121,6 @@ interface CodeLanguageData {
 }
 
 /**
- * State of a single document tab.
- */
-interface DocumentState {
-    /** The markdown content. */
-    content: string;
-    /** Full file path or undefined for untitled. */
-    filePath?: string;
-    /** Whether there are unsaved changes. */
-    modified: boolean;
-    /** Cursor position. */
-    cursor?: TreeCursor;
-    /** Absolute character offset in markdown source. */
-    cursorOffset: number;
-    /** CRC32 hash of the markdown content. */
-    contentHash: number;
-    /** The parsed syntax tree. */
-    syntaxTree: any;
-    /** Active text selection range. */
-    treeRange?: TreeRange;
-    /** Scroll position of the scroll container. */
-    scrollTop: number;
-    /** The active ToC heading node ID. */
-    tocActiveHeadingId?: string;
-    /** Undo history. */
-    undoStack: any[];
-    /** Redo history. */
-    redoStack: any[];
-}
-
-/**
  * Editor API exposed to the main process.
  */
 interface EditorAPI {
@@ -180,7 +150,8 @@ interface PageToBackendBridge {
     toFolderUrl(filePath: string): string | null;
     openUrl(url: string): Promise<void>;
     onMenuAction(callback: (action: string, ...args: any[]) => void): () => void;
-    showTabContextMenu(filePath: string | null, x: number, y: number): Promise<void>;
+    notifyTabs(tabs: TabInfo[]): Promise<void>;
+    notifyViewMode(mode: string): Promise<void>;
     setUnsavedChanges(hasChanges: boolean): void;
     confirmClose(): Promise<{ action: 'save' | 'saveAs' | 'discard' | 'cancel' }>;
     /** Has the app's drawing window draw a mermaid diagram's source: the SVG, null for source mermaid cannot parse, or the error that kept it from drawing. */

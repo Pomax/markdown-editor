@@ -10,7 +10,13 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { REDO_SETTINGS, closeApp, launchApp, loadContent } from '../integration/test-utils.js';
+import {
+  REDO_SETTINGS,
+  closeApp,
+  launchApp,
+  loadContent,
+  tabLabels,
+} from '../integration/test-utils.js';
 import { clientPoint, runner } from './runner.js';
 
 test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
@@ -44,12 +50,20 @@ test.afterAll(async () => {
  */
 function content() {
   return page.evaluate(() => {
-    const source = [...document.querySelectorAll(`#editor textarea`)].find(
+    const source = [...document.querySelectorAll(`.editor textarea`)].find(
       (area) => area instanceof HTMLTextAreaElement && area.offsetParent !== null,
     );
     if (source instanceof HTMLTextAreaElement) return source.value;
     return window.editorAPI?.getContent() ?? ``;
   });
+}
+
+/**
+ * @returns {Promise<string>} The clipboard's text, with the line endings
+ * Windows gives it as newlines.
+ */
+async function clipboard() {
+  return ((await app.clipboard.readText()) ?? ``).replace(/\r\n/g, `\n`);
 }
 
 /**
@@ -78,8 +92,8 @@ function type(text) {
  */
 function editTarget(view) {
   return view === `writing`
-    ? page.locator(`#editor [data-node-id]:visible`).first()
-    : page.locator(`#editor textarea:visible`);
+    ? page.locator(`.editor [data-node-id]:visible`).first()
+    : page.locator(`.editor textarea:visible`);
 }
 
 /**
@@ -91,13 +105,13 @@ function editTarget(view) {
 async function start(view, markdown) {
   await loadContent(page, markdown);
   await page.evaluate((mode) => window.editorAPI?.setViewMode(mode), view);
-  await page.locator(`#editor[data-view-mode="${view}"]:visible`).waitFor();
+  await page.locator(`.editor[data-view-mode="${view}"]:visible`).waitFor();
   const target = editTarget(view);
   await target.waitFor();
   runner(`focus`, app.pid);
   const point = await clientPoint(target);
   runner(`click`, app.pid, point.x, point.y);
-  runner(`keys`, app.pid, `End`);
+  runner(`keys`, app.pid, `Control+Home`, `End`);
 }
 
 /**
@@ -141,8 +155,8 @@ function hasReloadMarker() {
 /**
  * @returns {Promise<number>} How many tabs are open.
  */
-function tabCount() {
-  return page.locator(`#tab-bar .tab-button`).count();
+async function tabCount() {
+  return (await tabLabels(app)).length;
 }
 
 /**
@@ -175,19 +189,19 @@ for (const view of VIEWS) {
           type(` a`);
           await page.waitForTimeout(400);
           type(` b`);
-          await expect.poll(content).toBe(`start a b`);
+          await expect.poll(content).toBe(`start a b\n`);
           await page.waitForTimeout(400);
           press(`Control+Z`);
-          await expect.poll(content).toBe(`start a`);
+          await expect.poll(content).toBe(`start a\n`);
           press(`Control+Z`);
-          await expect.poll(content).toBe(`start`);
+          await expect.poll(content).toBe(`start\n`);
           press(withShiftZ ? `Control+Y` : `Control+Shift+Z`);
           await settle();
-          expect(await content()).toBe(`start`);
+          expect(await content()).toBe(`start\n`);
           press(withShiftZ ? `Control+Shift+Z` : `Control+Y`);
-          await expect.poll(content).toBe(`start a`);
+          await expect.poll(content).toBe(`start a\n`);
           await settle();
-          expect(await content()).toBe(`start a`);
+          expect(await content()).toBe(`start a\n`);
         } finally {
           await chooseRedoKey(true);
         }
@@ -195,16 +209,19 @@ for (const view of VIEWS) {
     }
 
     test(`Ctrl+A and Ctrl+C copy the block, Ctrl+V pastes it once, Ctrl+X cuts it`, async () => {
+      const block = view === `writing` ? `alpha beta` : `alpha beta\n`;
+      const twice = `${block}${block}`;
+      const pasted = view === `writing` ? `${twice}\n` : twice;
       await start(view, `alpha beta`);
       press(`Control+A`, `Control+C`);
-      await expect.poll(() => app.clipboard.readText()).toBe(`alpha beta`);
+      await expect.poll(clipboard).toBe(block);
       press(`End`, `Control+V`);
-      await expect.poll(content).toBe(`alpha betaalpha beta`);
+      await expect.poll(content).toBe(pasted);
       await settle();
-      expect(await content()).toBe(`alpha betaalpha beta`);
+      expect(await content()).toBe(pasted);
       press(`Control+A`, `Control+X`);
       await expect.poll(content).toBe(``);
-      await expect.poll(() => app.clipboard.readText()).toBe(`alpha betaalpha beta`);
+      await expect.poll(clipboard).toBe(twice);
     });
 
     test(`Ctrl+Shift+C makes one code block`, async () => {
@@ -322,9 +339,9 @@ for (const view of VIEWS) {
 test(`Ctrl+2 shows source view and Ctrl+1 writing view`, async () => {
   await start(`writing`, `views`);
   press(`Control+2`);
-  await expect(page.locator(`#editor[data-view-mode="source"]:visible`)).toHaveCount(1);
+  await expect(page.locator(`.editor[data-view-mode="source"]:visible`)).toHaveCount(1);
   press(`Control+1`);
-  await expect(page.locator(`#editor[data-view-mode="writing"]:visible`)).toHaveCount(1);
+  await expect(page.locator(`.editor[data-view-mode="writing"]:visible`)).toHaveCount(1);
 });
 
 test(`F12 opens DevTools`, async () => {

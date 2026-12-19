@@ -27,6 +27,7 @@ import {
   loadContent,
   projectRoot,
   setWritingView,
+  tabLabels,
 } from '../../test-utils.js';
 
 const TABLE_SHRINK_MESSAGE = `Reducing the table size will remove data from the deleted rows or columns. Continue?`;
@@ -46,7 +47,7 @@ let page;
 
 test.beforeAll(async () => {
   ({ app, page } = await launchApp());
-  await page.waitForSelector(`#editor`);
+  await page.waitForSelector(`.editor`);
   // The app answers the page's dialogs itself; with a listener present,
   // Playwright does not dismiss them before the app's answer arrives.
   page.on(`dialog`, () => {});
@@ -311,20 +312,20 @@ test(`confirmClose maps each button to its action`, async () => {
 test(`an unsaved tab stays on Cancel and closes on Discard`, async () => {
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
   await page.waitForTimeout(300);
-  const tabs = page.locator(`#tab-bar .tab-button`);
-  const countBefore = await tabs.count();
+  const tabCount = async () => (await tabLabels(app)).length;
+  const countBefore = await tabCount();
 
   await setUnsaved(true);
   await app.setMessageBoxResponse(2);
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
   await page.waitForTimeout(300);
-  expect(await tabs.count()).toBe(countBefore);
+  expect(await tabCount()).toBe(countBefore);
 
   await setUnsaved(true);
   await app.setMessageBoxResponse(1);
   await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
   await page.waitForTimeout(300);
-  expect(await tabs.count()).toBe(countBefore - 1);
+  expect(await tabCount()).toBe(countBefore - 1);
 });
 
 test(`About shows its texts and Visit GitHub opens the repository`, async () => {
@@ -495,6 +496,20 @@ test(`closing while the page is busy closes the window without waiting for the p
   await keepPageBusy(page);
   await app.requestClose({ testing: false });
   await expect.poll(() => windowOpen(app), { timeout: 2000 }).toBe(false);
+});
+
+test(`an app started while another one is still closing starts, with its file`, async ({}, testInfo) => {
+  const filePath = testInfo.outputPath(`started.md`);
+  fs.writeFileSync(filePath, loremContent);
+  await closeApp(app);
+  ({ app, page } = await launchApp([filePath]));
+  await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
+  await keepPageBusy(page);
+  await app.requestClose({ testing: false });
+  const closing = app;
+  ({ app, page } = await launchApp([filePath]));
+  await closeApp(closing);
+  await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
 });
 
 test(`closing with unsaved changes while the page is busy asks, without waiting for the page, and Discard closes the window`, async ({}, testInfo) => {

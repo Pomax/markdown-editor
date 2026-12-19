@@ -24,7 +24,7 @@ test(`writing view renders checkbox for checklist item`, async () => {
   await loadContent(page, `- [ ] My task\n`);
   await setWritingView(page);
 
-  const checkbox = page.locator(`#editor .md-list-item input[type="checkbox"]`);
+  const checkbox = page.locator(`.editor .md-list-item input[type="checkbox"]`);
   await expect(checkbox).toBeVisible();
   await expect(checkbox).not.toBeChecked();
 });
@@ -33,7 +33,7 @@ test(`writing view renders checked checkbox for checked checklist item`, async (
   await loadContent(page, `- [x] Done task\n`);
   await setWritingView(page);
 
-  const checkbox = page.locator(`#editor .md-list-item input[type="checkbox"]`);
+  const checkbox = page.locator(`.editor .md-list-item input[type="checkbox"]`);
   await expect(checkbox).toBeVisible();
   await expect(checkbox).toBeChecked();
 });
@@ -42,7 +42,7 @@ test(`writing view does not show bullet marker for checklist items`, async () =>
   await loadContent(page, `- [ ] No bullet\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`).first();
+  const line = page.locator(`.editor [data-node-id]`).first();
   const style = await line.evaluate((el) => window.getComputedStyle(el).listStyleType);
   expect(style).toBe(`none`);
 });

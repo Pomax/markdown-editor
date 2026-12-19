@@ -44,7 +44,7 @@ test(`deleting all content after </details> re-creates the trailing paragraph`, 
   await setWritingView(page);
 
   // Click on the trailing paragraph and select all its text.
-  const trailingLine = page.locator(`#editor > [data-node-id]:not(.html-element)`).last();
+  const trailingLine = page.locator(`.editor > [data-node-id]:not(.html-element)`).last();
   await clickInEditor(page, trailingLine);
   await page.waitForTimeout(200);
 
@@ -61,7 +61,7 @@ test(`deleting all content after </details> re-creates the trailing paragraph`, 
 
   // The invariant should have re-created an empty trailing paragraph,
   // so the document still has a node after the details block.
-  const lastLine = page.locator(`#editor > [data-node-id]`).last();
+  const lastLine = page.locator(`.editor > [data-node-id]`).last();
   const classList = await lastLine.evaluate((el) => [...el.classList]);
   // It should NOT be the html-block — it should be a paragraph.
   expect(classList).not.toContain(`html-element`);
@@ -74,7 +74,7 @@ test(`user can type in the auto-created trailing paragraph`, async () => {
   await setWritingView(page);
 
   // Click the trailing empty paragraph to place the cursor there.
-  const trailingPara = page.locator(`#editor > [data-node-id]:not(.html-element)`).last();
+  const trailingPara = page.locator(`.editor > [data-node-id]:not(.html-element)`).last();
   await clickInEditor(page, trailingPara);
   await page.waitForTimeout(200);
 

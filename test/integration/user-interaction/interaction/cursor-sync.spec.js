@@ -23,6 +23,7 @@ import {
   setSourceView,
   setWritingView,
   sourceViewTextAroundCaret,
+  tabLabels,
   treeCursorTextAround,
 } from '../../test-utils.js';
 
@@ -179,9 +180,7 @@ const WRITING_VIEW_EDITS = [
 
 test.beforeAll(async () => {
   ({ app, page } = await launchApp([FIXTURE_DOCUMENT]));
-  await expect(
-    page.locator(`#tab-bar .tab-button`, { hasText: path.basename(FIXTURE_DOCUMENT) }),
-  ).toBeVisible();
+  await expect.poll(() => tabLabels(app)).toContain(path.basename(FIXTURE_DOCUMENT));
 });
 
 test.afterAll(async () => {

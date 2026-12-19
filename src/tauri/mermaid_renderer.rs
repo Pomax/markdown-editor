@@ -15,11 +15,13 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 /// The window's label.
 pub const LABEL: &str = "mermaid-renderer";
 
-/// Whether the window's page can be asked to draw yet, the calls that ask
-/// it, held until it can, and where each drawing's answer goes, by id.
+/// Whether the window's page can be asked to draw yet, whether the window is
+/// being opened, the calls that ask the page, held until it can draw, and
+/// where each drawing's answer goes, by id.
 #[derive(Default)]
 pub struct MermaidRenderer {
     ready: bool,
+    opening: bool,
     queued: Vec<String>,
     waiting: HashMap<u64, Sender<Value>>,
     next_id: u64,
@@ -36,41 +38,47 @@ fn draw_call(id: u64, source: &str) -> String {
     )
 }
 
-/// `mermaid_draw`: has the window draw a diagram's source, opening the
-/// window the first time, and answers with what it drew: `{ svg }`, with
-/// null for source mermaid cannot parse, or `{ error }`. The answer is
-/// waited for off the main thread.
+/// `mermaid_draw`: has the window draw a diagram's source, and answers with
+/// what it drew: `{ svg }`, with null for source mermaid cannot parse, or
+/// `{ error }`. The first call opens the window, and the calls made while
+/// it is being opened wait for that one window. The answer is waited for
+/// off the main thread.
 #[tauri::command]
 pub async fn mermaid_draw(source: String, app: AppHandle) -> Value {
     let (sender, receiver) = std::sync::mpsc::channel();
-    let window = app.get_webview_window(LABEL);
-    let now = {
+    let (window, now, open) = {
         let state = app.state::<MermaidRendererState>();
         let mut renderer = state.lock().expect("mermaid renderer lock");
+        let window = app.get_webview_window(LABEL);
         if window.is_none() {
             renderer.ready = false;
+        }
+        let open = window.is_none() && !renderer.opening;
+        if open {
+            renderer.opening = true;
         }
         renderer.next_id += 1;
         let id = renderer.next_id;
         renderer.waiting.insert(id, sender);
         let call = draw_call(id, &source);
-        if renderer.ready {
+        let now = if renderer.ready {
             Some(call)
         } else {
             renderer.queued.push(call);
             None
-        }
+        };
+        (window, now, open)
     };
-    match window {
-        Some(window) => {
-            if let Some(call) = now {
-                let _ = window.eval(call);
-            }
-        }
-        None => {
-            if let Err(error) = create(&app) {
-                return json!({ "error": error.to_string() });
-            }
+    if let (Some(window), Some(call)) = (window, now) {
+        let _ = window.eval(call);
+    }
+    if open {
+        if let Err(error) = create(&app) {
+            app.state::<MermaidRendererState>()
+                .lock()
+                .expect("mermaid renderer lock")
+                .opening = false;
+            return json!({ "error": error.to_string() });
         }
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -90,6 +98,7 @@ pub fn mermaid_renderer_ready(app: AppHandle) {
         let state = app.state::<MermaidRendererState>();
         let mut renderer = state.lock().expect("mermaid renderer lock");
         renderer.ready = true;
+        renderer.opening = false;
         std::mem::take(&mut renderer.queued)
     };
     if let Some(window) = app.get_webview_window(LABEL) {
@@ -155,6 +164,7 @@ pub fn track_event(app: &AppHandle, event: &WindowEvent) {
         let state = app.state::<MermaidRendererState>();
         let mut renderer = state.lock().expect("mermaid renderer lock");
         renderer.ready = false;
+        renderer.opening = false;
         renderer.queued.clear();
         renderer.waiting.clear();
     }

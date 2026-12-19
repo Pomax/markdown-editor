@@ -39,7 +39,7 @@ async function pressSelectAll() {
 test.describe(`Select-All Cycling`, () => {
   test(`first Ctrl+A selects current paragraph content`, async () => {
     await loadContent(page, `Hello world\n\nSecond paragraph`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     // Click into the first paragraph
     const firstLine = editor.locator(`[data-node-id]`, { hasText: `Hello world` }).first();
@@ -54,7 +54,7 @@ test.describe(`Select-All Cycling`, () => {
 
   test(`second Ctrl+A on paragraph (no parent) selects entire document`, async () => {
     await loadContent(page, `Hello world\n\nSecond paragraph`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const firstLine = editor.locator(`[data-node-id]`, { hasText: `Hello world` }).first();
     await clickInEditor(page, firstLine);
@@ -72,7 +72,7 @@ test.describe(`Select-All Cycling`, () => {
 
   test(`first Ctrl+A on list item selects item, second selects list run`, async () => {
     await loadContent(page, `Before\n\n- apple\n- banana\n- cherry\n\nAfter`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     // Click into the "banana" list item
     const bananaLine = editor.locator(`[data-node-id]`, { hasText: `banana` }).first();
@@ -93,7 +93,7 @@ test.describe(`Select-All Cycling`, () => {
 
   test(`third Ctrl+A on list item selects entire document`, async () => {
     await loadContent(page, `Before\n\n- apple\n- banana\n- cherry\n\nAfter`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const bananaLine = editor.locator(`[data-node-id]`, { hasText: `banana` }).first();
     await clickInEditor(page, bananaLine);
@@ -193,7 +193,7 @@ test.describe(`Select-All Cycling`, () => {
 
   test(`clicking resets the cycling level`, async () => {
     await loadContent(page, `Hello world\n\nSecond paragraph`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const firstLine = editor.locator(`[data-node-id]`, { hasText: `Hello world` }).first();
     await clickInEditor(page, firstLine);
@@ -209,7 +209,7 @@ test.describe(`Select-All Cycling`, () => {
 
   test(`first Ctrl+A on heading selects heading content`, async () => {
     await loadContent(page, `## My Heading\n\nSome text`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const heading = editor.locator(`[data-node-id]`, { hasText: `My Heading` }).first();
     await clickInEditor(page, heading);
@@ -224,7 +224,7 @@ test.describe(`Select-All Cycling`, () => {
 test.describe(`Delete Empty Elements`, () => {
   test(`Ctrl+A then Backspace on single paragraph removes it, leaves empty doc`, async () => {
     await loadContent(page, `Only paragraph`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const line = editor.locator(`[data-node-id]`).first();
     await clickInEditor(page, line);
@@ -243,7 +243,7 @@ test.describe(`Delete Empty Elements`, () => {
 
   test(`Ctrl+A then Delete on heading removes it, cursor moves to adjacent node`, async () => {
     await loadContent(page, `## Heading\n\nNext paragraph`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const heading = editor.locator(`[data-node-id]`, { hasText: `Heading` }).first();
     await clickInEditor(page, heading);
@@ -260,7 +260,7 @@ test.describe(`Delete Empty Elements`, () => {
 
   test(`Ctrl+A then Backspace on list item removes it from list`, async () => {
     await loadContent(page, `- first\n- second\n- third`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const secondItem = editor.locator(`[data-node-id]`, { hasText: `second` }).first();
     await clickInEditor(page, secondItem);
@@ -276,7 +276,7 @@ test.describe(`Delete Empty Elements`, () => {
 
   test(`Ctrl+A then Backspace on blockquote removes it`, async () => {
     await loadContent(page, `Before\n\n> Quoted text\n\nAfter`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const quote = editor.locator(`[data-node-id]`, { hasText: `Quoted text` }).first();
     await clickInEditor(page, quote);
@@ -292,7 +292,7 @@ test.describe(`Delete Empty Elements`, () => {
 
   test(`select-all document then delete leaves single empty paragraph`, async () => {
     await loadContent(page, `## Heading\n\nParagraph\n\n- item`);
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
 
     const heading = editor.locator(`[data-node-id]`, { hasText: `Heading` }).first();
     await clickInEditor(page, heading);

@@ -5,7 +5,7 @@
  * raw markdown syntax).  When the user clicks outside the editor the editor
  * should blur (handleBlur fires) and clear its active node highlight.
  *
- * All defocus actions use real mouse clicks on the #editor-container
+ * All defocus actions use real mouse clicks on the .editor-container
  * padding, not synthetic blur() calls.
  */
 
@@ -35,13 +35,13 @@ test.afterAll(async () => {
 });
 
 /**
- * Clicks the #editor-container padding (outside #editor) using real
+ * Clicks the .editor-container padding (outside .editor) using real
  * mouse coordinates.
  * @param {import('@playwright/test').Page} pg
  */
 async function clickEditorContainerPadding(pg) {
-  const containerBox = await pg.locator(`#editor-container`).boundingBox();
-  const editorBox = await pg.locator(`#editor`).boundingBox();
+  const containerBox = await pg.locator(`.editor-container`).boundingBox();
+  const editorBox = await pg.locator(`.editor`).boundingBox();
   if (!containerBox || !editorBox) throw new Error(`could not get bounding boxes`);
   const x =
     editorBox.x +
@@ -66,18 +66,18 @@ test(`loading content gives the editor DOM focus so defocus works without a prio
   await setWritingView(page);
 
   const hasFocus = await page.evaluate(() => {
-    return document.activeElement === document.querySelector(`#editor`);
+    return document.activeElement === document.querySelector(`.editor`);
   });
   expect(hasFocus, `editor should have DOM focus after loadContent`).toBe(true);
 
-  const heading = page.locator(`#editor [data-node-id]`).first();
+  const heading = page.locator(`.editor [data-node-id]`).first();
   const focusedText = await heading.innerText();
   expect(focusedText).not.toContain(`#`);
   expect(focusedText).toContain(`My Heading`);
 
   await clickEditorContainerPadding(page);
 
-  const defocusedText = await page.locator(`#editor [data-node-id]`).first().innerText();
+  const defocusedText = await page.locator(`.editor [data-node-id]`).first().innerText();
   expect(defocusedText).not.toContain(`#`);
   expect(defocusedText).toContain(`My Heading`);
 });
@@ -86,7 +86,7 @@ test(`clicking a node gives it a focus highlight, clicking outside clears it`, a
   await loadContent(page, markdown);
   await setWritingView(page);
 
-  const heading = page.locator(`#editor [data-node-id]`).first();
+  const heading = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, heading);
   await page.waitForTimeout(200);
 
@@ -95,7 +95,7 @@ test(`clicking a node gives it a focus highlight, clicking outside clears it`, a
 
   await clickEditorContainerPadding(page);
 
-  const defocusedBg = await getComputedBg(page.locator(`#editor [data-node-id]`).first());
+  const defocusedBg = await getComputedBg(page.locator(`.editor [data-node-id]`).first());
   expect(defocusedBg).toBe(`rgba(0, 0, 0, 0)`);
 });
 
@@ -103,15 +103,15 @@ test(`clicking back into a node after defocus restores focus highlight`, async (
   await loadContent(page, markdown);
   await setWritingView(page);
 
-  const heading = page.locator(`#editor [data-node-id]`).first();
+  const heading = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, heading);
   await page.waitForTimeout(200);
   await clickEditorContainerPadding(page);
 
-  await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
   await page.waitForTimeout(200);
 
-  const refocusedBg = await getComputedBg(page.locator(`#editor [data-node-id]`).first());
+  const refocusedBg = await getComputedBg(page.locator(`.editor [data-node-id]`).first());
   expect(refocusedBg).not.toBe(`rgba(0, 0, 0, 0)`);
 });
 
@@ -119,13 +119,13 @@ test(`code block keeps syntax highlighting after defocus`, async () => {
   await loadContent(page, markdown);
   await setWritingView(page);
 
-  const codeBlock = page.locator(`#editor [data-node-id]`).nth(2);
+  const codeBlock = page.locator(`.editor [data-node-id]`).nth(2);
   await clickInEditor(page, codeBlock);
   await page.waitForTimeout(200);
 
   await clickEditorContainerPadding(page);
 
-  const refetchedBlock = page.locator(`#editor [data-node-id]`).nth(2);
+  const refetchedBlock = page.locator(`.editor [data-node-id]`).nth(2);
   await expect(refetchedBlock).not.toHaveAttribute(`data-has-focus`, ``);
 
   const highlightSpans = refetchedBlock.locator(`[class^="sh-"]`);
@@ -137,11 +137,11 @@ test(`clicking back into the editor after defocus restores cursor`, async () => 
   await setWritingView(page);
   await clickEditorContainerPadding(page);
 
-  const paragraph = page.locator(`#editor [data-node-id]`).nth(1);
+  const paragraph = page.locator(`.editor [data-node-id]`).nth(1);
   await clickInEditor(page, paragraph);
   await page.waitForTimeout(200);
 
-  const headingText = await page.locator(`#editor [data-node-id]`).first().innerText();
+  const headingText = await page.locator(`.editor [data-node-id]`).first().innerText();
   expect(headingText).not.toContain(`#`);
   expect(headingText).toContain(`My Heading`);
 

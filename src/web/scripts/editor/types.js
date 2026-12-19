@@ -22,11 +22,13 @@
  * @typedef {import('./content-types/table/table-modal.js').TableModal} TableModal
  * @typedef {import('../utility/toolbar/toolbar-button.js').ToolbarButton} ToolbarButton
  * @typedef {import('../utility/toolbar/toolbar.js').Toolbar} Toolbar
+ * @typedef {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} StyleEditorWindow
  * @typedef {import('../utility/search/search-bar.js').SearchBar} SearchBar
  * @typedef {import('../utility/toc/toc.js').TableOfContents} TableOfContents
  * @typedef {import('../utility/tab-bar/tab-bar.js').TabBar} TabBar
  * @typedef {import('./handlers/menu-handler.js').MenuHandler} MenuHandler
  * @typedef {import('./handlers/keyboard-handler.js').KeyboardHandler} KeyboardHandler
+ * @typedef {import('../presentation-layer.js').PresentationLayer} PresentationLayer
  */
 
 /**
@@ -97,6 +99,20 @@ export class EditorData {
   lastRenderedNodeId;
   /** @type {Record<string, EventListener>} */
   boundHandlers = {};
+  /**
+   * The editor's handlers on the document, each with its event type and
+   * whether it captures.
+   * @type {[string, EventListener, boolean][]}
+   */
+  documentHandlers = [];
+  /** Whether the page shows the editor's document. */
+  shown = true;
+  /**
+   * Takes the focus off the page when the space around it in its scroll
+   * container is pressed.
+   * @type {EventListener}
+   */
+  scrollerMouseDown = () => {};
 }
 
 export class SourceRendererV2Data {
@@ -145,8 +161,12 @@ export class KeyboardHandlerData {
 export class MenuHandlerData {
   /** @type {Editor} */
   editor;
-  /** @type {Toolbar} */
-  toolbar;
+  /**
+   * The app, for its Edit Style window and for what it does when the view
+   * mode changes.
+   * @type {{ styleEditor: StyleEditorWindow, setViewMode: (mode: string) => void }}
+   */
+  app;
   /** @type {function | undefined} */
   cleanupMenuListener;
 }
@@ -224,8 +244,6 @@ export class EditOperationsData {
 
 export class ToolbarData {
   /** @type {HTMLElement} */
-  container;
-  /** @type {HTMLElement} */
   documentArea;
   /** @type {Editor} */
   editor;
@@ -233,12 +251,14 @@ export class ToolbarData {
   toolbarElement;
   /** @type {ToolbarButton[]} */
   buttons = [];
-  /** @type {HTMLButtonElement} */
-  viewModeToggle;
-  /** @type {HTMLButtonElement} */
-  editStyleButton;
-  /** @type {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} */
-  styleEditor;
+  /**
+   * The observers that keep the document area's sizes of the toolbar and of
+   * the scrollbar.
+   * @type {ResizeObserver[]}
+   */
+  observers = [];
+  /** @type {EventListener} */
+  selectionHandler;
   /** @type {LinkModal} */
   linkModal;
   /** @type {TableModal} */
@@ -287,7 +307,7 @@ export class SearchBarData {
   searchViewMode;
   /** @type {number|undefined} */
   savedScrollTop = undefined;
-  /** @type {(() => void) | undefined} */
+  /** @type {((event: Event) => void) | undefined} */
   renderCompleteHandler;
 }
 
@@ -314,14 +334,13 @@ export class TableOfContentsData {
    */
   nodesChanged = false;
   /**
-   * The outline last built for each editor container, with the heading
-   * each of its nodes is under and the headings it was built from, as
-   * JSON.
-   * @type {WeakMap<HTMLElement, { outline: Element, nodeToHeadingId: Map<string, string>, headings: string }>}
+   * The headings the outline was built from, as JSON.
+   * @type {string | undefined}
    */
-  outlines = new WeakMap();
+  headings;
   /**
-   * The editor container the observer watches.
+   * The page of the document the table of contents is of, which the
+   * observer watches.
    * @type {HTMLElement | undefined}
    */
   observed;
@@ -334,20 +353,10 @@ export class TableOfContentsData {
 }
 
 export class TabBarData {
-  /** @type {HTMLElement} */
-  container;
   /** @type {TabInfo[]} */
   tabs = [];
   /** @type {string} */
   activeTabId;
-  /** @type {(tabId: string) => void} */
-  onTabSelect;
-  /** @type {(tabId: string) => void} */
-  onTabClose;
-  /** @type {() => void} */
-  onTabsReordered;
-  /** @type {{ tabId: string, startX: number, moved: boolean, from: number, target: number, dx: number, slots: { left: number, width: number }[], settling?: boolean, timer?: ReturnType<typeof setTimeout> } | undefined} */
-  drag;
 }
 
 export class BaseModalData {
@@ -382,28 +391,34 @@ export class PreferencesModalData {
 }
 
 export class AppData {
-  /** @type {Editor} */
-  editor;
-  /** @type {Toolbar} */
-  toolbar;
+  /** @type {StyleEditorWindow} */
+  styleEditor;
   /** @type {MenuHandler} */
   menuHandler;
   /** @type {KeyboardHandler} */
   keyboardHandler;
   /** @type {SearchBar} */
   searchBar;
-  /** @type {TableOfContents} */
-  toc;
   /** @type {TabBar} */
   tabBar;
-  /** @type {Map<string, DocumentState>} */
-  documentStates = new Map();
-  /** @type {Map<string, HTMLElement>} */
-  tabContainers = new Map();
+  /**
+   * The presentation layer of each tab's document, by tab id.
+   * @type {Map<string, PresentationLayer>}
+   */
+  layers = new Map();
+  /**
+   * The presentation layer that is shown: the active tab's document's.
+   * @type {PresentationLayer | undefined}
+   */
+  shownLayer;
   /** @type {Promise<void>} */
   fileActions = Promise.resolve();
-  /** @type {HTMLElement} */
-  scrollContainer;
+  /**
+   * Watches each document's document area and button bar for the smallest
+   * size the window may have.
+   * @type {ResizeObserver | undefined}
+   */
+  windowMinimum;
   /** @type {number} */
   tabCounter = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -430,6 +445,11 @@ export class WritingRendererData {
   drawingMermaid = false;
   /** When the last key was pressed, as `performance.now()` gives it. */
   lastKeyTime = Number.NEGATIVE_INFINITY;
+  /**
+   * Notes the time of a key press in `lastKeyTime`.
+   * @type {EventListener}
+   */
+  noteKey = () => {};
   /**
    * The height each top-level block holding an image, video, audio or
    * iframe had when last measured.

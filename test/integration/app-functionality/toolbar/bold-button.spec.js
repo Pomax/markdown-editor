@@ -117,7 +117,7 @@ test.describe(`bold first word, toggle off`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickBoldButton(page);
 
@@ -133,12 +133,12 @@ test.describe(`bold first word, toggle off`, () => {
     await setWritingView(page);
 
     // Apply bold to first word.
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickBoldButton(page);
 
     // Now dblclick the bolded word and un-bold it.
-    const firstLineAgain = page.locator(`#editor [data-node-id]`).first();
+    const firstLineAgain = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLineAgain, `text1`, `first`);
     await clickBoldButton(page);
 
@@ -153,7 +153,7 @@ test.describe(`bold middle word, paragraph 1`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickBoldButton(page);
 
@@ -167,12 +167,12 @@ test.describe(`bold middle word, paragraph 1`, () => {
     await setWritingView(page);
 
     // Apply bold.
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickBoldButton(page);
 
     // Toggle off.
-    const firstLineAgain = page.locator(`#editor [data-node-id]`).first();
+    const firstLineAgain = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLineAgain, `text1`, `middle`);
     await clickBoldButton(page);
 
@@ -188,7 +188,7 @@ test.describe(`bold first word, paragraph 2`, () => {
     await setWritingView(page);
 
     // The second paragraph is the second [data-node-id] in writing view.
-    const secondLine = page.locator(`#editor [data-node-id]`).nth(1);
+    const secondLine = page.locator(`.editor [data-node-id]`).nth(1);
     await dblclickWord(page, secondLine, `text2`, `first`);
     await clickBoldButton(page);
 
@@ -207,7 +207,7 @@ test.describe(`bold middle word, paragraph 2`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const secondLine = page.locator(`#editor [data-node-id]`).nth(1);
+    const secondLine = page.locator(`.editor [data-node-id]`).nth(1);
     await dblclickWord(page, secondLine, `text2`, `middle`);
     await clickBoldButton(page);
 
@@ -235,9 +235,9 @@ for (const [name, partly, bold, plain] of [
     const getMarkdown = () => page.evaluate(() => window.editorAPI?.getContent());
     const boldButton = page.locator(`[data-button-id="bold"]`);
     const selectEverything = async () => {
-      await page.locator(`#editor`).focus();
+      await page.locator(`.editor`).focus();
       await page.evaluate(() => {
-        const editor = /** @type {HTMLElement} */ (document.querySelector(`#editor`));
+        const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
         const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, (node) =>
           node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
         );
@@ -279,7 +279,7 @@ test.describe(`Selection after bold`, () => {
     await setWritingView(page);
 
     // Double-click middle word and bold it.
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickBoldButton(page);
 
@@ -290,7 +290,7 @@ test.describe(`Selection after bold`, () => {
     await loadContent(page, fixtureContent);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `first`);
     await clickBoldButton(page);
 
@@ -302,7 +302,7 @@ test.describe(`Selection after bold`, () => {
     await loadContent(page, `text1 text1 text1`);
     await setWritingView(page);
 
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await dblclickWord(page, firstLine, `text1`, `middle`);
     await clickBoldButton(page);
     await app.sendMenuAction(`edit:undo`);
@@ -373,7 +373,7 @@ test.describe(`Collapsed cursor — bold word under caret`, () => {
     await setWritingView(page);
 
     // Place a collapsed cursor inside the middle "text1".
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await clickInsideWord(page, firstLine, `text1`, `middle`);
     await clickBoldButton(page);
 
@@ -392,7 +392,7 @@ test.describe(`Collapsed cursor — bold word under caret`, () => {
     // In writing view the bold word renders without ** markers.
     // The rendered line shows "text1 text1 text1" with the middle
     // word in a <strong> tag.  Click inside that bold word.
-    const firstLine = page.locator(`#editor [data-node-id]`).first();
+    const firstLine = page.locator(`.editor [data-node-id]`).first();
     await clickInsideWord(page, firstLine, `text1`, `middle`);
     await clickBoldButton(page);
 

@@ -51,13 +51,13 @@ test.afterAll(async () => {
  * @param {import('@playwright/test').Page} on
  */
 async function expectDiagramDrawn(on) {
-  await expect(on.locator(`#editor .md-code-block .md-mermaid`)).toBeVisible();
+  await expect(on.locator(`.editor .md-code-block .md-mermaid`)).toBeVisible();
   await expect
     .poll(() =>
       on.evaluate(
         () =>
           !!document
-            .querySelector(`#editor .md-code-block .md-mermaid`)
+            .querySelector(`.editor .md-code-block .md-mermaid`)
             ?.shadowRoot?.querySelector(`svg`),
       ),
     )
@@ -73,7 +73,7 @@ async function expectDiagramDrawn(on) {
 function drawnDiagrams(on) {
   return on.evaluate(
     () =>
-      [...document.querySelectorAll(`#editor .md-code-block .md-mermaid`)].filter((box) =>
+      [...document.querySelectorAll(`.editor .md-code-block .md-mermaid`)].filter((box) =>
         box.shadowRoot?.querySelector(`svg`),
       ).length,
   );
@@ -84,7 +84,7 @@ test.describe(`Mermaid blocks in the app`, () => {
     await setWritingView(page);
     await loadContent(page, `\`\`\`mermaid\ngraph TD; A-->B\n\`\`\`\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
     await expectDiagramDrawn(page);
 
@@ -101,14 +101,14 @@ test.describe(`Mermaid blocks in the app`, () => {
     await setWritingView(page);
     await loadContent(page, `\`\`\`mermaid\ngraph TD; A["$$x^2$$"]-->B\n\`\`\`\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
     await expectDiagramDrawn(page);
 
     const math = await page.evaluate(
       () =>
         document
-          .querySelector(`#editor .md-code-block .md-mermaid`)
+          .querySelector(`.editor .md-code-block .md-mermaid`)
           ?.shadowRoot?.querySelector(`svg math msup`)?.textContent,
     );
     expect(math).toBe(`x2`);
@@ -129,7 +129,7 @@ test.describe(`Mermaid blocks in the app`, () => {
     await setWritingView(page);
     await loadContent(page, `before\n\n\`\`\`mermaid\ngraph TD; A-->B\n\`\`\`\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
     await expectDiagramDrawn(page);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: start }));
@@ -154,26 +154,17 @@ test.describe(`Mermaid blocks in the app`, () => {
     test.setTimeout(30_000);
     await closeApp(app);
     ({ app, page } = await launchApp([join(root, `docs`, `features.md`)]));
-    /** @type {string[]} */
-    const errors = [];
-    page.on(`console`, (message) => {
-      if (message.type() === `error`) errors.push(message.text());
-    });
     await page.waitForFunction(() =>
       (window.editorAPI?.getContent() ?? ``).includes(`flowchart LR`),
     );
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await editor
       .locator(`[data-node-id]`, { hasText: `You should be able to show charts.` })
       .first()
       .scrollIntoViewIfNeeded();
-    try {
-      await expectDiagramDrawn(page);
-    } finally {
-      if (errors.length > 0) console.log(errors.join(`\n`));
-    }
+    await expectDiagramDrawn(page);
   });
 
   test(`every mermaid block of a document loaded before the window that draws diagrams is open shows its diagram without a click, with one render of its blocks per diagram drawn`, async () => {
@@ -198,5 +189,29 @@ test.describe(`Mermaid blocks in the app`, () => {
     await loadContent(page, manyDiagrams(`After`));
     await expect.poll(() => drawnDiagrams(page), { timeout: 30_000 }).toBe(DIAGRAMS);
     expect(await drawnMermaidRenders(page)).toBeLessThanOrEqual(DIAGRAMS);
+  });
+
+  test(`two diagrams asked for at once before the window that draws diagrams is open are both drawn`, async () => {
+    test.setTimeout(30_000);
+    await closeApp(app);
+    ({ app, page } = await launchApp());
+    await page.waitForFunction(() => !!window.pageToBackendBridge?.drawMermaid);
+    expect(await app.windowCount()).toBe(1);
+
+    const drawn = await page.evaluate(() => {
+      const draw = (/** @type {string} */ source) =>
+        Promise.race([
+          /** @type {any} */ (window).pageToBackendBridge.drawMermaid(source),
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ error: `no answer in 15 seconds` }), 15_000),
+          ),
+        ]);
+      return Promise.all([draw(`graph TD; First-->Drawn`), draw(`graph TD; Second-->Drawn`)]);
+    });
+
+    expect(drawn.map((/** @type {any} */ result) => result.error ?? typeof result.svg)).toEqual([
+      `string`,
+      `string`,
+    ]);
   });
 });

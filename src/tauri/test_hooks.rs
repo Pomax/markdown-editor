@@ -256,7 +256,10 @@ pub fn start(app: AppHandle) {
             let id = request.get("id").cloned().unwrap_or(Value::Null);
             let method = request.get("method").and_then(Value::as_str).unwrap_or("");
             let params = request.get("params").cloned().unwrap_or(Value::Null);
-            if matches!(method, "page.evaluate" | "input" | "windowState") {
+            if matches!(
+                method,
+                "page.evaluate" | "input" | "windowState" | "bars.pointer"
+            ) {
                 let app = app.clone();
                 let method = method.to_string();
                 std::thread::spawn(move || match waiting_hook(&app, &method, &params) {
@@ -280,6 +283,9 @@ fn waiting_hook(app: &AppHandle, method: &str, params: &Value) -> Result<Value, 
     if method == "windowState" {
         return window_state_on_main_thread(app);
     }
+    if method == "bars.pointer" {
+        return bars_pointer(app, params);
+    }
     let label = params
         .get("window")
         .and_then(Value::as_str)
@@ -293,6 +299,43 @@ fn waiting_hook(app: &AppHandle, method: &str, params: &Value) -> Result<Value, 
         .unwrap_or("undefined");
     let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
     crate::web_contents::execute_javascript(&window, web_contents.inner(), expression)
+}
+
+/// Hands one of the app's bars what the pointer did on it, on the main
+/// thread, as the bar's own window does: `bar` is `top` or `tabs`, and
+/// `kind` is `move`, `down`, `up` or `menu` at the point `x`, `y` of the
+/// bar in CSS pixels, `leave`, `cancel`, or `scroll` by `dx` CSS pixels.
+/// Answers once the bar has taken it.
+fn bars_pointer(app: &AppHandle, params: &Value) -> Result<Value, String> {
+    use crate::app_bars::{Pointer, Which};
+    let which = match params.get("bar").and_then(Value::as_str) {
+        Some("top") => Which::Top,
+        Some("tabs") => Which::Tabs,
+        other => return Err(format!("the app has no bar {other:?}")),
+    };
+    let number = |key: &str| params.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    let (x, y) = (number("x"), number("y"));
+    let event = match params.get("kind").and_then(Value::as_str) {
+        Some("move") => Pointer::Move(x, y),
+        Some("down") => Pointer::Down(x, y),
+        Some("up") => Pointer::Up(x, y),
+        Some("menu") => Pointer::Menu(x, y),
+        Some("leave") => Pointer::Leave,
+        Some("cancel") => Pointer::Cancel,
+        Some("scroll") => Pointer::Scroll(number("dx")),
+        other => return Err(format!("the pointer does no {other:?}")),
+    };
+    let handle = app.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        crate::app_bars::pointer(&handle, which, event);
+        let _ = sender.send(());
+    })
+    .map_err(|error| error.to_string())?;
+    receiver
+        .recv()
+        .map_err(|_| "the main thread did not answer".to_string())?;
+    Ok(json!(true))
 }
 
 /// Runs one input command in the app's process.
@@ -456,6 +499,7 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
             None => Value::Null,
         },
         "contextMenus" => describe_context_menus(),
+        "bars.state" => crate::app_bars::describe(),
         "contextMenu.click" => {
             let label = params.get("label").and_then(Value::as_str).unwrap_or("");
             json!(click_context_item(app, label))
@@ -552,6 +596,7 @@ fn set_window_bounds(window: &tauri::WebviewWindow, bounds: &Value) {
     let (Ok(outer), Ok(inner)) = (window.outer_size(), window.inner_size()) else {
         return;
     };
+    let inner = crate::client_size(inner, scale);
     let frame_width = f64::from(outer.width.saturating_sub(inner.width)) / scale;
     let frame_height = f64::from(outer.height.saturating_sub(inner.height)) / scale;
     if let (Some(width), Some(height)) = (number("width"), number("height")) {

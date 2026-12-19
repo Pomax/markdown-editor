@@ -40,7 +40,7 @@ test.describe(`Tab`, () => {
     await expect
       .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
       .toBe(`> plain\n\nafter\n`);
-    expect(await page.evaluate(() => !!document.activeElement?.closest(`#editor`))).toBe(true);
+    expect(await page.evaluate(() => !!document.activeElement?.closest(`.editor`))).toBe(true);
   });
 
   test(`in a paragraph between two quotes makes one quote of all three`, async () => {
@@ -80,7 +80,7 @@ test.describe(`Tab`, () => {
     await page.waitForTimeout(200);
 
     expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`###### Six\n\nafter\n`);
-    expect(await page.evaluate(() => !!document.activeElement?.closest(`#editor`))).toBe(true);
+    expect(await page.evaluate(() => !!document.activeElement?.closest(`.editor`))).toBe(true);
   });
 
   test(`in a list item indents it together with its sub-items`, async () => {
@@ -143,7 +143,7 @@ test.describe(`Shift+Tab`, () => {
     await page.waitForTimeout(200);
 
     expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`plain\n\nafter\n`);
-    expect(await page.evaluate(() => !!document.activeElement?.closest(`#editor`))).toBe(true);
+    expect(await page.evaluate(() => !!document.activeElement?.closest(`.editor`))).toBe(true);
   });
 
   test(`in a heading makes it one level larger`, async () => {

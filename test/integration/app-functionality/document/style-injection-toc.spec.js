@@ -119,7 +119,7 @@ test.describe(`a document style must not break the ToC`, () => {
     const before = await page.evaluate(() => {
       const nav = document.querySelector(`.toc-nav`);
       const links = nav ? nav.querySelectorAll(`a`) : [];
-      const sb = document.querySelector(`#toc-sidebar`);
+      const sb = document.querySelector(`.toc-sidebar`);
       return {
         linkCount: links.length,
         sidebarWidth: sb ? sb.getBoundingClientRect().width : 0,
@@ -142,7 +142,7 @@ test.describe(`a document style must not break the ToC`, () => {
     const after = await page.evaluate(() => {
       const nav = document.querySelector(`.toc-nav`);
       const links = nav ? nav.querySelectorAll(`a`) : [];
-      const sb = document.querySelector(`#toc-sidebar`);
+      const sb = document.querySelector(`.toc-sidebar`);
       return {
         linkCount: links.length,
         sidebarDisplay: sb ? getComputedStyle(sb).display : `N/A`,

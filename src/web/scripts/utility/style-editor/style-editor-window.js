@@ -38,7 +38,9 @@ export class StyleEditorWindow {
      */
     this.trees = {};
 
-    document.addEventListener(`editor:renderComplete`, () => this.refresh());
+    document.addEventListener(`editor:renderComplete`, (event) => {
+      if (event.target === this.editor.container) this.refresh();
+    });
   }
 
   /**

@@ -29,7 +29,6 @@
     --icon-red: #dc2626;
     --icon-amber: #d97706;
     --icon-orange: #ea580c;
-    --icon-slate: #475569;
 
     /* Syntax highlighting */
     --color-syntax: #6c757d;
@@ -103,8 +102,6 @@
     --page-text: #212529;
 
     /* Layout */
-    --toolbar-height: 48px;
-    --tab-bar-height: 32px;
     --page-max-width: 210mm; /* A4 width */
     --page-padding-top: 25mm;
     --page-padding-right: 25mm;
@@ -140,20 +137,27 @@ html, body {
     overflow: hidden;
 }
 
-#content-wrapper {
+.content-wrapper {
     flex: 1;
     display: flex;
     overflow: hidden;
+
+    /* The document of a tab that is not showing, with all that is its own. */
+    &.tab-hidden {
+        position: fixed;
+        inset: 0;
+        transform: translateX(-100%);
+    }
 }
 
-#document-area {
+.document-area {
     flex: 1;
     display: flex;
     position: relative;
     min-width: 0;
 }
 
-#editor-container {
+.editor-container {
     flex: 1;
     display: flex;
     justify-content: center;
@@ -175,13 +179,6 @@ html, body {
 
     &.focused {
         box-shadow: var(--shadow-page-focused);
-    }
-
-    /* The page of a tab that is not showing. */
-    &.tab-hidden {
-        position: fixed;
-        width: var(--page-max-width);
-        transform: translateX(calc(-100 * var(--page-max-width)));
     }
 }
 

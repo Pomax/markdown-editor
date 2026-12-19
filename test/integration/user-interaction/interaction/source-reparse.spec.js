@@ -38,14 +38,14 @@ test.describe(`Source reparse on view switch`, () => {
     await loadContent(page, `hello world`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await page.keyboard.press(`${MOD}+a`);
     await page.keyboard.type(`goodbye world`);
 
     await setWritingView(page);
 
-    const text = await page.locator(`#editor [data-node-id]`).first().innerText();
+    const text = await page.locator(`.editor [data-node-id]`).first().innerText();
     expect(text).toBe(`goodbye world`);
   });
 });

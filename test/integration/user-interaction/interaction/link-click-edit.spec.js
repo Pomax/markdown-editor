@@ -17,11 +17,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
+  SHOWN_DOCUMENT,
+  activeTabLabel,
   clickInEditor,
   closeApp,
   launchApp,
   loadContent,
   setWritingView,
+  tabLabels,
 } from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
@@ -139,7 +142,7 @@ test.describe(`Link click-to-edit`, () => {
     await expect(dialog).toBeVisible();
 
     // The editor content should still be present
-    const editorVisible = await page.locator(`#editor`).isVisible();
+    const editorVisible = await page.locator(`.editor`).isVisible();
     expect(editorVisible).toBe(true);
 
     // Cancel
@@ -199,7 +202,7 @@ test.describe(`Link with nested formatting`, () => {
  * @returns {import('@playwright/test').Locator}
  */
 function shown(selector) {
-  return page.locator(`.editor:not(.tab-hidden) ${selector}`);
+  return page.locator(`${SHOWN_DOCUMENT} .editor ${selector}`);
 }
 
 /**
@@ -215,17 +218,17 @@ async function modifierClick(element) {
 }
 
 /**
- * @returns {import('@playwright/test').Locator} The label of the active tab.
+ * @returns {Promise<string | undefined>} The label of the active tab.
  */
 function activeTab() {
-  return page.locator(`#tab-bar .tab-button.active .tab-label`);
+  return activeTabLabel(app);
 }
 
 /**
- * @returns {import('@playwright/test').Locator} The tabs.
+ * @returns {Promise<number>} How many tabs there are.
  */
-function tabs() {
-  return page.locator(`#tab-bar .tab-button`);
+async function tabCount() {
+  return (await tabLabels(app)).length;
 }
 
 /**
@@ -235,7 +238,7 @@ function tabs() {
 async function load(filePath) {
   await app.setFileDialogResult(filePath);
   await app.menu.click([`File`, `Load...`]);
-  await expect(activeTab()).toHaveText(path.basename(filePath));
+  await expect.poll(activeTab).toBe(path.basename(filePath));
   await setWritingView(page);
 }
 
@@ -252,12 +255,12 @@ test.describe(`Ctrl-click, or Cmd-click on macOS, on a link`, () => {
       const linking = testInfo.outputPath(`linking-${extension}.md`);
       fs.writeFileSync(linking, `See [the linked file](linked.${extension}).\n`);
       await load(linking);
-      const before = await tabs().count();
+      const before = await tabCount();
 
       await modifierClick(shown(`[data-node-id].md-paragraph a`));
 
-      await expect(activeTab()).toHaveText(`linked.${extension}`);
-      await expect(tabs()).toHaveCount(before + 1);
+      await expect.poll(activeTab).toBe(`linked.${extension}`);
+      await expect.poll(tabCount).toBe(before + 1);
       await expect
         .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
         .toBe(`# Linked\n`);
@@ -271,12 +274,12 @@ test.describe(`Ctrl-click, or Cmd-click on macOS, on a link`, () => {
     const linking = testInfo.outputPath(`below`, `below.md`);
     fs.writeFileSync(linking, `See [the file above](../above.md).\n`);
     await load(linking);
-    const before = await tabs().count();
+    const before = await tabCount();
 
     await modifierClick(shown(`[data-node-id].md-paragraph a`));
 
-    await expect(activeTab()).toHaveText(`above.md`);
-    await expect(tabs()).toHaveCount(before + 1);
+    await expect.poll(activeTab).toBe(`above.md`);
+    await expect.poll(tabCount).toBe(before + 1);
     await expect.poll(() => page.evaluate(() => window.editorAPI?.getContent())).toBe(`# Above\n`);
   });
 
@@ -289,12 +292,12 @@ test.describe(`Ctrl-click, or Cmd-click on macOS, on a link`, () => {
       fs.writeFileSync(opening, `See [the open file](${href}).\n`);
       await load(open);
       await load(opening);
-      const before = await tabs().count();
+      const before = await tabCount();
 
       await modifierClick(shown(`[data-node-id].md-paragraph a`));
 
-      await expect(activeTab()).toHaveText(`open.md`);
-      expect(await tabs().count()).toBe(before);
+      await expect.poll(activeTab).toBe(`open.md`);
+      expect(await tabCount()).toBe(before);
     });
   }
 
@@ -307,14 +310,14 @@ test.describe(`Ctrl-click, or Cmd-click on macOS, on a link`, () => {
       const linking = testInfo.outputPath(file);
       fs.writeFileSync(linking, `See [this](${href}).\n`);
       await load(linking);
-      const before = await tabs().count();
+      const before = await tabCount();
 
       await modifierClick(shown(`[data-node-id].md-paragraph a`));
       await page.waitForTimeout(300);
 
       await expect(page.locator(`.link-dialog`)).not.toBeVisible();
-      expect(await tabs().count()).toBe(before);
-      await expect(activeTab()).toHaveText(file);
+      expect(await tabCount()).toBe(before);
+      await expect.poll(activeTab).toBe(file);
     });
   }
 });

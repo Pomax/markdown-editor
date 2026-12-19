@@ -8,6 +8,8 @@
 import fs from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
+  clickTab,
+  clickTopRowButton,
   closeApp,
   defocusEditor,
   launchApp,
@@ -51,13 +53,13 @@ test.describe(`style element injection`, () => {
   test(`editing the style block replaces the old rules`, async () => {
     await setSourceView(page);
     await page
-      .locator(`#editor textarea`)
+      .locator(`.editor textarea`)
       .fill(STYLE_FIXTURE.replace(`rgb(255, 0, 0)`, `rgb(0, 0, 255)`));
     await setWritingView(page);
     await page.waitForTimeout(300);
 
     const headingColor = await page.evaluate(() => {
-      const h = document.querySelector(`#editor .md-heading1`);
+      const h = document.querySelector(`.editor .md-heading1`);
       return h ? getComputedStyle(h).color : undefined;
     });
     expect(headingColor).toBe(`rgb(0, 0, 255)`);
@@ -70,21 +72,21 @@ test.describe(`style element injection`, () => {
   });
 
   test(`typing a new rule in source view and toggling back replaces the old rule`, async () => {
-    await page.locator(`.toolbar-view-mode-toggle`).click();
-    await page.locator(`#editor[data-view-mode="source"]`).waitFor();
-    const textarea = page.locator(`#editor textarea`);
+    await clickTopRowButton(app, `view-switch`);
+    await page.locator(`.editor[data-view-mode="source"]`).waitFor();
+    const textarea = page.locator(`.editor textarea`);
     await textarea.click();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
       const start = el.value.indexOf(`rgb(255, 0, 0)`);
       el.setSelectionRange(start, start + `rgb(255, 0, 0)`.length);
     });
     await page.keyboard.type(`rgb(0, 0, 255)`);
-    await page.locator(`.toolbar-view-mode-toggle`).click();
-    await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
+    await clickTopRowButton(app, `view-switch`);
+    await page.locator(`.editor[data-view-mode="writing"]`).waitFor();
     await page.waitForTimeout(300);
 
     const headingColor = await page.evaluate(() => {
-      const h = document.querySelector(`#editor .md-heading1`);
+      const h = document.querySelector(`.editor .md-heading1`);
       return h ? getComputedStyle(h).color : undefined;
     });
     expect(headingColor).toBe(`rgb(0, 0, 255)`);
@@ -104,12 +106,12 @@ test.describe(`style element injection`, () => {
     await loadContent(page, markdown);
 
     await setSourceView(page);
-    await page.locator(`#editor textarea`).fill(markdown.replace(`old4`, `new4`));
+    await page.locator(`.editor textarea`).fill(markdown.replace(`old4`, `new4`));
     await setWritingView(page);
     await page.waitForTimeout(300);
 
     const values = await page.evaluate(() => {
-      const h = document.querySelector(`#editor .md-heading1`);
+      const h = document.querySelector(`.editor .md-heading1`);
       if (!h) return [];
       const style = getComputedStyle(h);
       return [1, 2, 3, 4, 5, 6, 7].map((i) => style.getPropertyValue(`--s${i}`).trim());
@@ -214,7 +216,7 @@ test.describe(`style injection does not wreck the ToC sidebar`, () => {
     await defocusEditor(page);
     await page.waitForTimeout(200);
     const tocBefore = await page.evaluate(() => {
-      const sidebar = document.querySelector(`#toc-sidebar`);
+      const sidebar = document.querySelector(`.toc-sidebar`);
       const links = sidebar?.querySelectorAll(`.toc-link`);
       const nav = sidebar?.querySelector(`.toc-nav`);
       return {
@@ -236,7 +238,7 @@ test.describe(`style injection does not wreck the ToC sidebar`, () => {
 
     // Capture ToC state with the style applied.
     const tocAfter = await page.evaluate(() => {
-      const sidebar = document.querySelector(`#toc-sidebar`);
+      const sidebar = document.querySelector(`.toc-sidebar`);
       const links = sidebar?.querySelectorAll(`.toc-link`);
       const nav = sidebar?.querySelector(`.toc-nav`);
       const title = sidebar?.querySelector(`.toc-title`);
@@ -274,7 +276,7 @@ test.describe(`style injection does not wreck the ToC sidebar`, () => {
  */
 function headingColor(on) {
   return on.evaluate(() => {
-    const h = document.querySelector(`#editor .md-heading1`);
+    const h = document.querySelector(`.editor .md-heading1`);
     return h ? getComputedStyle(h).color : undefined;
   });
 }
@@ -287,7 +289,7 @@ test.describe(`documents opened at startup`, () => {
 
     await closeApp(app);
     ({ app, page } = await launchApp([file]));
-    await page.waitForSelector(`#editor .md-heading1`);
+    await page.waitForSelector(`.editor .md-heading1`);
     await expect.poll(() => headingColor(page)).toBe(`rgb(255, 0, 0)`);
   });
 });
@@ -365,7 +367,7 @@ test.describe(`document style blocks apply to their own document only, and win`,
       });
     expect(await tabValue()).toBe(`two`);
 
-    await page.locator(`#tab-bar .tab-button`).first().click();
+    await clickTab(app, 0);
     await page.waitForTimeout(300);
     expect(await tabValue()).toBe(`one`);
   });

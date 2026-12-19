@@ -935,27 +935,30 @@ static POPUP_ITEMS: std::sync::Mutex<Option<HashMap<String, ItemInfo>>> =
 static CONTEXT_POINT: std::sync::Mutex<Option<(f64, f64)>> = std::sync::Mutex::new(None);
 
 /// Shows the document's context menu at a point of the page, in CSS
-/// pixels.
+/// pixels. The page is below the app's top row.
 pub fn show_context_menu(window: &tauri::WebviewWindow, x: f64, y: f64) {
     *CONTEXT_POINT.lock().expect("context point lock") = Some((x, y));
-    show_popup(window, x, y, &build_context_menu());
+    let below = crate::app_bars::TOP_ROW_HEIGHT;
+    show_popup(window, x, y, below, &build_context_menu());
 }
 
-/// Shows a tab's context menu at a point of the page, in CSS pixels, for
-/// the tab's file, or for a tab that has no file.
+/// Shows a tab's context menu at a point of the tab bar, in CSS pixels,
+/// for the tab's file, or for a tab that has no file.
 pub fn show_tab_context_menu(
     window: &tauri::WebviewWindow,
     x: f64,
     y: f64,
     file_path: Option<&str>,
 ) {
-    show_popup(window, x, y, &build_tab_context_menu(file_path));
+    let below = crate::app_bars::tab_bar_top();
+    show_popup(window, x, y, below, &build_tab_context_menu(file_path));
 }
 
-/// Pops up a menu built from a template at a point of the page, in CSS
-/// pixels, keeping what its items do. The test build records the menu and
-/// the point instead of popping it up.
-fn show_popup(window: &tauri::WebviewWindow, x: f64, y: f64, template: &Value) {
+/// Pops up a menu built from a template at a point, in CSS pixels, of the
+/// page or of the tab bar, whichever is `below` CSS pixels below the top of
+/// the top row, keeping what its items do. The test build records the menu
+/// and the point instead of popping it up.
+fn show_popup(window: &tauri::WebviewWindow, x: f64, y: f64, below: f64, template: &Value) {
     let mut items = HashMap::new();
     record_items(template, &mut items);
     *POPUP_ITEMS.lock().expect("popup items lock") = Some(items);
@@ -963,9 +966,12 @@ fn show_popup(window: &tauri::WebviewWindow, x: f64, y: f64, template: &Value) {
         return;
     };
     #[cfg(feature = "test-hooks")]
-    crate::test_hooks::record_context_menu(x, y, context_entries(&menu));
+    {
+        let _ = below;
+        crate::test_hooks::record_context_menu(x, y, context_entries(&menu));
+    }
     #[cfg(not(feature = "test-hooks"))]
-    let _ = window.popup_menu_at(&menu, tauri::LogicalPosition::new(x, y));
+    let _ = window.popup_menu_at(&menu, tauri::LogicalPosition::new(x, y + below));
 }
 
 /// Turns a menu template with no submenus into a Tauri menu to pop up.

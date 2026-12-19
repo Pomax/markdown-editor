@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+mod app_bars;
 mod file_manager;
 mod image_path;
 mod ipc_handler;
@@ -137,7 +138,8 @@ fn main() {
             ipc_handler::app_reload,
             ipc_handler::web_contents_reply,
             ipc_handler::context_menu,
-            ipc_handler::tab_context_menu,
+            app_bars::tabs_changed,
+            app_bars::view_mode_changed,
             style_editor::style_editor_open,
             style_editor::style_editor_load,
             style_editor::style_editor_close,
@@ -307,6 +309,11 @@ fn start(settings_path: &std::path::Path) -> Option<Started> {
     })
 }
 
+/// The background colour of the page (`--color-bg-secondary` in main.css),
+/// which the main window and its webview show where the page is not drawn
+/// yet.
+const PAGE_BACKGROUND: tauri::window::Color = tauri::window::Color(0xf8, 0xf9, 0xfa, 0xff);
+
 /// Opens the settings database at `path`, creating its folder if needed.
 fn load_settings(path: &std::path::Path) -> settings_manager::SettingsManager {
     if let Some(parent) = path.parent() {
@@ -323,9 +330,13 @@ const INSTANCE_LOCK: &str = "instance.lock";
 /// to, in the settings directory.
 const INSTANCE_ADDRESS: &str = "instance.address";
 
-/// How long a launch waits for the running instance: to connect to it, for
-/// its answer, and to become the instance itself.
+/// How long a launch waits for the running instance: for its answer, and to
+/// become the instance itself.
 const HANDOFF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a launch waits to connect to the running instance's loopback
+/// port. An instance that is listening accepts at once.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The running instance's hold on its settings directory: the locked file,
 /// open for as long as the instance runs, and the loopback listener later
@@ -404,7 +415,7 @@ fn hand_to_instance(dir: &std::path::Path) -> bool {
         return false;
     };
     let address = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port));
-    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&address, HANDOFF_TIMEOUT) else {
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) else {
         return false;
     };
     // Safe: takes only a process id, and fails harmlessly for a stale one.
@@ -427,8 +438,8 @@ fn hand_to_instance(dir: &std::path::Path) -> bool {
 /// Opens the file each later launch hands over in a tab of its own, or
 /// switches to its tab, and brings the main window to the front, for as
 /// long as the app runs. A launch is answered only while the main window
-/// is open, so one that reaches an instance that is closing waits for the
-/// lock instead.
+/// is open and not closing, so one that reaches an instance that is
+/// closing waits for the lock instead.
 fn listen_for_launches(app: tauri::AppHandle, lock: InstanceLock) {
     use std::io::{Read, Write};
     use tauri::Manager;
@@ -439,6 +450,7 @@ fn listen_for_launches(app: tauri::AppHandle, lock: InstanceLock) {
             let mut file_path = String::new();
             if stream.read_to_string(&mut file_path).is_err()
                 || app.get_webview_window("main").is_none()
+                || CLOSING.load(std::sync::atomic::Ordering::SeqCst)
             {
                 continue;
             }
@@ -557,6 +569,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let mut builder =
         WebviewWindowBuilder::new(app, "main", WebviewUrl::App("web/index.html".into()))
             .title("Markdown Editor")
+            .background_color(PAGE_BACKGROUND)
             .initialization_script(&bridge_script(&media_origin()?, &settings))
             .visible(false);
 
@@ -615,6 +628,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     }
 
     let window = builder.build()?;
+    app_bars::install(&window)?;
     #[cfg(target_os = "linux")]
     if testing_locale() {
         webview_settings::use_testing_locale(&window)?;
@@ -784,9 +798,9 @@ pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
 }
 
 /// The narrowest page the window allows before the page has loaded. Once
-/// the page has loaded, it keeps the window as wide as its UI needs: the
+/// the page has loaded, the window is kept as wide as the UI needs: the
 /// top row's file buttons, View switch and Edit Style button, and the
-/// toolbar.
+/// page's toolbar.
 const MIN_PAGE_WIDTH: f64 = if cfg!(target_os = "macos") {
     1003.0
 } else {
@@ -831,7 +845,7 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let scale = window.scale_factor()?;
     let physical = |logical: f64| (logical * scale).round() as u32;
     let outer = window.outer_size()?;
-    let inner = window.inner_size()?;
+    let inner = client_size(window.inner_size()?, scale);
     let frame_width = outer.width.saturating_sub(inner.width);
     let frame_height = outer.height.saturating_sub(inner.height);
     let monitor = match window.primary_monitor()? {
@@ -888,12 +902,29 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The size of the window's client area in physical pixels, from the inner
+/// size the window gives at a scale factor: everything inside its frame,
+/// which is the bars and the page between them. On macOS a window gives the
+/// size of its webview, which is the page's alone, so the height of the
+/// bars is added to it.
+fn client_size(inner: tauri::PhysicalSize<u32>, scale: f64) -> tauri::PhysicalSize<u32> {
+    let bars = if cfg!(target_os = "macos") {
+        app_bars::HEIGHT
+    } else {
+        0.0
+    };
+    tauri::PhysicalSize::new(inner.width, inner.height + (bars * scale).round() as u32)
+}
+
 /// Makes the smallest page the window may have the larger of the smallest
 /// page it allows and a page `width` by `height` CSS pixels, which is what
-/// the page needs for its toolbar to fit, with what the window's inner size
-/// holds besides the page, its inner size less the page's `viewport_width`
-/// by `viewport_height` CSS pixels, and grows a window that is smaller than
-/// that, unless it is maximized.
+/// the page needs for its toolbar to fit, with what the window's client
+/// area holds besides the page, its client area less the page's
+/// `viewport_width` by `viewport_height` CSS pixels, and no narrower than
+/// the top row's buttons need, and grows a window that is smaller than
+/// that, unless it is maximized. On macOS the page's size is the inner
+/// size the window gives, which is its webview's as it is now, where the
+/// viewport is the page's as it was when the page asked.
 pub fn set_page_minimum(
     window: &tauri::WebviewWindow,
     width: f64,
@@ -904,14 +935,19 @@ pub fn set_page_minimum(
     use tauri::{Manager, PhysicalSize};
     let scale = window.scale_factor()?;
     let physical = |logical: f64| (logical * scale).ceil() as u32;
-    let inner = window.inner_size()?;
+    let given = window.inner_size()?;
+    let inner = client_size(given, scale);
+    let page = if cfg!(target_os = "macos") {
+        given
+    } else {
+        PhysicalSize::new(
+            (viewport_width * scale).round() as u32,
+            (viewport_height * scale).round() as u32,
+        )
+    };
     let held = (
-        inner
-            .width
-            .saturating_sub((viewport_width * scale).round() as u32),
-        inner
-            .height
-            .saturating_sub((viewport_height * scale).round() as u32),
+        inner.width.saturating_sub(page.width),
+        inner.height.saturating_sub(page.height),
     );
     let minimum = {
         let tracker = window.state::<WindowTrackerState>();
@@ -920,14 +956,17 @@ pub fn set_page_minimum(
             return Ok(());
         };
         let minimum = (
-            floor.0.max(physical(width) + held.0),
+            floor
+                .0
+                .max(physical(width) + held.0)
+                .max(physical(app_bars::top_row_minimum())),
             floor.1.max(physical(height) + held.1),
         );
         tracker.minimum = Some(minimum);
         minimum
     };
     window.set_min_size(Some(PhysicalSize::new(minimum.0, minimum.1)))?;
-    let inner = window.inner_size()?;
+    let inner = client_size(window.inner_size()?, scale);
     if !window.is_maximized()? && (inner.width < minimum.0 || inner.height < minimum.1) {
         window.set_size(PhysicalSize::new(
             inner.width.max(minimum.0),
@@ -1066,6 +1105,7 @@ fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             if let (tauri::WindowEvent::Resized(size), false) = (event, minimized) {
                 let minimum = tracker.lock().expect("window tracker lock").minimum;
                 if let Some((width, height)) = minimum {
+                    let size = client_size(*size, window.scale_factor().unwrap_or(1.0));
                     if size.width < width || size.height < height {
                         let _ = window.set_size(tauri::PhysicalSize::new(
                             size.width.max(width),
@@ -1089,6 +1129,7 @@ fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             save_bounds_later(window.app_handle(), changes);
         }
         tauri::WindowEvent::CloseRequested { api, .. } => {
+            CLOSING.store(true, std::sync::atomic::Ordering::SeqCst);
             save_window_bounds(window.app_handle());
             let testing = std::env::var("TESTING").is_ok();
             if testing && !CLOSE_FLOW.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1101,6 +1142,10 @@ fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         _ => {}
     }
 }
+
+/// Whether the main window is closing: from a close request on, until the
+/// close is called off.
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether a close request runs the close flow under TESTING, where a
 /// window otherwise closes at once.
@@ -1168,6 +1213,8 @@ fn close_main_window(app: &tauri::AppHandle) {
     };
     if closes {
         let _ = window.destroy();
+    } else {
+        CLOSING.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

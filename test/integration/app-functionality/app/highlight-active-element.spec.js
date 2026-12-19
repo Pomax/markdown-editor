@@ -58,7 +58,7 @@ function bodyHighlights() {
  * @returns {Promise<string>}
  */
 async function backgroundWithCursorIn(text) {
-  const block = page.locator(`#editor [data-node-id]`, { hasText: text }).last();
+  const block = page.locator(`.editor [data-node-id]`, { hasText: text }).last();
   await block.click();
   await expect(block).toHaveAttribute(`data-has-focus`, ``);
   return block.evaluate((element) => getComputedStyle(element).backgroundColor);
@@ -70,7 +70,7 @@ async function backgroundWithCursorIn(text) {
  * @returns {Promise<string[]>}
  */
 function listItemSpacing() {
-  return page.locator(`#editor .md-list-item`).evaluateAll((items) =>
+  return page.locator(`.editor .md-list-item`).evaluateAll((items) =>
     items.map((item) => {
       const style = getComputedStyle(item);
       return `${style.marginLeft} ${style.paddingLeft} ${style.marginRight} ${style.paddingRight}`;

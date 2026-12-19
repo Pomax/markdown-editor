@@ -2,7 +2,7 @@
  * Table of Contents sidebar styles.
  */
 
-#toc-sidebar {
+.toc-sidebar {
     width: var(--toc-width, 220px);
     min-width: 120px;
     max-width: 400px;
@@ -28,7 +28,7 @@
     }
 }
 
-#document-area {
+.document-area {
     .toc-position-right > & {
         order: 0;
     }

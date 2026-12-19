@@ -72,7 +72,8 @@ const EXPECTED_MEMBERS = [
   `changeElementType`,
   `applyFormat`,
   `onMenuAction`,
-  `showTabContextMenu`,
+  `notifyTabs`,
+  `notifyViewMode`,
   `openStyleEditor`,
   `loadStyleEditor`,
   `closeStyleEditor`,
@@ -368,14 +369,28 @@ describe(`Tauri bridge`, () => {
     assert.strictEqual(window.pageToBackendBridge.getPathForFile(notes), `/notes/todo.md`);
   });
 
-  it(`shows a tab's context menu through tab_context_menu with its file path and point`, async () => {
+  it(`reports the tabs through tabs_changed`, async () => {
     const { window, invokeCalls } = runBridge(APP_ORIGIN);
-    await window.pageToBackendBridge.showTabContextMenu(`/notes/todo.md`, 12, 34);
+    const tabs = [
+      { id: `tab-1`, label: `todo.md`, filePath: `/notes/todo.md`, modified: false, active: true },
+    ];
+    await window.pageToBackendBridge.notifyTabs(tabs);
     // The bridge runs in its own context, so its objects are compared as
     // plain copies.
     assert.deepStrictEqual(JSON.parse(JSON.stringify(invokeCalls.at(-1))), {
-      command: `tab_context_menu`,
-      args: { filePath: `/notes/todo.md`, x: 12, y: 34 },
+      command: `tabs_changed`,
+      args: { tabs },
+    });
+  });
+
+  it(`reports the view mode through view_mode_changed`, async () => {
+    const { window, invokeCalls } = runBridge(APP_ORIGIN);
+    await window.pageToBackendBridge.notifyViewMode(`source`);
+    // The bridge runs in its own context, so its objects are compared as
+    // plain copies.
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(invokeCalls.at(-1))), {
+      command: `view_mode_changed`,
+      args: { mode: `source` },
     });
   });
 

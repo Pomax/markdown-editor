@@ -279,8 +279,8 @@ export class SourceRendererV2 extends SourceRendererV2Data {
 
     // Notify the toolbar to update button states (no syntax tree node
     // to report — the toolbar will enable all buttons).
-    document.dispatchEvent(
-      new CustomEvent(`editor:selectionchange`, { detail: { node: undefined } }),
+    this.editor.container.dispatchEvent(
+      new CustomEvent(`editor:selectionchange`, { bubbles: true, detail: { node: undefined } }),
     );
   }
 }

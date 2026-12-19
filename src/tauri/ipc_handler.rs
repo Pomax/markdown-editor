@@ -803,13 +803,6 @@ pub fn context_menu(x: f64, y: f64, window: WebviewWindow) {
     crate::menu_builder::show_context_menu(&window, x, y);
 }
 
-/// Shows a tab's context menu at a point of the page, in CSS pixels, for
-/// the tab's file, or for a tab that has no file.
-#[tauri::command]
-pub fn tab_context_menu(file_path: Option<String>, x: f64, y: f64, window: WebviewWindow) {
-    crate::menu_builder::show_tab_context_menu(&window, x, y, file_path.as_deref());
-}
-
 /// `settings:get`: returns `{ success, value? }`, omitting value when the
 /// key is absent and keeping a stored null.
 #[tauri::command]

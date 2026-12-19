@@ -40,7 +40,7 @@ async function loadAndDefocusFirstLine(markdown) {
   await page.waitForTimeout(200);
 
   // Click the second paragraph to defocus the first line.
-  const secondLine = page.locator(`#editor [data-node-id]`).nth(1);
+  const secondLine = page.locator(`.editor [data-node-id]`).nth(1);
   await clickInEditor(page, secondLine);
   await page.waitForTimeout(200);
 }
@@ -49,7 +49,7 @@ test(`<sub> renders as subscript when unfocused`, async () => {
   const markdown = `H<sub>2</sub>O is water\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).toContain(`H`);
   expect(text).toContain(`2`);
@@ -65,7 +65,7 @@ test(`<sup> renders as superscript when unfocused`, async () => {
   const markdown = `x<sup>2</sup> + y<sup>2</sup>\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).not.toContain(`<sup>`);
   expect(text).not.toContain(`</sup>`);
@@ -80,7 +80,7 @@ test(`<mark> renders as highlighted text when unfocused`, async () => {
   const markdown = `This is <mark>highlighted</mark> text\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).toContain(`highlighted`);
   expect(text).not.toContain(`<mark>`);
@@ -95,7 +95,7 @@ test(`<u> renders as underlined text when unfocused`, async () => {
   const markdown = `This is <u>underlined</u> text\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).toContain(`underlined`);
   expect(text).not.toContain(`<u>`);
@@ -110,7 +110,7 @@ test(`<s> renders as strikethrough when unfocused`, async () => {
   const markdown = `This is <s>struck</s> text\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).toContain(`struck`);
   expect(text).not.toContain(`<s>`);
@@ -125,7 +125,7 @@ test(`HTML <strong> renders like markdown bold when unfocused`, async () => {
   const markdown = `HTML <strong>bold</strong> text\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).toContain(`bold`);
   expect(text).not.toContain(`<strong>`);
@@ -140,7 +140,7 @@ test(`HTML <em> renders like markdown italic when unfocused`, async () => {
   const markdown = `HTML <em>italic</em> text\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).toContain(`italic`);
   expect(text).not.toContain(`<em>`);
@@ -155,7 +155,7 @@ test(`HTML <del> renders like markdown strikethrough when unfocused`, async () =
   const markdown = `HTML <del>deleted</del> text\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).toContain(`deleted`);
   expect(text).not.toContain(`<del>`);
@@ -170,7 +170,7 @@ test(`<b> and <i> render correctly when unfocused`, async () => {
   const markdown = `Use <b>bold</b> and <i>italic</i> tags\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const text = await firstLine.innerText();
   expect(text).not.toContain(`<b>`);
   expect(text).not.toContain(`<i>`);
@@ -188,7 +188,7 @@ test(`nested markdown inside HTML tag renders correctly`, async () => {
   const markdown = `Text <mark>**bold** inside</mark> here\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   const mark = firstLine.locator(`mark`);
   await expect(mark).toBeVisible();
 
@@ -210,7 +210,7 @@ test(`focused line renders inline HTML as WYSIWYG elements`, async () => {
 
   // Click the first line so it is the focused line, which still renders
   // its inline HTML as elements.
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, firstLine);
   await page.waitForTimeout(200);
 
@@ -224,7 +224,7 @@ test(`mixed markdown and HTML inline tags render correctly`, async () => {
   const markdown = `Water is H<sub>2</sub>O and **bold** with \`code\`\n\nSecond paragraph`;
   await loadAndDefocusFirstLine(markdown);
 
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
 
   const sub = firstLine.locator(`sub`);
   await expect(sub).toBeVisible();

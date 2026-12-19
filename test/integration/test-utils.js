@@ -15,8 +15,9 @@
  * page is a WebviewPage over the app's test hooks, with key and mouse events
  * sent to the app's unseen window inside its own process.
  *
- * The standard viewport is 1920 × 1280 so layout-sensitive tests behave
- * the same regardless of the runner's physical screen.
+ * The standard viewport is the page of a 1920 × 1280 window so
+ * layout-sensitive tests behave the same regardless of the runner's
+ * physical screen.
  */
 
 import { spawn } from 'node:child_process';
@@ -47,8 +48,30 @@ export const projectRoot = path.join(__dirname, `..`, `..`);
  */
 export const FIXTURE_IMAGE = path.join(projectRoot, `test`, `fixtures`, `image.png`);
 
-/** Standard viewport: 1920×1280 (typical desktop). */
-export const VIEWPORT = { width: 1920, height: 1280 };
+/**
+ * The height of the app's top row, in CSS pixels, which the window's
+ * content has above the page.
+ */
+export const TOP_ROW_HEIGHT = 49;
+
+/**
+ * The height of the app's tab bar, in CSS pixels, which the window's
+ * content has below the page.
+ */
+const TAB_BAR_HEIGHT = 32;
+
+/**
+ * Standard viewport: the page of a 1920×1280 window (typical desktop),
+ * which is the window's content less the app's top row and its tab bar.
+ */
+export const VIEWPORT = { width: 1920, height: 1280 - TOP_ROW_HEIGHT - TAB_BAR_HEIGHT };
+
+/**
+ * Selects the wrapper of the document of the tab that shows. Each open tab
+ * has a wrapper, with its document's page, table of contents and toolbar
+ * inside it.
+ */
+export const SHOWN_DOCUMENT = `.content-wrapper:not(.tab-hidden)`;
 
 /**
  * A script that records, in `window.firstDraw`, the toolbar's position, the
@@ -61,9 +84,9 @@ export const RECORD_FIRST_DRAW = `
     const drawn = window.firstDraw;
     const toolbar = document.querySelector('.toolbar');
     if (toolbar && !('toolbar' in drawn)) drawn.toolbar = toolbar.dataset.position;
-    const editor = document.getElementById('editor');
+    const editor = document.querySelector('.editor');
     if (editor?.firstElementChild && !('view' in drawn)) drawn.view = editor.dataset.viewMode;
-    const toc = document.getElementById('toc-sidebar');
+    const toc = document.querySelector('.toc-sidebar');
     if (toc?.querySelector('.toc-nav') && !('toc' in drawn)) drawn.toc = !toc.classList.contains('hidden');
   }).observe(document, { childList: true, subtree: true });
 `;
@@ -447,6 +470,7 @@ async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir
   const page = new WebviewPage(inspector, input, {
     url: inspector.url,
     resizeWindow: (bounds) => app.setWindowBounds(bounds),
+    below: TAB_BAR_HEIGHT,
   });
   await page.waitForFunction(() => document.readyState === `complete`);
   await page.focusWindow();
@@ -521,6 +545,7 @@ async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
       url: `tauri://localhost/web/index.html`,
       resizeWindow: ({ width, height }) => app.input(`resize`, [String(width), String(height)]),
       inputWaitMs: 4_000,
+      below: TAB_BAR_HEIGHT,
     },
   );
   await page.waitForFunction(() => document.readyState === `complete`);
@@ -634,13 +659,13 @@ export async function loadContent(page, fixtureContent) {
   }, fixtureContent);
   // Wait for the editor to settle — the selector depends on the active view.
   const isSource = await page
-    .locator(`#editor textarea`)
+    .locator(`${SHOWN_DOCUMENT} .editor textarea`)
     .isVisible()
     .catch(() => false);
   if (isSource) {
-    await page.locator(`#editor textarea`).waitFor({ state: `visible` });
+    await page.locator(`${SHOWN_DOCUMENT} .editor textarea`).waitFor({ state: `visible` });
   } else {
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`${SHOWN_DOCUMENT} .editor [data-node-id]`);
   }
   await renderingSettled(page);
 }
@@ -718,6 +743,138 @@ export async function clickQuerySelector(page, qs) {
 }
 
 /**
+ * A box in CSS pixels.
+ * @typedef {{ x: number, y: number, width: number, height: number }} Box
+ */
+
+/**
+ * A tab as the app's tab bar draws it, with its boxes in CSS pixels of the
+ * tab bar, and the height of a line of its label's text.
+ * @typedef {object} DrawnTab
+ * @property {string} id
+ * @property {string} label
+ * @property {string} title
+ * @property {boolean} active
+ * @property {boolean} modified
+ * @property {Box} rect
+ * @property {Box} labelRect
+ * @property {Box} closeRect
+ * @property {number} textHeight
+ */
+
+/**
+ * A button as the app's top row draws it, with its box in CSS pixels of the
+ * top row: a file button has a label and an icon of some strokes, and the
+ * other buttons have a text.
+ * @typedef {object} DrawnButton
+ * @property {string} id
+ * @property {string | null} label
+ * @property {number | null} icon
+ * @property {string | null} text
+ * @property {boolean} enabled
+ * @property {Box} rect
+ */
+
+/**
+ * The tabs the app's tab bar shows, in order.
+ * @param {TauriApp} app
+ * @returns {Promise<DrawnTab[]>}
+ */
+export async function drawnTabs(app) {
+  return (await app.bars.state()).tabBar.tabs;
+}
+
+/**
+ * The labels of the tabs the app's tab bar shows, in order.
+ * @param {TauriApp} app
+ * @returns {Promise<string[]>}
+ */
+export async function tabLabels(app) {
+  return (await drawnTabs(app)).map((tab) => tab.label);
+}
+
+/**
+ * The label of the active tab in the app's tab bar.
+ * @param {TauriApp} app
+ * @returns {Promise<string | undefined>}
+ */
+export async function activeTabLabel(app) {
+  return (await drawnTabs(app)).find((tab) => tab.active)?.label;
+}
+
+/**
+ * Presses and releases the left button at the middle of a box of one of
+ * the app's bars.
+ * @param {TauriApp} app
+ * @param {'top' | 'tabs'} bar
+ * @param {Box} box
+ */
+async function clickInBar(app, bar, box) {
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await app.bars.pointer(bar, `down`, at);
+  await app.bars.pointer(bar, `up`, at);
+}
+
+/**
+ * Clicks a tab in the app's tab bar, on its label: the tab at an index,
+ * counted from the last tab when negative, or the first tab with a label.
+ * @param {TauriApp} app
+ * @param {number | string} which
+ */
+export async function clickTab(app, which) {
+  const tabs = await drawnTabs(app);
+  const tab = typeof which === `number` ? tabs.at(which) : tabs.find((t) => t.label === which);
+  if (!tab) throw new Error(`clickTab: the tab bar has no tab ${which}`);
+  await clickInBar(app, `tabs`, tab.labelRect);
+}
+
+/**
+ * A button of the app's top row: `file-new`, `file-open`, `file-save`,
+ * `edit-style` or `view-switch`.
+ * @param {TauriApp} app
+ * @param {string} id
+ * @returns {Promise<DrawnButton>}
+ */
+export async function topRowButton(app, id) {
+  /** @type {DrawnButton[]} */
+  const buttons = (await app.bars.state()).top.buttons;
+  const button = buttons.find((b) => b.id === id);
+  if (!button) throw new Error(`topRowButton: the top row has no button ${id}`);
+  return button;
+}
+
+/**
+ * Clicks a button of the app's top row, once it is enabled.
+ * @param {TauriApp} app
+ * @param {string} id
+ */
+export async function clickTopRowButton(app, id) {
+  await expect.poll(async () => (await topRowButton(app, id)).enabled).toBe(true);
+  await clickInBar(app, `top`, (await topRowButton(app, id)).rect);
+}
+
+/**
+ * How far the page's size is from the room the window leaves it, in CSS
+ * pixels, with that room's width: the page is to be as wide as the top
+ * row, and as high as what is between the top row and the tab bar.
+ * @param {TauriApp} app
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<{ width: number, height: number, roomWidth: number }>}
+ */
+export async function pageMisfit(app, page) {
+  const { top, tabBarTop } = await app.bars.state();
+  const size = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  return {
+    width: Math.abs(size.width - top.width),
+    height: Math.abs(size.height - (tabBarTop - top.height)),
+    roomWidth: top.width,
+  };
+}
+
+/**
  * Disconnects from the page and closes the Tauri app, killing the process
  * if it does not exit within the close timeout, then releases what the
  * launch held, such as the app's virtual display on Linux.
@@ -774,7 +931,7 @@ export async function openServedPage(browser) {
   const { server, baseURL } = await startServer();
   const page = await browser.newPage({ viewport: VIEWPORT });
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`${SHOWN_DOCUMENT} .editor [data-node-id]`);
   return {
     page,
     close: async () => {
@@ -792,10 +949,10 @@ export async function openServedPage(browser) {
  * @param {import('@playwright/test').Page} page
  */
 export async function setWritingView(page) {
-  const current = await page.locator(`#editor`).getAttribute(`data-view-mode`);
+  const current = await page.locator(`${SHOWN_DOCUMENT} .editor`).getAttribute(`data-view-mode`);
   if (current === `writing`) return;
   await page.evaluate(() => window.editorAPI?.setViewMode(`writing`));
-  await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
+  await page.locator(`${SHOWN_DOCUMENT} .editor[data-view-mode="writing"]`).waitFor();
   await renderingSettled(page);
 }
 
@@ -825,10 +982,10 @@ async function renderingSettled(page) {
  * @param {import('@playwright/test').Page} page
  */
 export async function setSourceView(page) {
-  const current = await page.locator(`#editor`).getAttribute(`data-view-mode`);
+  const current = await page.locator(`${SHOWN_DOCUMENT} .editor`).getAttribute(`data-view-mode`);
   if (current === `source`) return;
   await page.evaluate(() => window.editorAPI?.setViewMode(`source`));
-  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
+  await page.locator(`${SHOWN_DOCUMENT} .editor[data-view-mode="source"]`).waitFor();
   await renderingSettled(page);
 }
 
@@ -839,7 +996,7 @@ export async function setSourceView(page) {
  * @returns {Promise<string>}
  */
 export async function getSourceLineText(pg, index) {
-  const value = await pg.locator(`#editor textarea`).inputValue();
+  const value = await pg.locator(`${SHOWN_DOCUMENT} .editor textarea`).inputValue();
   return value.split(`\n`)[index] ?? ``;
 }
 
@@ -854,7 +1011,7 @@ export async function selectionInLine(pg) {
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return undefined;
     const range = selection.getRangeAt(0);
-    const line = range.startContainer.parentElement?.closest(`#editor > [data-node-id]`);
+    const line = range.startContainer.parentElement?.closest(`.editor > [data-node-id]`);
     if (!line) return undefined;
     const head = document.createRange();
     head.setStart(line, 0);
@@ -887,7 +1044,7 @@ export const FIXTURE_DOCUMENT = path.join(
 export async function clickWritingViewBetween(pg, before, after) {
   const point = await pg.evaluate(
     ({ before, after }) => {
-      const editor = /** @type {HTMLElement} */ (document.querySelector(`#editor`));
+      const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
       const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
       /** @type {{ node: Text, start: number }[]} */
       const texts = [];
@@ -933,10 +1090,10 @@ export async function clickSourceViewBetween(pg, before, after) {
   const point = await pg.evaluate(
     ({ before, after }) => {
       const textarea = /** @type {HTMLTextAreaElement} */ (
-        document.querySelector(`#editor textarea`)
+        document.querySelector(`.editor textarea`)
       );
       const mirror = textarea.parentElement?.querySelector(`pre`)?.firstChild;
-      const scroller = document.querySelector(`#editor`)?.parentElement;
+      const scroller = document.querySelector(`.editor`)?.parentElement;
       const index = textarea.value.indexOf(before + after);
       if (!mirror || !scroller || index === -1) return undefined;
       if (textarea.value.indexOf(before + after, index + 1) !== -1) return undefined;
@@ -973,7 +1130,7 @@ export async function writingViewTextAroundCaret(pg, beforeLength, afterLength) 
       const selection = window.getSelection();
       if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return undefined;
       const caret = selection.getRangeAt(0);
-      const editor = /** @type {HTMLElement} */ (document.querySelector(`#editor`));
+      const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
       const head = document.createRange();
       head.setStart(editor, 0);
       head.setEnd(caret.startContainer, caret.startOffset);
@@ -1002,7 +1159,7 @@ export async function writingViewTextAroundCaret(pg, beforeLength, afterLength) 
  * @returns {Promise<{ before: string, after: string, focused: boolean } | undefined>}
  */
 export async function sourceViewTextAroundCaret(pg, beforeLength, afterLength) {
-  return pg.locator(`#editor textarea`).evaluate(
+  return pg.locator(`${SHOWN_DOCUMENT} .editor textarea`).evaluate(
     (element, { beforeLength, afterLength }) => {
       const textarea = /** @type {HTMLTextAreaElement} */ (element);
       const { value, selectionStart, selectionEnd } = textarea;
@@ -1058,8 +1215,8 @@ export async function treeCursorTextAround(pg, beforeLength, afterLength) {
  */
 export function toolbarLayout(page) {
   return page.evaluate(() => {
-    const area = /** @type {HTMLElement} */ (document.getElementById(`document-area`));
-    const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
+    const area = /** @type {HTMLElement} */ (document.querySelector(`.document-area`));
+    const scroller = /** @type {HTMLElement} */ (document.querySelector(`.editor-container`));
     const bar = /** @type {HTMLElement} */ (document.querySelector(`.toolbar`));
     const probe = document.createElement(`div`);
     probe.style.width = `var(--button-margin)`;
@@ -1118,8 +1275,8 @@ export async function expectToolbarToFit(page) {
 export async function pageMargins(page) {
   await renderingSettled(page);
   return page.evaluate(() => {
-    const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
-    const paper = /** @type {HTMLElement} */ (document.getElementById(`editor`));
+    const scroller = /** @type {HTMLElement} */ (document.querySelector(`.editor-container`));
+    const paper = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
     const area = scroller.getBoundingClientRect();
     scroller.scrollTop = scroller.scrollHeight;
     const bottom = area.top + scroller.clientHeight - paper.getBoundingClientRect().bottom;
@@ -1144,10 +1301,10 @@ export async function expectPageClearOfToolbar(page, position) {
   await expect
     .poll(() =>
       page.evaluate((edge) => {
-        const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
+        const scroller = /** @type {HTMLElement} */ (document.querySelector(`.editor-container`));
         scroller.scrollTop = edge === `bottom` ? scroller.scrollHeight : 0;
         const paper = /** @type {HTMLElement} */ (
-          document.getElementById(`editor`)
+          document.querySelector(`.editor`)
         ).getBoundingClientRect();
         const bar = /** @type {HTMLElement} */ (
           document.querySelector(`.toolbar`)

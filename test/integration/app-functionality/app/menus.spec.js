@@ -15,8 +15,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { expect, test } from '@playwright/test';
 import {
   REDO_SETTINGS,
+  activeTabLabel,
   clickInEditor,
   closeApp,
+  drawnTabs,
   launchApp,
   loadContent,
   projectRoot,
@@ -69,7 +71,7 @@ let page;
 
 test.beforeAll(async () => {
   ({ app, page } = await launchApp());
-  await page.waitForSelector(`#editor`);
+  await page.waitForSelector(`.editor`);
 });
 
 test.afterAll(async () => {
@@ -201,13 +203,15 @@ function acceleratorsOf(entries, found = []) {
  * reports for the View menu.
  * @returns {Promise<{ label: string, active: boolean }[]>}
  */
-function openFilesFromTabBar() {
-  return page.evaluate(() =>
-    [...document.querySelectorAll(`#tab-bar .tab-button`)].map((button) => ({
-      label: button.querySelector(`.tab-label`)?.textContent ?? ``,
-      active: button.classList.contains(`active`),
-    })),
-  );
+async function openFilesFromTabBar() {
+  return (await drawnTabs(app)).map(({ label, active }) => ({ label, active }));
+}
+
+/**
+ * @returns {Promise<number>} How many tabs the tab bar shows.
+ */
+async function tabCount() {
+  return (await drawnTabs(app)).length;
 }
 
 /**
@@ -229,13 +233,6 @@ async function openFile(filePath) {
     const result = await api.loadFilePath(file);
     if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
   }, filePath);
-}
-
-/**
- * The label of the active tab.
- */
-function activeTabLabel() {
-  return page.locator(`#tab-bar .tab-button.active .tab-label`);
 }
 
 /**
@@ -290,7 +287,7 @@ async function settle() {
 async function cursorAtEnd() {
   await loadContent(page, `Start`);
   await setWritingView(page);
-  await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
   await page.keyboard.press(`End`);
   await settle();
 }
@@ -384,16 +381,15 @@ test(`the Redo item shows Ctrl+Y with the redo setting off and Ctrl+Shift+Z with
 });
 
 test(`New adds a tab and Close removes it`, async () => {
-  const tabs = page.locator(`#tab-bar .tab-button`);
-  const before = await tabs.count();
+  const before = await tabCount();
   await app.menu.click([`File`, `New`]);
-  await expect(tabs).toHaveCount(before + 1);
+  await expect.poll(tabCount).toBe(before + 1);
   await app.menu.click([`File`, `Close`]);
-  await expect(tabs).toHaveCount(before);
+  await expect.poll(tabCount).toBe(before);
 });
 
 test(`Writing View and Source View switch the view mode`, async () => {
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await app.menu.click([`View`, `Source View`]);
   await expect(editor).toHaveAttribute(`data-view-mode`, `source`);
   await app.menu.click([`View`, `Writing View`]);
@@ -426,7 +422,7 @@ for (const { state, withShiftZ } of REDO_SETTINGS) {
     try {
       await loadContent(page, `Start`);
       await setWritingView(page);
-      await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+      await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
       await page.keyboard.press(`End`);
       await page.keyboard.type(` more`);
       await expect.poll(() => editorContent()).toContain(`Start more`);
@@ -445,7 +441,7 @@ for (const { state, withShiftZ } of REDO_SETTINGS) {
 test(`Select All selects the editor's content`, async () => {
   await loadContent(page, `Alpha beta gamma`);
   await setWritingView(page);
-  await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
   await app.menu.click([`Edit`, `Select All`]);
   await expect.poll(() => selectionText()).toContain(`Alpha beta gamma`);
 });
@@ -468,14 +464,13 @@ test(`typing a letter changes nothing in the menu`, async () => {
 });
 
 test(`opening and closing a tab changes only the menu entries that differ`, async () => {
-  const tabs = page.locator(`#tab-bar .tab-button`);
-  const before = await tabs.count();
+  const before = await tabCount();
   await settle();
   /** @type {MenuEntry[]} */
   const withoutTab = await app.menu.items();
   await app.menu.changes();
   await app.menu.click([`File`, `New`]);
-  await expect(tabs).toHaveCount(before + 1);
+  await expect.poll(tabCount).toBe(before + 1);
   await settle();
   /** @type {MenuEntry[]} */
   const withTab = await app.menu.items();
@@ -484,7 +479,7 @@ test(`opening and closing a tab changes only the menu entries that differ`, asyn
   expect(await app.menu.changes()).toBe(opened);
 
   await app.menu.click([`File`, `Close`]);
-  await expect(tabs).toHaveCount(before);
+  await expect.poll(tabCount).toBe(before);
   await settle();
   const closed = changedEntries(withTab, await app.menu.items());
   expect(closed).toBeGreaterThan(0);
@@ -498,13 +493,13 @@ test(`Debug opens DevTools`, async () => {
 
 test(`the menu matches the expected template with a file open`, async () => {
   await openFile(loremPath);
-  await expect(activeTabLabel()).toHaveText(`lorem.md`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`lorem.md`);
   await expectMenuToMatch(loremPath, [loremPath]);
 });
 
 test(`the menu matches the expected template with two files and recent files`, async () => {
   await openFile(readmePath);
-  await expect(activeTabLabel()).toHaveText(`README.md`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`README.md`);
   await expectMenuToMatch(readmePath, [readmePath, loremPath]);
 
   /** @type {MenuEntry[]} */
@@ -516,12 +511,12 @@ test(`the menu matches the expected template with two files and recent files`, a
 
 test(`a View file entry switches tab`, async () => {
   await app.menu.click([`View`, `lorem.md`]);
-  await expect(activeTabLabel()).toHaveText(`lorem.md`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`lorem.md`);
 });
 
 test(`an Open Recent entry opens its file`, async () => {
   await app.menu.click([`File`, `Open Recent`, readmePath]);
-  await expect(activeTabLabel()).toHaveText(`README.md`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`README.md`);
 });
 
 test(`Clear Recent empties the recent files list`, async () => {
