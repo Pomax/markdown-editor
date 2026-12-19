@@ -92,6 +92,9 @@ function copyAttributes(target, source) {
  * Renders the syntax tree in writing mode.
  */
 export class WritingRenderer extends WritingRendererData {
+  /** Whether the renderer is having mermaid draw the waiting diagrams. */
+  drawingMermaid = false;
+
   /**
    * @param {Editor} editor - The editor instance
    */

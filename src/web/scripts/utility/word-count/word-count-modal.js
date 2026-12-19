@@ -86,6 +86,9 @@ export function getWordCounts(syntaxTree) {
 import { WordCountModalData } from '../../editor/types.js';
 
 export class WordCountModal extends WordCountModalData {
+  /** @type {boolean} */
+  built = false;
+
   constructor() {
     super();
   }

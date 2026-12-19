@@ -274,6 +274,15 @@ test(`the panel formats the CSS on every edit`, async () => {
   await expect.poll(cssText).toBe(`a {\n  b: c d: e;\n}`);
 });
 
+test(`the panel's window, which stays hidden under test, takes no focus when it opens`, async () => {
+  const css = `h1 {\n  color: red;\n}`;
+  await loadContent(page, `# Title\n\n<style>\n${css}\n</style>\n\nText`);
+  const before = (await app.styleEditorFocusEvents()).length;
+  await openPanel();
+  await expect.poll(cssText).toBe(css);
+  expect((await app.styleEditorFocusEvents()).slice(before)).toEqual([]);
+});
+
 test(`the Edit menu's Select All, Cut, Copy and Paste act on the panel`, async () => {
   const css = `h1 {\n  color: red;\n}`;
   await loadContent(page, `# Title\n\n<style>\n${css}\n</style>\n\nText`);

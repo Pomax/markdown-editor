@@ -15,6 +15,17 @@ import { ToolbarData } from '../../editor/types.js';
  */
 export class Toolbar extends ToolbarData {
   /**
+   * The observers that keep the document area's sizes of the toolbar and of
+   * the scrollbar.
+   * @type {ResizeObserver[]}
+   */
+  observers = [];
+  /** @type {LinkModal} */
+  linkModal;
+  /** @type {TableModal} */
+  tableModal;
+
+  /**
    * @param {HTMLElement} documentArea - The document area the toolbar is in
    * @param {Editor} editor - The editor instance
    * @param {AppSettings} [settings] - The app's settings, shared with the rest of the page

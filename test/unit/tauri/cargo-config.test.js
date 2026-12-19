@@ -94,7 +94,7 @@ describe(`Cargo configuration`, () => {
   it(`depends on x11rb's XTEST support on Linux only`, () => {
     assert.match(
       cargo,
-      /\[target\.'cfg\(target_os = "linux"\)'\.dependencies\]\nx11rb = \{ version = "0\.13", features = \["xtest"\] \}/,
+      /\[target\.'cfg\(target_os = "linux"\)'\.dependencies\]\nx11rb = \{ version = "0\.14", features = \["xtest"\] \}/,
     );
   });
 });

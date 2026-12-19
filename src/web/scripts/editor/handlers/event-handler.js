@@ -35,6 +35,13 @@ function comesAfter(earlier, later) {
  * Handles non-editing DOM events for the editor.
  */
 export class EventHandler extends EventHandlerData {
+  /** @type {boolean} */
+  blurredByModal = false;
+  /** @type {boolean} */
+  blurredByEditor = false;
+  /** @type {boolean} */
+  blurPending = false;
+
   /**
    * @param {Editor} editor
    */

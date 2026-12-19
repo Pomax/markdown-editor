@@ -49,6 +49,21 @@ export class Editor extends EditorData {
   #filePath;
 
   /**
+   * The editor's handlers on the document, each with its event type and
+   * whether it captures.
+   * @type {[string, EventListener, boolean][]}
+   */
+  documentHandlers = [];
+  /** Whether the page shows the editor's document. */
+  shown = true;
+  /**
+   * Takes the focus off the page when the space around it in its scroll
+   * container is pressed.
+   * @type {EventListener}
+   */
+  scrollerMouseDown = () => {};
+
+  /**
    * The path of the document the editor holds, or undefined when it has
    * none.
    * @returns {string | undefined}

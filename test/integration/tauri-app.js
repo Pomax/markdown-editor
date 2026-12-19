@@ -314,6 +314,14 @@ export class TauriApp {
     return this.#send(`windowState`);
   }
 
+  /**
+   * @returns {Promise<boolean[]>} The focus events the Edit Style window got, in order: whether
+   * each gave it the focus.
+   */
+  styleEditorFocusEvents() {
+    return this.#send(`styleEditorFocusEvents`);
+  }
+
   /** @returns {Promise<string[]>} Keystrokes the Windows Cut/Copy/Paste items would send. */
   sentKeystrokes() {
     return this.#send(`sentKeystrokes`);

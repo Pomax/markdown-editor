@@ -143,6 +143,7 @@ fn create(app: &AppHandle) -> tauri::Result<()> {
             .inner_size(WIDTH, f64::from(size.height) / scale / 2.0)
             .position(right - WIDTH - RIGHT, top + TOP)
             .visible(false)
+            .focused(false)
             .on_navigation(crate::webview_settings::is_app_url)
             .on_new_window(|_url, _features| NewWindowResponse::Deny)
             .on_permission_request(|_webview, _kind| PermissionResponse::Deny)
@@ -201,6 +202,8 @@ pub fn close(app: &AppHandle) {
 pub fn track_event(app: &AppHandle, event: &WindowEvent) {
     match event {
         WindowEvent::Focused(focused) => {
+            #[cfg(feature = "test-hooks")]
+            crate::test_hooks::record_style_editor_focus(*focused);
             let state = app.state::<StyleEditorState>();
             state.lock().expect("style editor lock").focused = *focused;
         }

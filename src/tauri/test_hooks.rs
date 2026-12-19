@@ -40,6 +40,17 @@ static MESSAGE_BOX_RESPONSE: Mutex<Option<usize>> = Mutex::new(None);
 /// recorded instead of sent.
 static SENT_KEYSTROKES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The focus events the Edit Style window got, in order: whether each gave
+/// it the focus or took it away.
+static STYLE_EDITOR_FOCUS_EVENTS: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+
+/// Records a focus event of the Edit Style window.
+pub fn record_style_editor_focus(focused: bool) {
+    if let Ok(mut events) = STYLE_EDITOR_FOCUS_EVENTS.lock() {
+        events.push(focused);
+    }
+}
+
 /// Records a keystroke that would have been sent to the focused window.
 pub fn record_keystroke(keys: &str) {
     if let Ok(mut keystrokes) = SENT_KEYSTROKES.lock() {
@@ -482,6 +493,10 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
         }
         "sentKeystrokes" => match SENT_KEYSTROKES.lock() {
             Ok(keystrokes) => json!(*keystrokes),
+            Err(_) => Value::Array(Vec::new()),
+        },
+        "styleEditorFocusEvents" => match STYLE_EDITOR_FOCUS_EVENTS.lock() {
+            Ok(events) => json!(*events),
             Err(_) => Value::Array(Vec::new()),
         },
         "dropFiles" => {

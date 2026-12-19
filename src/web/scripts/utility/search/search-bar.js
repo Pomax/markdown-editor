@@ -13,6 +13,13 @@ import { createOwnTextWalker, getContentElement } from '../../editor/managers/cu
 import { SearchBarData } from '../../editor/types.js';
 
 export class SearchBar extends SearchBarData {
+  /** @type {boolean} */
+  useRegex = false;
+  /** @type {boolean} */
+  caseSensitive = false;
+  /** @type {((event: Event) => void) | undefined} */
+  renderCompleteHandler;
+
   /**
    * @param {Editor} editor
    */

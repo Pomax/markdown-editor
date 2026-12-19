@@ -18,19 +18,19 @@ const pkg = JSON.parse(readFileSync(join(root, `package.json`), `utf-8`));
 describe(`package.json end state`, () => {
   it(`has exactly the expected development packages`, () => {
     assert.deepStrictEqual(pkg.devDependencies, {
-      '@biomejs/biome': `^1.5.0`,
+      '@biomejs/biome': `^2.6.11`,
       '@codemirror/lang-css': `^6.3.1`,
-      '@playwright/test': `^1.64.1`,
-      '@tauri-apps/cli': `^2`,
-      '@types/node': `^22`,
+      '@playwright/test': `^1.66.1`,
+      '@tauri-apps/cli': `^2.13.1`,
+      '@types/node': `^26.6.12`,
       codemirror: `^6.0.2`,
       esbuild: `^0.28.2`,
-      eslint: `^10.0.3`,
-      jsdom: `^28.1.0`,
+      eslint: `^10.17.0`,
+      jsdom: `^31.3.0`,
       katex: `^0.19.1`,
-      'lucide-static': `^0.563.0`,
+      'lucide-static': `^1.94.0`,
       mermaid: `^12.4.1`,
-      typescript: `^5.3.0`,
+      typescript: `^7.1.2`,
     });
   });
 
@@ -47,11 +47,11 @@ describe(`package.json end state`, () => {
   it(`keeps the overrides and engines`, () => {
     assert.deepStrictEqual(pkg.overrides, {
       ajv: `^6.14.0`,
-      minimatch: `^10.2.4`,
+      minimatch: `^11.0.19`,
       tar: `^7.5.8`,
       yauzl: `^3.4.0`,
     });
-    assert.deepStrictEqual(pkg.engines, { node: `>=22` });
+    assert.deepStrictEqual(pkg.engines, { node: `>=26` });
   });
 
   it(`runs the Tauri app, its build and its tests`, () => {

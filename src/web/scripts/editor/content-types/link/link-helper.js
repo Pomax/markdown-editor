@@ -13,6 +13,9 @@ import { LinkHelperData } from '../../types.js';
  * Manages link-editing operations for the editor.
  */
 export class LinkHelper extends LinkHelperData {
+  /** @type {LinkModal} */
+  linkModal;
+
   /**
    * @param {Editor} editor
    */

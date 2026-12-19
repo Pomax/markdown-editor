@@ -35,6 +35,9 @@ function htmlSrcOffset(raw) {
  * Manages image-related operations for the editor.
  */
 export class ImageHelper extends ImageHelperData {
+  /** @type {ImageModal} */
+  imageModal;
+
   /**
    * @param {Editor} editor
    */

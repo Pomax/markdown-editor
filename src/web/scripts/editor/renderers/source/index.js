@@ -51,6 +51,9 @@ function fitTextarea(textarea) {
  * an overlapping pre mirror for coordinate lookups.
  */
 export class SourceRendererV2 extends SourceRendererV2Data {
+  /** @type {string} */
+  lastValue = ``;
+
   /**
    * @param {Editor} editor - The editor instance
    */

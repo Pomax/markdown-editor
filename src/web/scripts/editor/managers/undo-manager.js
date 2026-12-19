@@ -64,6 +64,9 @@ export function isRedoKey(event, withShiftZ) {
  * Manages undo/redo history with unlimited capacity.
  */
 export class UndoManager extends UndoManagerData {
+  /** @type {number} */
+  lastChangeTime = 0;
+
   constructor() {
     super();
   }

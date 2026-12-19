@@ -99,20 +99,6 @@ export class EditorData {
   lastRenderedNodeId;
   /** @type {Record<string, EventListener>} */
   boundHandlers = {};
-  /**
-   * The editor's handlers on the document, each with its event type and
-   * whether it captures.
-   * @type {[string, EventListener, boolean][]}
-   */
-  documentHandlers = [];
-  /** Whether the page shows the editor's document. */
-  shown = true;
-  /**
-   * Takes the focus off the page when the space around it in its scroll
-   * container is pressed.
-   * @type {EventListener}
-   */
-  scrollerMouseDown = () => {};
 }
 
 export class SourceRendererV2Data {
@@ -126,8 +112,6 @@ export class SourceRendererV2Data {
   mirrorDirty = false;
   /** @type {string} */
   originalMarkdown = ``;
-  /** @type {string} */
-  lastValue = ``;
 }
 
 export class EventHandlerData {
@@ -140,13 +124,7 @@ export class EventHandlerData {
   /** @type {CodeLanguageModal | undefined} */
   codeLanguageModal;
   /** @type {boolean} */
-  blurredByModal = false;
-  /** @type {boolean} */
-  blurredByEditor = false;
-  /** @type {boolean} */
   pointerIsDown = false;
-  /** @type {boolean} */
-  blurPending = false;
 }
 
 export class KeyboardHandlerData {
@@ -212,15 +190,11 @@ export class TableManagerData {
 export class LinkHelperData {
   /** @type {Editor} */
   editor;
-  /** @type {LinkModal} */
-  linkModal;
 }
 
 export class ImageHelperData {
   /** @type {Editor} */
   editor;
-  /** @type {ImageModal} */
-  imageModal;
 }
 
 export class TreeFormatterData {
@@ -251,18 +225,8 @@ export class ToolbarData {
   toolbarElement;
   /** @type {ToolbarButton[]} */
   buttons = [];
-  /**
-   * The observers that keep the document area's sizes of the toolbar and of
-   * the scrollbar.
-   * @type {ResizeObserver[]}
-   */
-  observers = [];
   /** @type {EventListener} */
   selectionHandler;
-  /** @type {LinkModal} */
-  linkModal;
-  /** @type {TableModal} */
-  tableModal;
   /** @type {ButtonConfig[]} */
   buttonConfigs;
 }
@@ -270,7 +234,7 @@ export class ToolbarData {
 export class ToolbarButtonData {
   /** @type {ButtonConfig} */
   config;
-  /** @type {function(ButtonConfig): void} */
+  /** @type {(config: ButtonConfig) => void} */
   onClick;
   /** @type {HTMLButtonElement} */
   element;
@@ -290,10 +254,6 @@ export class SearchBarData {
   /** @type {HTMLElement} */
   matchCount;
   /** @type {boolean} */
-  useRegex = false;
-  /** @type {boolean} */
-  caseSensitive = false;
-  /** @type {boolean} */
   visible = false;
   /** @type {SearchMatch[]} */
   matches = [];
@@ -307,8 +267,6 @@ export class SearchBarData {
   searchViewMode;
   /** @type {number|undefined} */
   savedScrollTop = undefined;
-  /** @type {((event: Event) => void) | undefined} */
-  renderCompleteHandler;
 }
 
 export class TableOfContentsData {
@@ -362,9 +320,7 @@ export class TabBarData {
 export class BaseModalData {
   /** @type {HTMLDialogElement | undefined} */
   dialog;
-  /** @type {boolean} */
-  built = false;
-  /** @type {function(any=): void} */
+  /** @type {(value?: any) => void} */
   resolve = () => {};
   /** @type {HTMLElement | undefined} */
   previousFocus;
@@ -373,15 +329,11 @@ export class BaseModalData {
 export class WordCountModalData {
   /** @type {HTMLDialogElement | undefined} */
   dialog;
-  /** @type {boolean} */
-  built = false;
 }
 
 export class PreferencesModalData {
   /** @type {HTMLDialogElement | undefined} */
   dialog;
-  /** @type {boolean} */
-  built = false;
   /** @type {boolean} */
   linkTopBottom = false;
   /** @type {boolean} */
@@ -411,8 +363,6 @@ export class AppData {
    * @type {PresentationLayer | undefined}
    */
   shownLayer;
-  /** @type {Promise<void>} */
-  fileActions = Promise.resolve();
   /**
    * Watches each document's document area and button bar for the smallest
    * size the window may have.
@@ -423,8 +373,6 @@ export class AppData {
   tabCounter = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   cursorDebounce;
-  /** Whether the open files are to be sent once the page has been drawn. */
-  notifyScheduled = false;
   /**
    * Whether the View menu chose to show the numbers of a numbering
    * setting, by setting key, which wins over the setting.
@@ -441,8 +389,6 @@ export class WritingRendererData {
    * @type {Set<string>}
    */
   mermaidWaits = new Set();
-  /** Whether the renderer is having mermaid draw the waiting diagrams. */
-  drawingMermaid = false;
   /** When the last key was pressed, as `performance.now()` gives it. */
   lastKeyTime = Number.NEGATIVE_INFINITY;
   /**
@@ -479,6 +425,4 @@ export class UndoManagerData {
   redoStack = [];
   /** @type {number} */
   batchTimeout = 300;
-  /** @type {number} */
-  lastChangeTime = 0;
 }

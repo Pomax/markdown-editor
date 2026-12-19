@@ -24,6 +24,11 @@ const { pageToBackendBridge } = window;
  * Coordinates all editor components.
  */
 class App extends AppData {
+  /** @type {Promise<void>} */
+  fileActions = Promise.resolve();
+  /** Whether the open files are to be sent once the page has been drawn. */
+  notifyScheduled = false;
+
   constructor() {
     super();
     /** @type {AppSettings} */
