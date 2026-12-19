@@ -845,7 +845,7 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let scale = window.scale_factor()?;
     let physical = |logical: f64| (logical * scale).round() as u32;
     let outer = window.outer_size()?;
-    let inner = window.inner_size()?;
+    let inner = client_size(window.inner_size()?, scale);
     let frame_width = outer.width.saturating_sub(inner.width);
     let frame_height = outer.height.saturating_sub(inner.height);
     let monitor = match window.primary_monitor()? {
@@ -902,13 +902,29 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The size of the window's client area in physical pixels, from the inner
+/// size the window gives at a scale factor: everything inside its frame,
+/// which is the bars and the page between them. On macOS a window gives the
+/// size of its webview, which is the page's alone, so the height of the
+/// bars is added to it.
+fn client_size(inner: tauri::PhysicalSize<u32>, scale: f64) -> tauri::PhysicalSize<u32> {
+    let bars = if cfg!(target_os = "macos") {
+        app_bars::HEIGHT
+    } else {
+        0.0
+    };
+    tauri::PhysicalSize::new(inner.width, inner.height + (bars * scale).round() as u32)
+}
+
 /// Makes the smallest page the window may have the larger of the smallest
 /// page it allows and a page `width` by `height` CSS pixels, which is what
-/// the page needs for its toolbar to fit, with what the window's inner size
-/// holds besides the page, its inner size less the page's `viewport_width`
-/// by `viewport_height` CSS pixels, and no narrower than the top row's
-/// buttons need, and grows a window that is smaller than that, unless it
-/// is maximized.
+/// the page needs for its toolbar to fit, with what the window's client
+/// area holds besides the page, its client area less the page's
+/// `viewport_width` by `viewport_height` CSS pixels, and no narrower than
+/// the top row's buttons need, and grows a window that is smaller than
+/// that, unless it is maximized. On macOS the page's size is the inner
+/// size the window gives, which is its webview's as it is now, where the
+/// viewport is the page's as it was when the page asked.
 pub fn set_page_minimum(
     window: &tauri::WebviewWindow,
     width: f64,
@@ -919,14 +935,19 @@ pub fn set_page_minimum(
     use tauri::{Manager, PhysicalSize};
     let scale = window.scale_factor()?;
     let physical = |logical: f64| (logical * scale).ceil() as u32;
-    let inner = window.inner_size()?;
+    let given = window.inner_size()?;
+    let inner = client_size(given, scale);
+    let page = if cfg!(target_os = "macos") {
+        given
+    } else {
+        PhysicalSize::new(
+            (viewport_width * scale).round() as u32,
+            (viewport_height * scale).round() as u32,
+        )
+    };
     let held = (
-        inner
-            .width
-            .saturating_sub((viewport_width * scale).round() as u32),
-        inner
-            .height
-            .saturating_sub((viewport_height * scale).round() as u32),
+        inner.width.saturating_sub(page.width),
+        inner.height.saturating_sub(page.height),
     );
     let minimum = {
         let tracker = window.state::<WindowTrackerState>();
@@ -945,7 +966,7 @@ pub fn set_page_minimum(
         minimum
     };
     window.set_min_size(Some(PhysicalSize::new(minimum.0, minimum.1)))?;
-    let inner = window.inner_size()?;
+    let inner = client_size(window.inner_size()?, scale);
     if !window.is_maximized()? && (inner.width < minimum.0 || inner.height < minimum.1) {
         window.set_size(PhysicalSize::new(
             inner.width.max(minimum.0),
@@ -1084,6 +1105,7 @@ fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             if let (tauri::WindowEvent::Resized(size), false) = (event, minimized) {
                 let minimum = tracker.lock().expect("window tracker lock").minimum;
                 if let Some((width, height)) = minimum {
+                    let size = client_size(*size, window.scale_factor().unwrap_or(1.0));
                     if size.width < width || size.height < height {
                         let _ = window.set_size(tauri::PhysicalSize::new(
                             size.width.max(width),

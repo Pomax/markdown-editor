@@ -596,6 +596,7 @@ fn set_window_bounds(window: &tauri::WebviewWindow, bounds: &Value) {
     let (Ok(outer), Ok(inner)) = (window.outer_size(), window.inner_size()) else {
         return;
     };
+    let inner = crate::client_size(inner, scale);
     let frame_width = f64::from(outer.width.saturating_sub(inner.width)) / scale;
     let frame_height = f64::from(outer.height.saturating_sub(inner.height)) / scale;
     if let (Some(width), Some(height)) = (number("width"), number("height")) {

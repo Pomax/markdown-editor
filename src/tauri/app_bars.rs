@@ -21,6 +21,9 @@ pub const TOP_ROW_HEIGHT: f64 = 49.0;
 /// The height of the tab bar, its top border included, in CSS pixels.
 const TAB_BAR_HEIGHT: f64 = 32.0;
 
+/// The height of both bars together, in CSS pixels.
+pub const HEIGHT: f64 = TOP_ROW_HEIGHT + TAB_BAR_HEIGHT;
+
 /// An opaque sRGB color, each channel from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Color {
@@ -2998,6 +3001,10 @@ mod host {
                 );
                 builder.add_method(sel!(drawRect:), draw_rect as extern "C-unwind" fn(_, _, _));
                 builder.add_method(
+                    sel!(resizeWithOldSuperviewSize:),
+                    superview_resized as extern "C-unwind" fn(_, _, _),
+                );
+                builder.add_method(
                     sel!(mouseDown:),
                     mouse_down as extern "C-unwind" fn(_, _, _),
                 );
@@ -3048,6 +3055,18 @@ mod host {
             Which::Top => bars.top.paint(&mut Painter, now),
             Which::Tabs => bars.tabs.paint(&mut Painter, now),
         });
+    }
+
+    /// Has a view take the frame its autoresizing mask gives it when the
+    /// view it is in changes size, as an NSView does, and then lays the
+    /// bars out and marks them to be drawn again.
+    extern "C-unwind" fn superview_resized(view: &AnyObject, _selector: Sel, old: NSSize) {
+        // Safe: NSView's own method, on the live view AppKit resizes.
+        unsafe {
+            let _: () = msg_send![super(view, class!(NSView)), resizeWithOldSuperviewSize: old];
+        }
+        layout();
+        mark_views();
     }
 
     /// Where an event happened, in a view's own points from its top left.
