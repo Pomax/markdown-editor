@@ -22,7 +22,13 @@ import {
 } from '../integration/test-utils.js';
 import { clickElement, lookAtTheResult, runner } from './runner.js';
 
-test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
+test.skip(
+  process.platform !== `win32` && process.platform !== `darwin`,
+  `input is sent by the Windows runner on Windows and inside the app's process on macOS`,
+);
+
+/** Whether input is sent inside the app's process, as on macOS. */
+const IN_PROCESS = process.platform === `darwin`;
 
 /** @type {import('../integration/tauri-app.js').TauriApp} */
 let app;
@@ -52,6 +58,7 @@ function shownText() {
 }
 
 test(`typing after a tab switch lands in the visible document`, async () => {
+  test.skip(IN_PROCESS, `the Windows runner sends input on Windows only`);
   await loadContent(page, `first`);
   await setWritingView(page);
   await clickElement(app, page.locator(`${SHOWN_DOCUMENT} .editor [data-node-id]`).first());
@@ -104,13 +111,15 @@ async function clickTabWithTheMouse(index) {
   const ratio = await page.evaluate(() => window.devicePixelRatio);
   const { tabBarTop } = await app.bars.state();
   const tab = (await drawnTabs(app))[index];
-  runner(`focus`, app.pid);
-  runner(
-    `click`,
-    app.pid,
-    Math.round((tab.labelRect.x + tab.labelRect.width / 2) * ratio),
-    Math.round((tabBarTop + tab.labelRect.y + tab.labelRect.height / 2) * ratio),
-  );
+  const x = Math.round((tab.labelRect.x + tab.labelRect.width / 2) * ratio);
+  const y = Math.round((tabBarTop + tab.labelRect.y + tab.labelRect.height / 2) * ratio);
+  if (IN_PROCESS) {
+    await app.input(`focus`, [], `main`);
+    await app.input(`click`, [String(x), String(y)], `main`);
+  } else {
+    runner(`focus`, app.pid);
+    runner(`click`, app.pid, x, y);
+  }
   await expect.poll(async () => (await drawnTabs(app)).findIndex((t) => t.active)).toBe(index);
 }
 

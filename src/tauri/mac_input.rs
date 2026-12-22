@@ -598,6 +598,12 @@ pub fn focus_main(app: &AppHandle) {
 fn focus(window: &NSWindow) -> Result<(), String> {
     make_key(window);
     window.makeKeyAndOrderFront(None);
+    take_key_input(window)
+}
+
+/// Makes the page the window's first responder, which the key events sent
+/// to the window go to.
+fn take_key_input(window: &NSWindow) -> Result<(), String> {
     announce_screen(window);
     let content = content_view(window)?;
     let size = content.frame().size;
@@ -680,13 +686,18 @@ pub fn open_documents_at_launch() {
     }
 }
 
-/// Runs one command on the main thread.
+/// Runs one command on the main thread. Key input, as a key press only
+/// reaches the window the user is in, first makes the window the key window,
+/// as a press of a mouse button does.
 fn run_command(
     window: &NSWindow,
     command: &str,
     arguments: &[String],
     marker: MainThreadMarker,
 ) -> Result<Value, String> {
+    if matches!(command, "keys" | "type" | "edit") {
+        make_key(window);
+    }
     match command {
         "window" => describe(window),
         "inlinePredictions" => inline_predictions(),
@@ -962,7 +973,9 @@ fn announce_screen(window: &NSWindow) {
 static INIT_SCRIPTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Adds a script that every later page load of every document window runs
-/// before the page's own, the windows made later included.
+/// before the page's own, the windows made later included. Asked for before
+/// any document window is made, the script is kept for the windows made
+/// later.
 fn add_init_script(app: &AppHandle, source: String) -> Result<Value, String> {
     INIT_SCRIPTS
         .lock()
@@ -974,9 +987,6 @@ fn add_init_script(app: &AppHandle, source: String) -> Result<Value, String> {
         .filter(|(label, _)| label.starts_with(crate::DOCUMENT_WINDOW_PREFIX))
         .map(|(_, window)| window)
         .collect();
-    if windows.is_empty() {
-        return Err("the app has no document window".to_string());
-    }
     for window in &windows {
         add_user_script(window, source.clone())?;
     }
@@ -1027,9 +1037,10 @@ fn add_user_script(window: &tauri::WebviewWindow, source: String) -> Result<(), 
 
 /// Puts a window on screen fully transparent under TESTING, where it
 /// cannot be seen or take a click, so WebKit keeps rendering the page, and,
-/// unless it is a document window, makes it the key window and its page the
-/// first responder, as a window that opens is: of the document windows only
-/// the visible one is to have the focus.
+/// unless it is a document window, makes its page the first responder,
+/// without making it the key window: a window that stays hidden under
+/// TESTING takes no focus, and of the document windows only the visible one
+/// is to have the focus. Input sent to a window makes it the key window.
 pub fn show_unseen(app: &AppHandle, label: &str) {
     if std::env::var("TESTING").is_err() {
         return;
@@ -1051,7 +1062,7 @@ pub fn show_unseen(app: &AppHandle, label: &str) {
             if label.starts_with(crate::DOCUMENT_WINDOW_PREFIX) {
                 return Ok(());
             }
-            focus(window)
+            take_key_input(window)
         });
     };
     if MainThreadMarker::new().is_some() {
@@ -1062,7 +1073,10 @@ pub fn show_unseen(app: &AppHandle, label: &str) {
 }
 
 /// Runs one input command, named with its arguments in a request's
-/// parameters, on the main thread, and waits for its answer.
+/// parameters, on the main thread, and waits for its answer. The command
+/// goes to the window whose label is given, or with none to the active
+/// document's window, where the document's page is, except `resize`, which
+/// sizes the main window.
 pub fn run(app: &AppHandle, params: &Value) -> Result<Value, String> {
     let command = params
         .get("command")
@@ -1082,11 +1096,13 @@ pub fn run(app: &AppHandle, params: &Value) -> Result<Value, String> {
     if command == "initScript" {
         return add_init_script(app, arguments.join(""));
     }
-    let label = params
-        .get("window")
-        .and_then(Value::as_str)
-        .unwrap_or("main")
-        .to_string();
+    let label = match params.get("window").and_then(Value::as_str) {
+        Some(label) => label.to_string(),
+        None if command == "resize" => "main".to_string(),
+        None => crate::active_document_window(app)
+            .map(|window| window.label().to_string())
+            .ok_or_else(|| "the app has no document window".to_string())?,
+    };
     let handle = app.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {

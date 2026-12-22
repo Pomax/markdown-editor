@@ -883,6 +883,11 @@ pub fn document_answer(request: u64, answer: Option<Value>) {
     }
 }
 
+/// Resolves with how the page's document is, once the page has set up its
+/// document and can say: a page that has just loaded sets it up after its
+/// load has finished.
+const DOCUMENT_STATE: &str = "new Promise((resolve) => { const check = () => window.__documentState ? resolve(window.__documentState()) : setTimeout(check, 10); check(); })";
+
 /// How a document is, as its page says: whether it has no content and
 /// whether it has unsaved changes. None when the page does not answer in
 /// time.
@@ -892,7 +897,7 @@ fn page_state(app: &AppHandle, tab_id: &str) -> Option<Value> {
     crate::web_contents::execute_javascript_within(
         &page,
         web_contents.inner(),
-        "window.__documentState?.() ?? null",
+        DOCUMENT_STATE,
         Some(STATE_LIMIT),
     )
     .ok()

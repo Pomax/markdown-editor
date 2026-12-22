@@ -606,6 +606,7 @@ async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
   cleanup.push(() => child.kill());
   const exited = new Promise((resolve) => child.once(`exit`, resolve));
   const app = new TauriApp(/** @type {any} */ (child));
+  await expect.poll(() => app.activeWindow, { timeout: 15_000 }).toBeTruthy();
   const inspector = new MacInspector(app);
   exited.then(() => inspector.close());
   const page = new WebviewPage(
@@ -613,17 +614,45 @@ async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
     /** @type {any} */ (new MacInput(app)),
     {
       url: `tauri://localhost/web/index.html`,
-      resizeWindow: ({ width, height }) => app.input(`resize`, [String(width), String(height)]),
+      resizeWindow: async ({ width, height }) => {
+        const ratio = await app.evaluate(`window.devicePixelRatio`);
+        const bars = Math.round((TOP_ROW_HEIGHT + TAB_BAR_HEIGHT) * ratio);
+        return app.input(`resize`, [String(width), String(height + bars)]);
+      },
       inputWaitMs: 4_000,
-      below: TAB_BAR_HEIGHT,
     },
   );
   await page.waitForFunction(() => document.readyState === `complete`);
   await page.focusWindow();
   if (!keepWindowSize) await page.setViewportSize(VIEWPORT);
   await waitForPageInput(app, page);
+  /**
+   * The page of each open document's window, by the window's label.
+   * @type {Map<string, WebviewPage>}
+   */
+  const byLabel = new Map();
   attachments.set(app, {
-    documentPages: async () => [/** @type {any} */ (page)],
+    documentPages: async () => {
+      const windows = await documentWindows(app);
+      for (const label of [...byLabel.keys()]) {
+        if (!windows.includes(label)) byLabel.delete(label);
+      }
+      return windows.map((label) => {
+        const known = byLabel.get(label);
+        if (known) return /** @type {any} */ (known);
+        const documentPage = new WebviewPage(
+          /** @type {any} */ (new MacInspector(app, label)),
+          /** @type {any} */ (new MacInput(app, label)),
+          {
+            url: `tauri://localhost/web/index.html`,
+            resizeWindow: async () => {},
+            inputWaitMs: 4_000,
+          },
+        );
+        byLabel.set(label, documentPage);
+        return /** @type {any} */ (documentPage);
+      });
+    },
     detach: async () => page.disconnect(),
     release: async () => {
       await Promise.race([exited, delay(1000)]);

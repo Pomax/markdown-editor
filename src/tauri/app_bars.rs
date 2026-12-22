@@ -603,6 +603,10 @@ pub enum Pointer {
     Up(f64, f64),
     Menu(f64, f64),
     Leave,
+    #[cfg_attr(
+        all(target_os = "macos", not(feature = "test-hooks")),
+        allow(dead_code)
+    )]
     Cancel,
     Scroll(f64),
 }
@@ -1755,7 +1759,7 @@ pub fn layout_count() -> usize {
 }
 
 /// Counts a layout of the main window's bars, webview and document windows.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn count_layout() {
     LAYOUTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
@@ -3258,7 +3262,7 @@ mod host {
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
     use objc2::{class, msg_send, sel};
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::sync::atomic::{AtomicBool, Ordering};
     use tauri::{AppHandle, Manager};
 
@@ -3276,6 +3280,8 @@ mod host {
         static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
         /// The attached document windows.
         static DOCUMENTS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
+        /// Whether the main window has been laid out.
+        static LAID_OUT: Cell<bool> = const { Cell::new(false) };
     }
 
     /// The order a child window is kept in, above its parent.
@@ -3523,7 +3529,7 @@ mod host {
     /// The height of a line of text in a font, in CSS pixels.
     #[cfg(feature = "test-hooks")]
     pub fn text_height(font: Font) -> f64 {
-        text_size("Ag", font).height
+        Painter.text_height(font)
     }
 
     /// Paints into the view that is being drawn, with AppKit.
@@ -3651,60 +3657,89 @@ mod host {
         }
     }
 
-    /// Lays the bars out at the top row's width, records how far below the
-    /// top of the window's content the tab bar is, and puts the visible
-    /// document windows over the area between the top row and the tab bar.
-    fn layout() {
-        let Some((top, tabs)) = views() else {
-            return;
-        };
-        // Safe: reads the frames of live views, and sets the frames of
-        // live windows, on the main thread.
+    /// How far below the top of the window's content the tab bar is, and
+    /// the area between the top row and the tab bar on screen, while the
+    /// bars are in a window.
+    fn document_area() -> Option<(f64, Option<NSRect>)> {
+        let (top, tabs) = views()?;
+        // Safe: reads the frames of live views, on the main thread.
         unsafe {
             let top_frame: NSRect = msg_send![&*top, frame];
             let tabs_frame: NSRect = msg_send![&*tabs, frame];
             let parent: *mut AnyObject = msg_send![&*tabs, superview];
-            if let Some(parent) = parent.as_ref() {
-                let bounds: NSRect = msg_send![parent, bounds];
-                let flipped: bool = msg_send![parent, isFlipped];
-                super::set_tab_bar_top(if flipped {
-                    tabs_frame.origin.y
-                } else {
-                    bounds.size.height - tabs_frame.origin.y - tabs_frame.size.height
-                });
-                let (below, above) = if flipped {
-                    (
-                        top_frame.origin.y + top_frame.size.height,
-                        tabs_frame.origin.y,
-                    )
-                } else {
-                    (
-                        tabs_frame.origin.y + tabs_frame.size.height,
-                        top_frame.origin.y,
-                    )
-                };
-                let area = NSRect::new(
-                    NSPoint::new(0.0, below),
-                    NSSize::new(bounds.size.width, (above - below).max(0.0)),
-                );
-                let in_window: NSRect =
-                    msg_send![parent, convertRect: area, toView: std::ptr::null::<AnyObject>()];
-                let main: *mut AnyObject = msg_send![parent, window];
-                if let Some(main) = main.as_ref() {
-                    let on_screen: NSRect = msg_send![main, convertRectToScreen: in_window];
-                    DOCUMENTS.with(|documents| {
-                        for document in documents.borrow().iter() {
-                            let visible: bool = msg_send![&**document, isVisible];
-                            if visible {
-                                let _: () =
-                                    msg_send![&**document, setFrame: on_screen, display: true];
-                            }
-                        }
-                    });
-                }
-            }
-            super::with(|bars| bars.layout(top_frame.size.width, &Painter));
+            let parent = parent.as_ref()?;
+            let bounds: NSRect = msg_send![parent, bounds];
+            let flipped: bool = msg_send![parent, isFlipped];
+            let tab_bar_top = if flipped {
+                tabs_frame.origin.y
+            } else {
+                bounds.size.height - tabs_frame.origin.y - tabs_frame.size.height
+            };
+            let (below, above) = if flipped {
+                (
+                    top_frame.origin.y + top_frame.size.height,
+                    tabs_frame.origin.y,
+                )
+            } else {
+                (
+                    tabs_frame.origin.y + tabs_frame.size.height,
+                    top_frame.origin.y,
+                )
+            };
+            let area = NSRect::new(
+                NSPoint::new(0.0, below),
+                NSSize::new(bounds.size.width, (above - below).max(0.0)),
+            );
+            let in_window: NSRect =
+                msg_send![parent, convertRect: area, toView: std::ptr::null::<AnyObject>()];
+            let main: *mut AnyObject = msg_send![parent, window];
+            let on_screen = main
+                .as_ref()
+                .map(|main| msg_send![main, convertRectToScreen: in_window]);
+            Some((tab_bar_top, on_screen))
         }
+    }
+
+    /// Puts a document window over an area on screen, also while it is
+    /// hidden, so that it has its size before it is shown.
+    fn place(document: &AnyObject, on_screen: NSRect) {
+        // Safe: sets the frame of a live window, on the main thread.
+        unsafe {
+            let _: () = msg_send![document, setFrame: on_screen, display: false];
+        }
+    }
+
+    /// Lays the bars out at the top row's width, records how far below the
+    /// top of the window's content the tab bar is, and puts the document
+    /// windows, the hidden ones too, over the area between the top row and
+    /// the tab bar.
+    fn layout() {
+        if views().is_none() {
+            return;
+        }
+        super::count_layout();
+        LAID_OUT.with(|laid_out| laid_out.set(true));
+        if let Some((tab_bar_top, on_screen)) = document_area() {
+            super::set_tab_bar_top(tab_bar_top);
+            if let Some(on_screen) = on_screen {
+                DOCUMENTS.with(|documents| {
+                    for document in documents.borrow().iter() {
+                        place(document, on_screen);
+                    }
+                });
+            }
+        }
+        layout_bars();
+    }
+
+    /// Lays the bars out at the top row's width.
+    fn layout_bars() {
+        let Some((top, _)) = views() else {
+            return;
+        };
+        // Safe: reads the frame of a live view, on the main thread.
+        let top_frame: NSRect = unsafe { msg_send![&*top, frame] };
+        super::with(|bars| bars.layout(top_frame.size.width, &Painter));
     }
 
     /// Gives a document window the keyboard focus: it is a window of its
@@ -3719,6 +3754,8 @@ mod host {
     /// window, and `layout` sizes it whenever the main window's content is
     /// resized. A child window is put on screen when it is added, so a
     /// hidden one is added when it is attached again after being shown.
+    /// Only this window is put over that area; nothing else is laid out,
+    /// unless no layout has been made yet.
     pub fn attach(window: &tauri::WebviewWindow) {
         let Ok(document) = window.ns_window() else {
             return;
@@ -3741,6 +3778,11 @@ mod host {
             if visible && !std::ptr::eq(parent, main) {
                 let _: () = msg_send![main, addChildWindow: &*document, ordered: ABOVE];
             }
+            if LAID_OUT.with(Cell::get) {
+                if let Some((_, Some(on_screen))) = document_area() {
+                    place(&document, on_screen);
+                }
+            }
             DOCUMENTS.with(|documents| {
                 let mut documents = documents.borrow_mut();
                 if !documents
@@ -3751,7 +3793,9 @@ mod host {
                 }
             });
         }
-        layout();
+        if !LAID_OUT.with(Cell::get) {
+            layout();
+        }
     }
 
     /// Puts the bars' views in the main window's content view, the top row
@@ -3829,7 +3873,7 @@ mod host {
     /// Lays the bars out and paints them again, and keeps their
     /// transitions moving while they change.
     pub fn redraw() {
-        layout();
+        layout_bars();
         mark_views();
         let Some(app) = APP.with(|handle| handle.borrow().clone()) else {
             return;
