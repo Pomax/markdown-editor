@@ -1,11 +1,12 @@
 /**
  * @fileoverview Helpers for the real-input specs: the Windows runner,
  * which sends real keyboard and mouse input to the app and reads back its
- * window and menu, and the point of an element in the window's client
- * area.
+ * window and menu, the point of an element in the window's client area,
+ * and a drag that must show no black field.
  */
 
 import { spawnSync } from 'node:child_process';
+import { expect } from '@playwright/test';
 import { WIN_RUNNER_BINARY } from '../../scripts/build-win-runner.js';
 import { TOP_ROW_HEIGHT } from '../integration/test-utils.js';
 
@@ -53,4 +54,38 @@ export async function clickElement(app, locator) {
   runner(`focus`, app.pid);
   const point = await clientPoint(locator);
   runner(`click`, app.pid, point.x, point.y);
+}
+
+/**
+ * The menu state the runner reads: whether the menu bar is active, and
+ * the shown labels of the open popup menu's items.
+ * @param {{ pid: number }} app
+ * @returns {{ active: boolean, items: string[] | null }}
+ */
+export function menuState(app) {
+  const state = runner(`menu`, app.pid);
+  const items = state.items?.map((/** @type {string} */ item) =>
+    item.replace(/&/g, ``).split(`\t`)[0].trim(),
+  );
+  return { active: state.active, items: items ?? null };
+}
+
+/** How many more black pixels than before a drag make a black field. */
+const BLACK_FIELD = 1000;
+
+/**
+ * Drags from one point of the window to another with the real mouse and
+ * expects no step of the drag to show a black field.
+ * @param {{ pid: number }} app
+ * @param {{ x: number, y: number }} from
+ * @param {{ x: number, y: number }} to
+ */
+export function expectNoBlackFieldWhileDragging(app, from, to) {
+  const watched = runner(`watch`, app.pid, from.x, from.y, to.x, to.y);
+  const worst = watched.during.reduce(
+    (/** @type {{ count: number }} */ most, /** @type {{ count: number }} */ step) =>
+      step.count > most.count ? step : most,
+  );
+  const report = JSON.stringify({ before: watched.before, worst });
+  expect(worst.count - watched.before.count, report).toBeLessThan(BLACK_FIELD);
 }

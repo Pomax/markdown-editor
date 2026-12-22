@@ -23,9 +23,9 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   SHOWN_DOCUMENT,
-  activeTabLabel,
   closeApp,
   launchApp,
+  openDocument,
   projectRoot,
 } from '../../test-utils.js';
 
@@ -45,7 +45,9 @@ let page;
 test.beforeAll(async () => {
   await fs.rm(htmlFile, { force: true });
   ({ app, page } = await launchApp([markdownFile]));
-  await page.waitForSelector(`.editor [data-node-id]`);
+  await expect
+    .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
+    .toMatch(/^# Lorem Ipsum/);
 });
 
 test.afterAll(async () => {
@@ -73,13 +75,7 @@ async function exists(file) {
  * @param {string} file
  */
 async function openFile(file) {
-  await page.evaluate(async (filePath) => {
-    const api = window.pageToBackendBridge;
-    if (!api) throw new Error(`pageToBackendBridge missing`);
-    const result = await api.loadFilePath(filePath);
-    if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-  }, file);
-  await expect.poll(() => activeTabLabel(app)).toBe(path.basename(file));
+  await openDocument(app, page, file);
 }
 
 /**

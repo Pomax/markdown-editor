@@ -9,22 +9,16 @@ use std::path::{Path, PathBuf};
 /// Maximum number of recent files to remember.
 pub const MAX_RECENT_FILES: usize = 10;
 
-/// The backend file state: the open document path, whether it has
-/// unsaved changes, and the recent files list.
+/// The backend file state: the recent files list. Each open document's
+/// file and unsaved flag are in `documents.rs`.
 pub struct FileManager {
-    pub current_file_path: Option<String>,
-    pub has_unsaved_changes: bool,
     pub recent_files: Vec<String>,
 }
 
 impl FileManager {
     /// Creates a file manager seeded with a recent files list.
     pub fn new(recent_files: Vec<String>) -> Self {
-        Self {
-            current_file_path: None,
-            has_unsaved_changes: false,
-            recent_files,
-        }
+        Self { recent_files }
     }
 }
 

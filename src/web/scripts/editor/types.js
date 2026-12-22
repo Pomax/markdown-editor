@@ -25,7 +25,6 @@
  * @typedef {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} StyleEditorWindow
  * @typedef {import('../utility/search/search-bar.js').SearchBar} SearchBar
  * @typedef {import('../utility/toc/toc.js').TableOfContents} TableOfContents
- * @typedef {import('../utility/tab-bar/tab-bar.js').TabBar} TabBar
  * @typedef {import('./handlers/menu-handler.js').MenuHandler} MenuHandler
  * @typedef {import('./handlers/keyboard-handler.js').KeyboardHandler} KeyboardHandler
  * @typedef {import('../presentation-layer.js').PresentationLayer} PresentationLayer
@@ -140,9 +139,8 @@ export class MenuHandlerData {
   /** @type {Editor} */
   editor;
   /**
-   * The app, for its Edit Style window and for what it does when the view
-   * mode changes.
-   * @type {{ styleEditor: StyleEditorWindow, setViewMode: (mode: string) => void }}
+   * The app, for what it does when the view mode changes.
+   * @type {{ setViewMode: () => void }}
    */
   app;
   /** @type {function | undefined} */
@@ -310,13 +308,6 @@ export class TableOfContentsData {
   programmaticScroll = false;
 }
 
-export class TabBarData {
-  /** @type {TabInfo[]} */
-  tabs = [];
-  /** @type {string} */
-  activeTabId;
-}
-
 export class BaseModalData {
   /** @type {HTMLDialogElement | undefined} */
   dialog;
@@ -343,23 +334,14 @@ export class PreferencesModalData {
 }
 
 export class AppData {
-  /** @type {StyleEditorWindow} */
-  styleEditor;
   /** @type {MenuHandler} */
   menuHandler;
   /** @type {KeyboardHandler} */
   keyboardHandler;
   /** @type {SearchBar} */
   searchBar;
-  /** @type {TabBar} */
-  tabBar;
   /**
-   * The presentation layer of each tab's document, by tab id.
-   * @type {Map<string, PresentationLayer>}
-   */
-  layers = new Map();
-  /**
-   * The presentation layer that is shown: the active tab's document's.
+   * The presentation layer of the page's document.
    * @type {PresentationLayer | undefined}
    */
   shownLayer;
@@ -369,16 +351,14 @@ export class AppData {
    * @type {ResizeObserver | undefined}
    */
   windowMinimum;
-  /** @type {number} */
-  tabCounter = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   cursorDebounce;
   /**
-   * Whether the View menu chose to show the numbers of a numbering
-   * setting, by setting key, which wins over the setting.
-   * @type {Record<string, boolean>}
+   * Whether the table of contents and the headings show their section
+   * numbers, as the backend last said.
+   * @type {{ toc: boolean, sections: boolean }}
    */
-  numberingChoices = {};
+  numbering = { toc: true, sections: true };
 }
 
 export class WritingRendererData {

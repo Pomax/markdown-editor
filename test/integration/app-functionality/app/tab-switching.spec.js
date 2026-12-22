@@ -2,11 +2,9 @@
  * @fileoverview Integration tests for switching tabs: after switching back
  * to a tab, the caret is where it was, clicking formatted text marks
  * the toolbar's buttons for that formatting as active, the content area is
- * not scrolled, a hidden tab's page stays out of view when it grows,
- * closing the last tab shows the ToC of the empty document that replaces it,
- * and each tab's document has a presentation layer of its own, with its own
- * ToC, button bar, page and editor, which keeps its document while another
- * tab is shown.
+ * not scrolled, closing the last tab shows the ToC of the empty document
+ * that replaces it, and closing a background tab with unsaved changes shows
+ * that tab before asking about them.
  */
 
 import fs from 'node:fs';
@@ -14,14 +12,19 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   SHOWN_DOCUMENT,
+  activeTabLabel,
   clickInEditor,
   clickTab,
+  clickTopRowButton,
   closeApp,
+  drawnTabs,
   launchApp,
   loadContent,
+  newDocument,
   projectRoot,
   setWritingView,
   tabLabels,
+  waitForShownDocument,
 } from '../../test-utils.js';
 
 const readmePath = path.join(projectRoot, `README.md`);
@@ -49,19 +52,19 @@ test(`toolbar heading button activates after switching back to a tab with a head
   const headingLine = page.locator(`.editor .md-heading1`);
   await clickInEditor(page, headingLine);
 
-  const h1Btn = page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="heading1"]`);
-  await expect(h1Btn).toHaveClass(/active/);
+  const h1Btn = () => page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="heading1"]`);
+  await expect(h1Btn()).toHaveClass(/active/);
 
   // Open a new (empty) tab — heading1 should no longer be active
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await newDocument(app);
   await page.waitForTimeout(300);
-  await expect(h1Btn).not.toHaveClass(/active/);
+  await expect(h1Btn()).not.toHaveClass(/active/);
 
   // Switch back to the first tab and click the heading again
   await clickTab(app, 0);
   await page.waitForTimeout(300);
   await clickInEditor(page, page.locator(`.editor .md-heading1`));
-  await expect(h1Btn).toHaveClass(/active/);
+  await expect(h1Btn()).toHaveClass(/active/);
 });
 
 test(`cursor position is preserved across tab switch in writing mode`, async () => {
@@ -98,7 +101,7 @@ test(`cursor position is preserved across tab switch in writing mode`, async () 
   expect(offsetBefore).toBe(cursorOffset);
 
   // Open a new tab
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await newDocument(app);
   await page.waitForTimeout(300);
 
   // Switch back to the first tab
@@ -145,7 +148,7 @@ test(`cursor position is preserved across tab switch with inline formatting`, as
   expect(offsetBefore).toBe(cursorOffset);
 
   // Open a new tab
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await newDocument(app);
   await page.waitForTimeout(300);
 
   // Switch back to the first tab
@@ -184,7 +187,7 @@ test(`cursor position from real click is preserved across tab switch`, async () 
   expect(offsetBefore).toBeGreaterThan(0);
 
   // Open a new tab
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await newDocument(app);
   await page.waitForTimeout(300);
 
   // Switch back to the first tab
@@ -203,20 +206,21 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
   await loadContent(page, `Some **bold** and *italic* words`);
   await setWritingView(page);
 
-  const boldBtn = page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="bold"]`);
-  const italicBtn = page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="italic"]`);
+  const boldBtn = () => page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="bold"]`);
+  const italicBtn = () =>
+    page.locator(`${SHOWN_DOCUMENT} .toolbar-button[data-button-id="italic"]`);
 
   // Click into the bold text, verify bold is active
   const line = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, line);
   const boldEl = line.locator(`strong`).first();
   await clickInEditor(page, boldEl);
-  await expect(boldBtn).toHaveClass(/active/);
+  await expect(boldBtn()).toHaveClass(/active/);
 
   // Open a new tab — bold should no longer be active
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await newDocument(app);
   await page.waitForTimeout(300);
-  await expect(boldBtn).not.toHaveClass(/active/);
+  await expect(boldBtn()).not.toHaveClass(/active/);
 
   // Switch back to the first tab, click the italic text
   await clickTab(app, 0);
@@ -225,8 +229,8 @@ test(`toolbar bold+italic buttons activate after switching back to a tab with fo
   await clickInEditor(page, lineAgain);
   const italicEl = lineAgain.locator(`em`).first();
   await clickInEditor(page, italicEl);
-  await expect(italicBtn).toHaveClass(/active/);
-  await expect(boldBtn).not.toHaveClass(/active/);
+  await expect(italicBtn()).toHaveClass(/active/);
+  await expect(boldBtn()).not.toHaveClass(/active/);
 });
 
 test(`the content area is not scrolled after switching tabs`, async () => {
@@ -234,7 +238,7 @@ test(`the content area is not scrolled after switching tabs`, async () => {
   await setWritingView(page);
   const count = (await tabLabels(app)).length;
 
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await newDocument(app);
   await expect.poll(async () => (await tabLabels(app)).length).toBe(count + 1);
   await page.evaluate(() => window.editorAPI?.setContent(`# Short\n\nText`));
   await expect(page.locator(`${SHOWN_DOCUMENT} .toc-sidebar .toc-active`)).toHaveCount(1);
@@ -256,81 +260,57 @@ test(`the content area is not scrolled after switching tabs`, async () => {
   expect(scrolled).toEqual({ app: 0, wrapper: 0 });
 });
 
-test(`a hidden tab's page stays out of view after it grows`, async () => {
-  await loadContent(page, `# Hidden\n\nText`);
-  await setWritingView(page);
-  const hidden = page.locator(`.editor`, { hasText: `Hidden` });
-  const wrapper = page.locator(`.content-wrapper`, { has: hidden });
-  await expect(wrapper).not.toHaveClass(/tab-hidden/);
-
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
-  await expect.poll(() => wrapper.evaluate((el) => el.classList.contains(`tab-hidden`))).toBe(true);
-
-  await hidden.evaluate((el) => {
-    const block = document.createElement(`div`);
-    block.style.height = `5000px`;
-    el.append(block);
-  });
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-
-  const overlap = await hidden.evaluate((el) => {
-    const pageBox = el.getBoundingClientRect();
-    const view = /** @type {HTMLElement} */ (
-      document.getElementById(`app`)
-    ).getBoundingClientRect();
-    const w = Math.min(pageBox.right, view.right) - Math.max(pageBox.left, view.left);
-    const h = Math.min(pageBox.bottom, view.bottom) - Math.max(pageBox.top, view.top);
-    return Math.max(0, w) * Math.max(0, h);
-  });
-  expect(overlap).toBe(0);
-});
-
 test(`closing the last tab shows the ToC of the new empty document`, async () => {
   const tabCount = async () => (await tabLabels(app)).length;
-  const tocLinks = page.locator(`${SHOWN_DOCUMENT} .toc-sidebar .toc-link`);
+  const tocLinks = () => page.locator(`${SHOWN_DOCUMENT} .toc-sidebar .toc-link`);
   for (let count = await tabCount(); count > 1; count--) {
-    await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
+    await app.menu.click([`File`, `Close`]);
     await expect.poll(tabCount).toBe(count - 1);
   }
+  await waitForShownDocument(app);
   await page.evaluate(() => window.editorAPI?.setContent(`# Alpha\n\n## Beta\n\nText`));
-  await expect(tocLinks).toHaveCount(2);
+  await expect(tocLinks()).toHaveCount(2);
 
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
+  const closed = app.activeWindow;
+  await app.menu.click([`File`, `Close`]);
+  await expect.poll(() => app.activeWindow).not.toBe(closed);
+  await waitForShownDocument(app);
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
     .not.toContain(`Alpha`);
-  await expect(tocLinks).toHaveCount(0);
+  await expect(tocLinks()).toHaveCount(0);
 });
 
-test(`each tab's document has a presentation layer of its own, which keeps its document while another tab is shown`, async () => {
-  await loadContent(page, `# First\n\nOne`);
-  const firstEditor = await page.evaluateHandle(() => /** @type {any} */ (window).__editor);
-  const wrappers = page.locator(`.content-wrapper`);
-  const before = await wrappers.count();
+test(`closing a background tab with unsaved changes shows that tab before asking`, async () => {
+  await closeApp(app);
+  ({ app, page } = await launchApp([readmePath]));
+  await expect.poll(() => tabLabels(app)).toEqual([`README.md`]);
+  await clickTopRowButton(app, `file-new`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`Untitled`);
+  await waitForShownDocument(app);
+  await page.evaluate(async () => {
+    await window.editorAPI?.setContent(`Not saved.`);
+    window.editorAPI?.setUnsavedChanges(true);
+  });
+  await clickTab(app, `README.md`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`README.md`);
 
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
-  await expect(wrappers).toHaveCount(before + 1);
-  await loadContent(page, `# Second\n\nTwo`);
+  const boxes = (await app.messageBoxes()).length;
+  await app.setMessageBoxResponse(2);
+  const untitled = (await drawnTabs(app)).find((tab) => tab.label === `Untitled`);
+  if (!untitled) throw new Error(`the tab bar has no Untitled tab`);
+  const at = {
+    x: untitled.closeRect.x + untitled.closeRect.width / 2,
+    y: untitled.closeRect.y + untitled.closeRect.height / 2,
+  };
+  await app.bars.pointer(`tabs`, `move`, at);
+  await app.bars.pointer(`tabs`, `down`, at);
+  await app.bars.pointer(`tabs`, `up`, at);
 
-  const parts = await page.evaluate(() =>
-    [...document.querySelectorAll(`.content-wrapper`)].map((wrapper) => ({
-      sidebars: wrapper.querySelectorAll(`.toc-sidebar`).length,
-      toolbars: wrapper.querySelectorAll(`.toolbar`).length,
-      pages: wrapper.querySelectorAll(`.editor`).length,
-    })),
-  );
-  for (const part of parts) expect(part).toEqual({ sidebars: 1, toolbars: 1, pages: 1 });
-
-  const outOfTheWay = await firstEditor.evaluate((editor) => ({
-    shown: editor === /** @type {any} */ (window).__editor,
-    markdown: editor.getMarkdown(),
-    page: editor.container.textContent,
-  }));
-  expect(outOfTheWay).toEqual({ shown: false, markdown: `# First\n\nOne\n`, page: `FirstOne` });
-
-  await clickTab(app, (await tabLabels(app)).length - 2);
-  await expect
-    .poll(() => firstEditor.evaluate((editor) => editor === /** @type {any} */ (window).__editor))
-    .toBe(true);
-  expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`# First\n\nOne\n`);
+  await expect.poll(async () => (await app.messageBoxes()).length).toBe(boxes + 1);
+  expect((await app.messageBoxes()).at(-1).title).toBe(`Unsaved Changes`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`Untitled`);
+  await waitForShownDocument(app);
+  expect(await tabLabels(app)).toEqual([`README.md`, `Untitled`]);
+  expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(`Not saved.\n`);
 });

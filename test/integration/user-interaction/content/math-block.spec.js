@@ -18,6 +18,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
+  newDocument,
   setSourceView,
   setWritingView,
   treeCursorTextAround,
@@ -226,8 +227,8 @@ test.describe(`Math blocks in the writing view`, () => {
     const firstMath = first.locator(`.md-math-block .katex`);
     await expect(firstMath).toBeVisible();
 
-    await app.sendMenuAction(`file:new`);
-    const second = page.locator(`.editor`).nth(1);
+    await newDocument(app);
+    const second = page.locator(`.editor`).first();
     await expect(second).toBeVisible();
     await page.evaluate((content) => window.editorAPI?.setContent(content), `\\[\ny\n\\]\n\nafter`);
     await clickInEditor(page, second.locator(`.md-paragraph`, { hasText: `after` }));

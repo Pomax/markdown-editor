@@ -348,14 +348,12 @@ export class EventHandler extends EventHandlerData {
             return pageToBackendBridge.openUrl(href);
           }
 
-          // relative markdown links open as new tabs, if not already open
+          // relative markdown links open as new tabs, if not already open,
+          // which the backend does
           if (href.endsWith(`.md`) || href.endsWith(`.markdown`)) {
             const documentPath = this.editor.currentFilePath;
             if (!documentPath) return;
-            const result = await pageToBackendBridge.loadRelativeDocument(documentPath, href);
-            if (result.success) {
-              document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-            }
+            await pageToBackendBridge.loadRelativeDocument(documentPath, href);
           }
         } else if (node) {
           this.editor.linkHelper.openLinkModalForNode(node, anchor);
@@ -447,10 +445,7 @@ export class EventHandler extends EventHandlerData {
       event.preventDefault();
       for (const file of markdownFiles) {
         const filePath = pageToBackendBridge.getPathForFile(file) ?? file.name;
-        const result = await pageToBackendBridge.loadFilePath(filePath);
-        if (result?.success) {
-          document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-        }
+        await pageToBackendBridge.loadFilePath(filePath);
       }
       return;
     }

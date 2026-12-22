@@ -27,6 +27,7 @@ import {
   manyDiagrams,
   setWritingView,
   treeCursorTextAround,
+  windowsBesideDocuments,
 } from '../../test-utils.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`, `..`);
@@ -172,7 +173,7 @@ test.describe(`Mermaid blocks in the app`, () => {
     await closeApp(app);
     ({ app, page } = await launchApp());
     await setWritingView(page);
-    expect(await app.windowCount()).toBe(1);
+    expect(await windowsBesideDocuments(app)).toBe(1);
     await countDrawnMermaidRenders(page);
     await loadContent(page, manyDiagrams(`Before`));
     await expect.poll(() => drawnDiagrams(page), { timeout: 30_000 }).toBe(DIAGRAMS);
@@ -184,7 +185,7 @@ test.describe(`Mermaid blocks in the app`, () => {
     await setWritingView(page);
     await loadContent(page, `start\n\n\`\`\`mermaid\ngraph TD; Ready-->Drawn\n\`\`\``);
     await expect.poll(() => drawnDiagrams(page)).toBe(1);
-    expect(await app.windowCount()).toBe(2);
+    expect(await windowsBesideDocuments(app)).toBe(2);
     await countDrawnMermaidRenders(page);
     await loadContent(page, manyDiagrams(`After`));
     await expect.poll(() => drawnDiagrams(page), { timeout: 30_000 }).toBe(DIAGRAMS);
@@ -196,7 +197,7 @@ test.describe(`Mermaid blocks in the app`, () => {
     await closeApp(app);
     ({ app, page } = await launchApp());
     await page.waitForFunction(() => !!window.pageToBackendBridge?.drawMermaid);
-    expect(await app.windowCount()).toBe(1);
+    expect(await windowsBesideDocuments(app)).toBe(1);
 
     const drawn = await page.evaluate(() => {
       const draw = (/** @type {string} */ source) =>

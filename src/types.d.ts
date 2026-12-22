@@ -150,18 +150,22 @@ interface PageToBackendBridge {
     toFolderUrl(filePath: string): string | null;
     openUrl(url: string): Promise<void>;
     onMenuAction(callback: (action: string, ...args: any[]) => void): () => void;
-    notifyTabs(tabs: TabInfo[]): Promise<void>;
-    notifyViewMode(mode: string): Promise<void>;
     setUnsavedChanges(hasChanges: boolean): void;
-    confirmClose(): Promise<{ action: 'save' | 'saveAs' | 'discard' | 'cancel' }>;
+    /** Reports the page's document to the backend: its file, whether it has unsaved changes, its view, and where it is at. */
+    reportDocument(document: { filePath?: string; unsaved: boolean; viewMode: string; position: object | null }): Promise<void>;
+    /** Tells the backend the page has done what the document menu action with the request number asked, with an answer or none. */
+    answerDocumentRequest(request: number, answer?: unknown): Promise<void>;
+    /** Reports the page's title to the backend, for the main window's title. */
+    reportTitle(title: string): Promise<void>;
     /** Has the app's drawing window draw a mermaid diagram's source: the SVG, null for source mermaid cannot parse, or the error that kept it from drawing. */
     drawMermaid?(source: string): Promise<{ svg: string | null } | { error: string }>;
     saveFile(content: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
     saveFileAs(content: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
     exportHtml(html: string): Promise<{ success: boolean; filePath?: string; message?: string }>;
-    loadFile(): Promise<{ success: boolean; content?: string; filePath?: string; message?: string }>;
-    loadFilePath(filePath: string): Promise<{ success: boolean; content?: string; filePath?: string; message?: string }>;
-    loadRelativeDocument(documentPath: string, href: string): Promise<{ success: boolean; content?: string; filePath?: string; message?: string }>;
+    /** Has the backend open a file by path; whether it could be read. */
+    loadFilePath(filePath: string): Promise<{ success: boolean }>;
+    /** Has the backend open the file a relative link names, or switch to it; whether either worked. */
+    loadRelativeDocument(documentPath: string, href: string): Promise<{ success: boolean }>;
     newFile(): Promise<{ success: boolean }>;
     confirmDialog(options: { type?: string; title?: string; message: string; detail?: string; buttons?: string[]; defaultId?: number; cancelId?: number }): Promise<{ response: number }>;
     reload(): Promise<{ success: boolean }>;
@@ -181,11 +185,36 @@ interface PageToBackendBridge {
     applyFormat(format: string): Promise<{ success: boolean; message?: string }>;
     undo(): Promise<{ success: boolean; message?: string }>;
     redo(): Promise<{ success: boolean; message?: string }>;
-    notifyOpenFiles(files: Array<{ id: string; filePath?: string; label: string; active: boolean }>): Promise<{ success: boolean }>;
-    notifyNumbering(toc: boolean, sections: boolean): Promise<{ success: boolean }>;
     openStyleEditor(css: string, id: number): Promise<void>;
     loadStyleEditor(css: string, id: number): Promise<void>;
     closeStyleEditor(): Promise<void>;
+}
+
+/**
+ * What one of the backend's document menu actions (`document:create`,
+ * `document:open`, `document:show`, `document:close`) carries: the number
+ * the page answers it with, the document's tab id, and for
+ * `document:create` the view to start in, for `document:open` the file and
+ * the cursor path to load it at.
+ */
+interface DocumentRequest {
+    request: number;
+    viewMode?: ViewMode | null;
+    filePath?: string | null;
+    content?: string;
+    cursorPath?: number[] | null;
+    tocHeadingPath?: number[] | null;
+    search?: SearchBarState | null;
+}
+
+/** A search bar's state, which carries over to the document switched to. */
+interface SearchBarState {
+    open: boolean;
+    text: string;
+    regex: boolean;
+    caseSensitive: boolean;
+    position: { top: string; left: string; right: string };
+    counter: string;
 }
 
 /**

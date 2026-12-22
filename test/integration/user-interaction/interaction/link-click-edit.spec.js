@@ -25,6 +25,7 @@ import {
   loadContent,
   setWritingView,
   tabLabels,
+  waitForShownDocument,
 } from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
@@ -239,6 +240,7 @@ async function load(filePath) {
   await app.setFileDialogResult(filePath);
   await app.menu.click([`File`, `Load...`]);
   await expect.poll(activeTab).toBe(path.basename(filePath));
+  await waitForShownDocument(app);
   await setWritingView(page);
 }
 
@@ -261,6 +263,7 @@ test.describe(`Ctrl-click, or Cmd-click on macOS, on a link`, () => {
 
       await expect.poll(activeTab).toBe(`linked.${extension}`);
       await expect.poll(tabCount).toBe(before + 1);
+      await waitForShownDocument(app);
       await expect
         .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
         .toBe(`# Linked\n`);
@@ -280,6 +283,7 @@ test.describe(`Ctrl-click, or Cmd-click on macOS, on a link`, () => {
 
     await expect.poll(activeTab).toBe(`above.md`);
     await expect.poll(tabCount).toBe(before + 1);
+    await waitForShownDocument(app);
     await expect.poll(() => page.evaluate(() => window.editorAPI?.getContent())).toBe(`# Above\n`);
   });
 

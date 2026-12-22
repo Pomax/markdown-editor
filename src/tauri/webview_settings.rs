@@ -49,14 +49,17 @@ pub(crate) fn open_external(app: &AppHandle, url: &str) {
 /// them through `AcceleratorKeyPressed` instead. A key press that matches
 /// a registered menu shortcut is marked handled, so WebView2 does not act
 /// on it as well, and its menu item runs once. Alt plus a top-level menu's
-/// access letter is marked handled and passed to the window as the
-/// keystroke that opens that menu.
+/// access letter is marked handled and passed to `menu_window`, the window
+/// that has the menu, as the keystroke that opens that menu.
 ///
 /// The modifier keys are read from the thread's key state, which holds
 /// them as they were when the key went down, even when they are released
 /// by the time its event is handled.
 #[cfg(windows)]
-pub fn route_menu_shortcuts(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+pub fn route_menu_shortcuts(
+    window: &tauri::WebviewWindow,
+    menu_window: &tauri::WebviewWindow,
+) -> tauri::Result<()> {
     use tauri::Manager;
     use webview2_com::AcceleratorKeyPressedEventHandler;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -70,7 +73,7 @@ pub fn route_menu_shortcuts(window: &tauri::WebviewWindow) -> tauri::Result<()> 
     use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_KEYMENU, WM_SYSCOMMAND};
 
     let app = window.app_handle().clone();
-    let hwnd = window.hwnd()?.0 as isize;
+    let hwnd = menu_window.hwnd()?.0 as isize;
     window.with_webview(move |webview| {
         let handler =
             AcceleratorKeyPressedEventHandler::create(Box::new(move |_controller, args| {

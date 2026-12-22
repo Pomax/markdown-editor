@@ -957,11 +957,47 @@ fn announce_screen(window: &NSWindow) {
     }
 }
 
-/// Adds a script that every later page load runs before the page's own.
+/// The scripts the tests asked every page load of a document window to run
+/// before the page's own, for the document windows made later.
+static INIT_SCRIPTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Adds a script that every later page load of every document window runs
+/// before the page's own, the windows made later included.
 fn add_init_script(app: &AppHandle, source: String) -> Result<Value, String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "the app has no window".to_string())?;
+    INIT_SCRIPTS
+        .lock()
+        .expect("init scripts lock")
+        .push(source.clone());
+    let windows: Vec<tauri::WebviewWindow> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, _)| label.starts_with(crate::DOCUMENT_WINDOW_PREFIX))
+        .map(|(_, window)| window)
+        .collect();
+    if windows.is_empty() {
+        return Err("the app has no document window".to_string());
+    }
+    for window in &windows {
+        add_user_script(window, source.clone())?;
+    }
+    Ok(json!(true))
+}
+
+/// Adds the scripts the tests asked for so far to a document window made
+/// after they were asked for. Call it off the main thread.
+pub fn add_init_scripts_to(app: &AppHandle, label: &str) {
+    let scripts = INIT_SCRIPTS.lock().expect("init scripts lock").clone();
+    let Some(window) = app.get_webview_window(label) else {
+        return;
+    };
+    for source in scripts {
+        let _ = add_user_script(&window, source);
+    }
+}
+
+/// Adds a script to a window's webview that its every later page load runs
+/// before the page's own, and waits for the main thread to have added it.
+fn add_user_script(window: &tauri::WebviewWindow, source: String) -> Result<(), String> {
     let (sender, receiver) = std::sync::mpsc::channel();
     window
         .with_webview(move |webview| {
@@ -986,22 +1022,23 @@ fn add_init_script(app: &AppHandle, source: String) -> Result<Value, String> {
         .map_err(|error| error.to_string())?;
     receiver
         .recv_timeout(MAIN_THREAD_WAIT)
-        .map_err(|_| "the main thread did not answer".to_string())?;
-    Ok(json!(true))
+        .map_err(|_| "the main thread did not answer".to_string())
 }
 
 /// Puts a window on screen fully transparent under TESTING, where it
-/// cannot be seen or take a click, so WebKit keeps rendering the page, and
-/// makes it the key window and its page the first responder, as a window
-/// that opens is.
-pub fn show_unseen(app: &AppHandle, label: &'static str) {
+/// cannot be seen or take a click, so WebKit keeps rendering the page, and,
+/// unless it is a document window, makes it the key window and its page the
+/// first responder, as a window that opens is: of the document windows only
+/// the visible one is to have the focus.
+pub fn show_unseen(app: &AppHandle, label: &str) {
     if std::env::var("TESTING").is_err() {
         return;
     }
     keep_page_awake(app, label);
     let handle = app.clone();
+    let label = label.to_string();
     let show = move || {
-        let _ = with_window(&handle, label, |window, marker| {
+        let _ = with_window(&handle, &label, |window, marker| {
             window.setAlphaValue(0.0);
             window.setIgnoresMouseEvents(true);
             if label == "main" {
@@ -1011,6 +1048,9 @@ pub fn show_unseen(app: &AppHandle, label: &'static str) {
                 return Ok(());
             }
             window.orderFrontRegardless();
+            if label.starts_with(crate::DOCUMENT_WINDOW_PREFIX) {
+                return Ok(());
+            }
             focus(window)
         });
     };

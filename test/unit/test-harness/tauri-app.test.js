@@ -2,8 +2,8 @@
  * @fileoverview Unit tests for the TauriApp hook-protocol client, run
  * against a fake child process: replies are matched to requests by id,
  * tagged lines are found among other output, pending calls reject when
- * the child exits or its stdin fails, and close kills the child after
- * its timeout.
+ * the child exits or its stdin fails, and close waits for the child to
+ * exit and kills it after its timeout.
  */
 
 import assert from 'node:assert';
@@ -107,14 +107,26 @@ describe(`TauriApp hook protocol`, () => {
     assert.strictEqual(child.killed, true);
   });
 
-  it(`does not kill the child when close responds in time`, async () => {
+  it(`does not kill the child when it exits in time after close`, async () => {
     const child = new FakeChild();
     const app = new TauriApp(child, { closeTimeoutMs: 1000 });
     const done = app.close();
     const close = child.requests().find((r) => r.method === `close`);
     assert.ok(close, `close request sent`);
     child.reply(close.id, true);
+    child.emit(`exit`);
     await done;
     assert.strictEqual(child.killed, false);
+  });
+
+  it(`kills the child when close responds but the child does not exit`, async () => {
+    const child = new FakeChild();
+    const app = new TauriApp(child, { closeTimeoutMs: 20 });
+    const done = app.close();
+    const close = child.requests().find((r) => r.method === `close`);
+    assert.ok(close, `close request sent`);
+    child.reply(close.id, true);
+    await done;
+    assert.strictEqual(child.killed, true);
   });
 });

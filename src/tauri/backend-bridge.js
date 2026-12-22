@@ -10,12 +10,14 @@
  * be modules. It also provides
  * toDisplayUrl and fromDisplayUrl, which turn local file references into
  * media protocol URLs and back, and toFolderUrl, which turns a local file's
- * path into the media protocol URL of its folder. It also mirrors `document.title` into the
- * window title, shows the app's context menu on a right-click, and turns
- * files dropped on the window into a DOM drop event. It also holds the
- * app's settings, which the backend writes in, as the one settings object
- * the page draws with, and keeps a setting the page sets in it for the
- * page's next load.
+ * path into the media protocol URL of its folder. It also reports
+ * `document.title` to the backend, shows the app's context menu on a
+ * right-click, and turns files dropped on the window into a DOM drop event.
+ * It listens only for the backend's events sent to its own window. It also
+ * holds the app's settings, which the backend writes in, as the one
+ * settings object the page draws with, keeps a setting the page sets in it
+ * for the page's next load, and takes in the settings other documents'
+ * pages save.
  */
 
 (() => {
@@ -56,13 +58,21 @@
   const deliver = (channel) => (raw) => {
     const payload = raw?.payload ?? {};
     const entry = { action: payload.action, args: payload.args ?? [] };
+    if (channel === `menu:action` && entry.action === `settings:apply`) {
+      applySetting(entry.args[0]);
+      return;
+    }
     const state = channels[channel];
     if (state.callback) state.callback(entry.action, ...entry.args);
     else state.queue.push(entry);
   };
 
+  /** The label of the window the page is in. */
+  const label = internals.metadata?.currentWindow?.label;
+
   /**
-   * Subscribes a handler to a backend event.
+   * Subscribes a handler to a backend event sent to the window the page is
+   * in.
    * @param {string} event
    * @param {(raw: any) => void} handler
    * @returns {Promise<unknown>} resolves once the listener is registered.
@@ -70,9 +80,30 @@
   const listen = (event, handler) =>
     invoke(`plugin:event|listen`, {
       event,
-      target: { kind: `Any` },
+      target: { kind: `WebviewWindow`, label },
       handler: internals.transformCallback(handler),
     });
+
+  /** Whether a `settings:changed` is to be fired for settings applied. */
+  let settingsChangePending = false;
+
+  /**
+   * `settings:apply`: a setting another document's page saved, which this
+   * page takes into its settings, keeps for its next load, and draws with,
+   * firing `settings:changed` once for the settings that arrive together.
+   * @param {{ key?: string, value?: unknown } | undefined} setting
+   */
+  const applySetting = (setting) => {
+    if (!setting?.key) return;
+    settings[setting.key] = setting.value;
+    window.sessionStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    if (settingsChangePending) return;
+    settingsChangePending = true;
+    setTimeout(() => {
+      settingsChangePending = false;
+      document.dispatchEvent(new CustomEvent(`settings:changed`));
+    });
+  };
 
   /**
    * Subscribes a channel to its backend event at injection time.
@@ -210,7 +241,6 @@
     fromDisplayUrl,
     toFolderUrl,
     newDocument: () => invoke(`file_new`),
-    loadFile: () => invoke(`file_load`),
     loadFilePath: (/** @type {string} */ filePath) => invoke(`file_load_path`, { filePath }),
     loadRelativeDocument: (/** @type {string} */ documentPath, /** @type {string} */ href) =>
       invoke(`file_load_relative`, { documentPath, href }),
@@ -220,15 +250,15 @@
     exportHtml: (/** @type {string} */ html) => invoke(`file_export_html`, { html }),
     setUnsavedChanges: (/** @type {boolean} */ hasChanges) =>
       invoke(`file_set_unsaved_changes`, { hasChanges }),
-    confirmClose: () => invoke(`file_confirm_close`),
+    reportDocument: (/** @type {unknown} */ document) => invoke(`document_changed`, { document }),
+    answerDocumentRequest: (/** @type {number} */ request, /** @type {unknown} */ answer) =>
+      invoke(`document_answer`, { request, answer: answer ?? null }),
+    reportTitle: (/** @type {string} */ title) => invoke(`document_title_changed`, { title }),
     drawMermaid: (/** @type {string} */ source) => invoke(`mermaid_draw`, { source }),
     undo: () => invoke(`document_undo`),
     redo: () => invoke(`document_redo`),
     setWritingView: () => invoke(`view_writing`),
     setSourceView: () => invoke(`view_source`),
-    notifyOpenFiles: (/** @type {unknown} */ files) => invoke(`view_open_files_changed`, { files }),
-    notifyNumbering: (/** @type {boolean} */ toc, /** @type {boolean} */ sections) =>
-      invoke(`view_numbering_changed`, { toc, sections }),
     confirmDialog: (/** @type {unknown} */ options) => invoke(`dialog_confirm`, { options }),
     reload: () => invoke(`app_reload`),
     getRecentFiles: () => invoke(`file_get_recent_files`),
@@ -258,8 +288,6 @@
     applyFormat: (/** @type {string} */ format) => invoke(`element_format`, { format }),
     onMenuAction: (/** @type {(name: string, ...args: any[]) => void} */ callback) =>
       register(`menu:action`, callback),
-    notifyTabs: (/** @type {unknown} */ tabs) => invoke(`tabs_changed`, { tabs }),
-    notifyViewMode: (/** @type {string} */ mode) => invoke(`view_mode_changed`, { mode }),
     openStyleEditor: (/** @type {string} */ css, /** @type {number} */ id) =>
       invoke(`style_editor_open`, { css, id }),
     loadStyleEditor: (/** @type {string} */ css, /** @type {number} */ id) =>
@@ -274,18 +302,15 @@
   });
 
   /**
-   * Sets the window title to `document.title` now and whenever it
-   * changes.
+   * Reports `document.title` to the backend now and whenever it changes,
+   * for the main window's title.
    */
   const mirrorTitle = () => {
     let shown = ``;
     const update = () => {
       if (document.title === shown) return;
       shown = document.title;
-      invoke(`plugin:window|set_title`, {
-        label: internals.metadata.currentWindow.label,
-        value: shown,
-      }).catch(() => {});
+      invoke(`document_title_changed`, { title: shown }).catch(() => {});
     };
     update();
     new MutationObserver(update).observe(document.head, {

@@ -12,6 +12,7 @@ import {
   loadContent,
   setSourceView,
   setWritingView,
+  windowsBesideDocuments,
 } from '../../test-utils.js';
 
 /**
@@ -103,9 +104,7 @@ async function keptBlocks() {
 
 test.describe(`Application Launch`, () => {
   test(`should create a window`, async () => {
-    const windowCount = await app.windowCount();
-
-    expect(windowCount).toBe(1);
+    expect(await windowsBesideDocuments(app)).toBe(1);
   });
 });
 

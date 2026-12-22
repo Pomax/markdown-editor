@@ -6,6 +6,7 @@
  * the same name.
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
@@ -13,6 +14,7 @@ import {
   closeApp,
   drawnTabs,
   launchApp,
+  openDocument,
   projectRoot,
   tabLabels,
 } from '../../test-utils.js';
@@ -23,14 +25,13 @@ const sectionsPath = path.join(projectRoot, `test`, `fixtures`, `many-sections.m
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
 
+/** @type {import('@playwright/test').Page} */
+let page;
+
 test.beforeAll(async () => {
-  ({ app } = await launchApp([imagesPath]));
+  ({ app, page } = await launchApp([imagesPath]));
   await expect.poll(() => tabLabels(app)).toContain(`images.md`);
-  await app.sendMenuAction(`file:loaded`, {
-    success: true,
-    content: `# Sections\n`,
-    filePath: sectionsPath,
-  });
+  await openDocument(app, page, sectionsPath);
   await expect.poll(() => activeTabLabel(app)).toBe(`many-sections.md`);
 });
 
@@ -76,17 +77,21 @@ test(`the label of a tab that is not active is drawn whole, descenders included`
   await expectWholeLabelDrawn(`images.md`);
 });
 
-test(`tabs for two files with the same name each show only the name, with the full path as their title`, async () => {
-  const firstPath = path.join(projectRoot, `test`, `fixtures`, `first`, `notes.md`);
-  const secondPath = path.join(projectRoot, `test`, `fixtures`, `second`, `notes.md`);
+test(`tabs for two files with the same name each show only the name, with the full path as their title`, async ({}, testInfo) => {
+  const firstPath = testInfo.outputPath(`first`, `notes.md`);
+  const secondPath = testInfo.outputPath(`second`, `notes.md`);
   for (const filePath of [firstPath, secondPath]) {
-    await app.sendMenuAction(`file:loaded`, { success: true, content: `# Notes\n`, filePath });
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, `# Notes\n`);
+    await openDocument(app, page, filePath);
   }
   const notes = async () => (await drawnTabs(app)).filter((tab) => tab.label === `notes.md`);
   await expect.poll(async () => (await notes()).length).toBe(2);
   const shown = (await notes()).map(({ label, title }) => ({ label, title }));
-  expect(shown).toEqual([
-    { label: `notes.md`, title: firstPath },
-    { label: `notes.md`, title: secondPath },
-  ]);
+  expect(shown).toEqual(
+    [firstPath, secondPath].map((filePath) => ({
+      label: `notes.md`,
+      title: path.toNamespacedPath(fs.realpathSync.native(filePath)),
+    })),
+  );
 });

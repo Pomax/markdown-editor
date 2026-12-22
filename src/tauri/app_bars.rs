@@ -5,11 +5,25 @@
 //!
 //! The bars are laid out and painted here in CSS pixels, through the
 //! `Canvas` a platform gives them, and what the pointer does on them is
-//! turned into what the page is asked to do. Each platform's `host` puts
-//! them in the main window with the toolkit that window is made with:
-//! Win32 and GDI on Windows, GTK on Linux and AppKit on macOS.
+//! turned into operations on the open documents (`documents.rs`) or into
+//! what the active document's page is asked to do. The tabs are those of
+//! the open documents, which `documents.rs` hands the tab bar. Each
+//! platform's `host` puts them in the main window with the toolkit that
+//! window is made with: Win32 and GDI on Windows, GTK on Linux and AppKit on
+//! macOS.
+//!
+//! A document window is attached to the main window through `attach`, and
+//! the host keeps the visible one over the area between the top row and the
+//! tab bar, each platform in its own way. On Windows it is made a child
+//! window of the main window, and every move or resize of the document
+//! window is held to that area, laid out again whenever the main window's
+//! size or position changes. On macOS it is made a child window of the main
+//! window, which AppKit moves with it, and its frame is set to that area
+//! whenever the main window's content is resized. On Linux it is a window
+//! of its own above the main window, moved and sized to where that area is
+//! on screen whenever the main window moves or is resized.
 
-use serde::Deserialize;
+#[cfg(feature = "test-hooks")]
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -931,21 +945,35 @@ fn paint_bordered(canvas: &mut dyn Canvas, rect: Rect, border: Color, fill: Colo
     canvas.fill(&rounded_rect(inner, [3.0; 4]), fill);
 }
 
-/// A tab as the page reports it.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+/// A tab for an open document.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Tab {
     id: String,
     label: String,
-    #[serde(default)]
     file_path: Option<String>,
-    #[serde(default)]
     modified: bool,
-    #[serde(default)]
     active: bool,
 }
 
 impl Tab {
+    /// A tab for a document: its tab id, its label, its file, whether it has
+    /// unsaved changes, and whether it is the active tab.
+    pub fn new(
+        id: String,
+        label: String,
+        file_path: Option<String>,
+        modified: bool,
+        active: bool,
+    ) -> Self {
+        Tab {
+            id,
+            label,
+            file_path,
+            modified,
+            active,
+        }
+    }
+
     /// What the tab's tooltip shows: its file's full path.
     fn title(&self) -> &str {
         self.file_path.as_deref().unwrap_or("Untitled")
@@ -1038,7 +1066,7 @@ impl TabStrip {
         }
     }
 
-    /// Takes the tabs the page reports, in order, and drops a drag whose
+    /// Takes the documents' tabs, in order, and drops a drag whose
     /// tabs have changed.
     fn set_tabs(&mut self, tabs: Vec<Tab>, now: f64) {
         self.tabs = tabs;
@@ -1614,29 +1642,43 @@ pub fn tab_bar_top() -> f64 {
     f64::from_bits(TAB_BAR_TOP.load(std::sync::atomic::Ordering::SeqCst))
 }
 
-/// Does what clicks on the bars asked for: the page is sent each as a menu
-/// action, and a tab's context menu is shown.
+/// Does what clicks on the bars asked for: New, Open and the tabs' clicks,
+/// close buttons and drags are operations on the documents, the Edit Style
+/// button opens or closes the Edit Style window, Save and the view switch
+/// are sent to the active document's page as menu actions, and a tab's
+/// context menu is shown.
 fn run(app: &AppHandle, actions: Vec<Action>) {
     if actions.is_empty() {
         return;
     }
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = crate::active_document_window(app) else {
         return;
     };
     let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
-    let send = |action: &str, args: Vec<Value>| {
-        crate::ipc_handler::emit_menu_action(&window, web_contents.inner(), action, args);
+    let send = |action: &str| {
+        crate::ipc_handler::emit_menu_action(&window, web_contents.inner(), action, Vec::new());
     };
     for action in actions {
         match action {
-            Action::NewFile => send("file:new", Vec::new()),
-            Action::OpenFile => send("file:open", Vec::new()),
-            Action::SaveFile => send("file:save", Vec::new()),
-            Action::ToggleStyleEditor => send("style:toggle", Vec::new()),
-            Action::ToggleView => send("view:toggle", Vec::new()),
-            Action::SelectTab(id) => send("view:switchFile", vec![json!(id)]),
-            Action::CloseTab(id) => send("file:close", vec![json!(id)]),
-            Action::MoveTab(id, index) => send("tab:move", vec![json!(id), json!(index)]),
+            Action::NewFile => crate::documents::run(app, crate::documents::Operation::New),
+            Action::OpenFile => {
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    crate::menu_builder::handle_load(&app);
+                });
+            }
+            Action::SaveFile => send("file:save"),
+            Action::ToggleStyleEditor => crate::style_editor::toggle(app),
+            Action::ToggleView => send("view:toggle"),
+            Action::SelectTab(id) => {
+                crate::documents::run(app, crate::documents::Operation::Switch(id))
+            }
+            Action::CloseTab(id) => {
+                crate::documents::run(app, crate::documents::Operation::Close(Some(id)))
+            }
+            Action::MoveTab(id, index) => {
+                crate::documents::run(app, crate::documents::Operation::Move(id, index))
+            }
             Action::TabMenu(path, x, y) => {
                 crate::menu_builder::show_tab_context_menu(&window, x, y, path.as_deref())
             }
@@ -1665,18 +1707,16 @@ fn tick(app: &AppHandle) -> bool {
     with(|bars| bars.top.animating(now) || bars.tabs.animating(now))
 }
 
-/// `tabs:changed`: the page's tabs, in order, which the tab bar draws.
-#[tauri::command]
-pub fn tabs_changed(tabs: Vec<Tab>, app: AppHandle) {
+/// Has the tab bar draw the documents' tabs, in order.
+pub fn set_tabs(app: &AppHandle, tabs: Vec<Tab>) {
     with(|bars| bars.tabs.set_tabs(tabs, now()));
     let _ = app.run_on_main_thread(host::redraw);
 }
 
-/// `view:modeChanged`: the view the page shows its document in, which the
-/// top row's view switch and Edit Style button follow.
-#[tauri::command]
-pub fn view_mode_changed(mode: String, app: AppHandle) {
-    let mode = if mode == "source" {
+/// Has the top row's view switch and Edit Style button follow the view the
+/// active document is in.
+pub fn set_view_mode(app: &AppHandle, mode: Option<&str>) {
+    let mode = if mode == Some("source") {
         ViewMode::Source
     } else {
         ViewMode::Writing
@@ -1688,6 +1728,19 @@ pub fn view_mode_changed(mode: String, app: AppHandle) {
 /// Puts the bars in the main window, above and below its webview.
 pub fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     host::install(window)
+}
+
+/// Tells the host about a document window, which it keeps over the area
+/// between the top row and the tab bar while it is visible. Call it on the
+/// main thread.
+#[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+pub fn attach(window: &tauri::WebviewWindow) {
+    host::attach(window);
+}
+
+/// Gives a document window the keyboard focus. Call it on the main thread.
+pub fn focus_document(window: &tauri::WebviewWindow) {
+    host::focus_document(window);
 }
 
 /// What both bars show now, and how far below the top of the top row the
@@ -1717,7 +1770,7 @@ mod host {
         Align, BACKGROUND, Canvas, Color, Cursor, FONT_FAMILIES, Font, Measure, Pointer, Rect,
         Segment, TAB_BAR_HEIGHT, TOP_ROW_HEIGHT, Tooltip, Which,
     };
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicIsize, Ordering};
     use tauri::{AppHandle, Manager};
@@ -1738,19 +1791,21 @@ mod host {
     };
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-        VK_SHIFT,
+        GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
+        TrackMouseEvent, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallWindowProcW, CreateWindowExW, DefWindowProcW, GWLP_HINSTANCE, GWLP_WNDPROC,
-        GetClientRect, GetCursorPos, GetWindowLongPtrW, HTCLIENT, IDC_ARROW, IDC_HAND, IDC_NO,
-        IsWindowVisible, KillTimer, LWA_ALPHA, LoadCursorW, RegisterClassW, SIZE_MINIMIZED,
-        SIZE_RESTORED, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
-        SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP,
-        WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE,
-        WM_TIMER, WNDCLASSW, WNDPROC, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+        CallWindowProcW, CreateWindowExW, DefWindowProcW, GWL_STYLE, GWLP_HINSTANCE, GWLP_WNDPROC,
+        GetClientRect, GetCursorPos, GetWindowLongPtrW, HTCLIENT, HWND_TOP, IDC_ARROW, IDC_HAND,
+        IDC_NO, IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA, LoadCursorW, RegisterClassW,
+        SIZE_MINIMIZED, SIZE_RESTORED, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SetCursor, SetLayeredWindowAttributes, SetParent, SetTimer,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOWPOS, WM_CAPTURECHANGED,
+        WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+        WM_MOVE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WM_TIMER,
+        WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WNDCLASSW, WNDPROC, WS_CAPTION, WS_CHILD,
+        WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
     };
     use windows::core::{PCWSTR, w};
 
@@ -1759,6 +1814,10 @@ mod host {
 
     /// The class the tooltip's window is made from.
     const TIP_CLASS: PCWSTR = w!("MarkdownEditorBarTip");
+
+    /// The main window's timer that lays everything out again once a
+    /// change of its size or position is done.
+    const RELAYOUT_TIMER: usize = 0x4d44_4c59;
 
     /// The message a window gets when the pointer it tracks leaves it.
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -1771,8 +1830,9 @@ mod host {
     const FINE: i32 = 4;
 
     /// The windows that make up the bars, the webview they sit beside, the
-    /// window the pointer is tracked in, the tooltip that shows, and the
-    /// fonts made so far, by height in pixels and weight.
+    /// document windows kept between them, the window the pointer is
+    /// tracked in, the tooltip that shows, and the fonts made so far, by
+    /// height in pixels and weight.
     struct Host {
         app: AppHandle,
         main: HWND,
@@ -1780,6 +1840,7 @@ mod host {
         tabs: HWND,
         tip: HWND,
         controller: Option<ICoreWebView2Controller>,
+        documents: Vec<isize>,
         tracked: Option<isize>,
         shown_tip: Option<Tooltip>,
         fonts: HashMap<(i32, bool), isize>,
@@ -1787,6 +1848,12 @@ mod host {
 
     thread_local! {
         static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
+        /// The area between the top row and the tab bar, in the main
+        /// window's client pixels, as the last layout gave it.
+        static DOCUMENT_AREA: Cell<Option<(i32, i32, i32, i32)>> = const { Cell::new(None) };
+        /// Each attached document window's own procedure, by handle.
+        static DOCUMENT_PROCEDURES: RefCell<HashMap<isize, isize>> =
+            RefCell::new(HashMap::new());
     }
 
     /// The main window's own procedure, which `main_procedure` wraps.
@@ -2219,6 +2286,7 @@ mod host {
                     tabs,
                     tip,
                     controller: None,
+                    documents: Vec::new(),
                     tracked: None,
                     shown_tip: None,
                     fonts: HashMap::new(),
@@ -2242,8 +2310,127 @@ mod host {
         Ok(())
     }
 
+    /// Gives a document window, a child window of the main window, the
+    /// keyboard focus within the app, as a child window is not brought to
+    /// the front on its own.
+    pub fn focus_document(window: &tauri::WebviewWindow) {
+        if let Ok(hwnd) = window.hwnd() {
+            // Safe: gives the focus to a window of this thread.
+            unsafe {
+                let _ = SetFocus(Some(hwnd));
+            }
+        }
+    }
+
+    /// Makes a document window a child window of the main window, with no
+    /// frame, and keeps it over the area between the top row and the tab
+    /// bar while it is visible.
+    pub fn attach(window: &tauri::WebviewWindow) {
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        let Some((main, ..)) = handles() else {
+            return;
+        };
+        // Safe: changes the style and the parent of a window of this
+        // thread, which the main window then holds as one of its children.
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            if style & WS_CHILD.0 == 0 {
+                let framed = WS_POPUP.0
+                    | WS_CAPTION.0
+                    | WS_THICKFRAME.0
+                    | WS_SYSMENU.0
+                    | WS_MINIMIZEBOX.0
+                    | WS_MAXIMIZEBOX.0;
+                let child = (style & !framed) | WS_CHILD.0 | WS_CLIPSIBLINGS.0;
+                SetWindowLongPtrW(hwnd, GWL_STYLE, child as isize);
+                let _ = SetParent(hwnd, Some(main));
+            }
+            let key = hwnd.0 as isize;
+            if !DOCUMENT_PROCEDURES.with(|procedures| procedures.borrow().contains_key(&key)) {
+                let wrapper: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+                    document_procedure;
+                let own = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wrapper as usize as isize);
+                DOCUMENT_PROCEDURES.with(|procedures| procedures.borrow_mut().insert(key, own));
+            }
+        }
+        HOST.with(|host| {
+            if let Some(host) = host.borrow_mut().as_mut() {
+                if !host.documents.contains(&(hwnd.0 as isize)) {
+                    host.documents.push(hwnd.0 as isize);
+                }
+            }
+        });
+        layout();
+    }
+
+    /// A document window's procedure: whatever moves or sizes the window,
+    /// it gets the area between the top row and the tab bar that the last
+    /// layout gave, and then its own procedure runs.
+    unsafe extern "system" fn document_procedure(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let key = hwnd.0 as isize;
+        let own = DOCUMENT_PROCEDURES.with(|procedures| procedures.borrow().get(&key).copied());
+        let Some(own) = own else {
+            // Safe: the default handling of a message of this window.
+            return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
+        };
+        if message == WM_WINDOWPOSCHANGING {
+            if let Some((x, y, width, height)) = DOCUMENT_AREA.with(Cell::get) {
+                // Safe: for this message the system passes a pointer to
+                // the window's new position, which may be changed here.
+                let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+                pos.x = x;
+                pos.y = y;
+                pos.cx = width;
+                pos.cy = height;
+                pos.flags &= !(SWP_NOMOVE | SWP_NOSIZE);
+            }
+        }
+        if message == WM_NCDESTROY {
+            DOCUMENT_PROCEDURES.with(|procedures| procedures.borrow_mut().remove(&key));
+        }
+        // Safe: the stored value is the procedure the window had, which
+        // Windows gave as a pointer-sized integer.
+        unsafe {
+            let wrapped: WNDPROC = std::mem::transmute(own);
+            CallWindowProcW(wrapped, hwnd, message, wparam, lparam)
+        }
+    }
+
+    /// Puts the document windows over the area between the top row and the
+    /// tab bar, given in the main window's client pixels, above the main
+    /// webview, the hidden ones too, so that a window has its size before it
+    /// is shown, and forgets the document windows that are gone.
+    fn place_documents(top: i32, width: i32, height: i32) {
+        DOCUMENT_AREA.with(|area| area.set(Some((0, top, width, height))));
+        HOST.with(|host| {
+            let mut host = host.borrow_mut();
+            let Some(host) = host.as_mut() else {
+                return;
+            };
+            // Safe: asks whether a handle is still a window.
+            host.documents
+                .retain(|&hwnd| unsafe { IsWindow(Some(HWND(hwnd as *mut _))) }.as_bool());
+            for &hwnd in &host.documents {
+                let hwnd = HWND(hwnd as *mut _);
+                // Safe: moves a window of this thread that is still there.
+                unsafe {
+                    let _ =
+                        SetWindowPos(hwnd, Some(HWND_TOP), 0, top, width, height, SWP_NOACTIVATE);
+                }
+            }
+        });
+    }
+
     /// Puts the top row at the top of the main window, the tab bar at its
-    /// bottom and the webview between them, and lays the bars out.
+    /// bottom and the webview and the visible document window between them,
+    /// and lays the bars out.
     fn layout() {
         let Some((main, top, tabs, _)) = handles() else {
             return;
@@ -2297,6 +2484,7 @@ mod host {
                 }
             }
             super::set_tab_bar_top(f64::from(top_height + page_height) / scale);
+            place_documents(top_height, width, page_height);
         }
         layout_bars();
     }
@@ -2331,17 +2519,26 @@ mod host {
         update_tooltip();
     }
 
-    /// The main window's procedure: its own, and then the webview is put
-    /// between the bars. Its own fits the webview to the whole window on
-    /// a size message, but not on one for a minimized window, so the size
-    /// of a restored window is passed on as that of a minimized one, and
-    /// the webview gets one size for each resize.
+    /// The main window's procedure: its own, and then the webview and the
+    /// visible document window are put between the bars. Its own fits the
+    /// webview to the whole window on a size message, but not on one for a
+    /// minimized window, so the size of a restored window is passed on as
+    /// that of a minimized one, and the webview gets one size for each
+    /// resize. Every change of the window's size or position lays
+    /// everything out at once and again on a timer right after, so the
+    /// document window ends at the size the area has then.
     unsafe extern "system" fn main_procedure(
         hwnd: HWND,
         message: u32,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        if message == WM_TIMER && wparam.0 == RELAYOUT_TIMER {
+            // Safe: stops a timer of this window.
+            let _ = unsafe { KillTimer(Some(hwnd), RELAYOUT_TIMER) };
+            layout();
+            return LRESULT(0);
+        }
         // Safe: the stored value is the procedure the window had, which
         // Windows gave as a pointer-sized integer.
         let passed = if message == WM_SIZE && wparam.0 == SIZE_RESTORED as usize {
@@ -2353,8 +2550,16 @@ mod host {
             let wrapped: WNDPROC = std::mem::transmute(MAIN_PROCEDURE.load(Ordering::SeqCst));
             CallWindowProcW(wrapped, hwnd, message, passed, lparam)
         };
-        if message == WM_SIZE && wparam.0 != SIZE_MINIMIZED as usize {
+        if (message == WM_SIZE && wparam.0 != SIZE_MINIMIZED as usize)
+            || message == WM_MOVE
+            || message == WM_WINDOWPOSCHANGED
+        {
             layout();
+            // Safe: starts a timer of this window, which this procedure
+            // handles.
+            unsafe {
+                SetTimer(Some(hwnd), RELAYOUT_TIMER, 16, None);
+            }
         }
         result
     }
@@ -2639,6 +2844,11 @@ mod host {
             const { RefCell::new(None) };
         static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
         static TICKING: Cell<bool> = const { Cell::new(false) };
+        /// The attached document windows.
+        static DOCUMENTS: RefCell<Vec<gtk::ApplicationWindow>> = const { RefCell::new(Vec::new()) };
+        /// Whether the main window's moves and resizes place the document
+        /// windows.
+        static FOLLOWING: Cell<bool> = const { Cell::new(false) };
     }
 
     /// A Pango layout of text in a font, for a drawing area.
@@ -2863,9 +3073,44 @@ mod host {
             if let Some((_, y)) = below_top {
                 super::set_tab_bar_top(f64::from(y));
             }
+            place_documents();
         }
         let width = f64::from(area.allocated_width());
         super::with(|bars| bars.layout(width, &PangoMeasure { area }));
+    }
+
+    /// Moves and sizes the visible document windows to where the area
+    /// between the top row and the tab bar is on screen. A document window
+    /// is a window of its own in GTK, so it is placed on screen rather than
+    /// in the main window, and on Wayland, where a program cannot place its
+    /// windows, the compositor decides where it goes.
+    fn place_documents() {
+        let Some((top, tabs)) = AREAS.with(|areas| areas.borrow().clone()) else {
+            return;
+        };
+        let Some(main) = top.toplevel() else {
+            return;
+        };
+        let Some((_, left, above)) = main.window().map(|window| window.origin()) else {
+            return;
+        };
+        let (Some((x, top_y)), Some((_, tabs_y))) = (
+            top.translate_coordinates(&main, 0, 0),
+            tabs.translate_coordinates(&main, 0, 0),
+        ) else {
+            return;
+        };
+        let y = top_y + top.allocated_height();
+        let width = top.allocated_width().max(1);
+        let height = (tabs_y - y).max(1);
+        DOCUMENTS.with(|documents| {
+            for document in documents.borrow().iter() {
+                if document.is_visible() {
+                    document.move_(left + x, above + y);
+                    document.resize(width, height);
+                }
+            }
+        });
     }
 
     /// Sets the pointer shape for where the pointer is over a bar.
@@ -2884,6 +3129,49 @@ mod host {
             let shape = gtk::gdk::Cursor::from_name(&window.display(), name);
             window.set_cursor(shape.as_ref());
         }
+    }
+
+    /// Gives a document window the keyboard focus: it is a toplevel of its
+    /// own.
+    pub fn focus_document(window: &tauri::WebviewWindow) {
+        let _ = window.set_focus();
+    }
+
+    /// Keeps a document window over the area between the top row and the
+    /// tab bar while it is visible: it is kept above the main window, out
+    /// of the taskbar and the pager, and placed again whenever it is shown,
+    /// the main window moves or is resized, or the bars are laid out.
+    pub fn attach(window: &tauri::WebviewWindow) {
+        let Ok(document) = window.gtk_window() else {
+            return;
+        };
+        let Some((top, _)) = AREAS.with(|areas| areas.borrow().clone()) else {
+            return;
+        };
+        let Some(main) = top
+            .toplevel()
+            .and_then(|widget| widget.downcast::<gtk::Window>().ok())
+        else {
+            return;
+        };
+        let known = DOCUMENTS.with(|documents| documents.borrow().contains(&document));
+        if !known {
+            document.set_transient_for(Some(&main));
+            document.set_skip_taskbar_hint(true);
+            document.set_skip_pager_hint(true);
+            document.connect_destroy(|gone| {
+                DOCUMENTS.with(|documents| documents.borrow_mut().retain(|kept| kept != gone));
+            });
+            document.connect_map(|_| place_documents());
+            DOCUMENTS.with(|documents| documents.borrow_mut().push(document));
+            if !FOLLOWING.with(|following| following.replace(true)) {
+                main.connect_configure_event(|_, _| {
+                    place_documents();
+                    gtk::glib::Propagation::Proceed
+                });
+            }
+        }
+        place_documents();
     }
 
     /// Packs the bars' drawing areas into the main window's box, the top
@@ -2962,7 +3250,12 @@ mod host {
         static VIEWS: RefCell<Option<(Retained<AnyObject>, Retained<AnyObject>)>> =
             const { RefCell::new(None) };
         static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
+        /// The attached document windows.
+        static DOCUMENTS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
     }
+
+    /// The order a child window is kept in, above its parent.
+    const ABOVE: isize = 1;
 
     /// Whether the bars' transitions are being moved on.
     static TICKING: AtomicBool = AtomicBool::new(false);
@@ -3334,13 +3627,15 @@ mod host {
         }
     }
 
-    /// Lays the bars out at the top row's width, and records how far below
-    /// the top of the window's content the tab bar is.
+    /// Lays the bars out at the top row's width, records how far below the
+    /// top of the window's content the tab bar is, and puts the visible
+    /// document windows over the area between the top row and the tab bar.
     fn layout() {
         let Some((top, tabs)) = views() else {
             return;
         };
-        // Safe: reads the frames of live views on the main thread.
+        // Safe: reads the frames of live views, and sets the frames of
+        // live windows, on the main thread.
         unsafe {
             let top_frame: NSRect = msg_send![&*top, frame];
             let tabs_frame: NSRect = msg_send![&*tabs, frame];
@@ -3353,9 +3648,86 @@ mod host {
                 } else {
                     bounds.size.height - tabs_frame.origin.y - tabs_frame.size.height
                 });
+                let (below, above) = if flipped {
+                    (
+                        top_frame.origin.y + top_frame.size.height,
+                        tabs_frame.origin.y,
+                    )
+                } else {
+                    (
+                        tabs_frame.origin.y + tabs_frame.size.height,
+                        top_frame.origin.y,
+                    )
+                };
+                let area = NSRect::new(
+                    NSPoint::new(0.0, below),
+                    NSSize::new(bounds.size.width, (above - below).max(0.0)),
+                );
+                let in_window: NSRect =
+                    msg_send![parent, convertRect: area, toView: std::ptr::null::<AnyObject>()];
+                let main: *mut AnyObject = msg_send![parent, window];
+                if let Some(main) = main.as_ref() {
+                    let on_screen: NSRect = msg_send![main, convertRectToScreen: in_window];
+                    DOCUMENTS.with(|documents| {
+                        for document in documents.borrow().iter() {
+                            let visible: bool = msg_send![&**document, isVisible];
+                            if visible {
+                                let _: () =
+                                    msg_send![&**document, setFrame: on_screen, display: true];
+                            }
+                        }
+                    });
+                }
             }
             super::with(|bars| bars.layout(top_frame.size.width, &Painter));
         }
+    }
+
+    /// Gives a document window the keyboard focus: it is a window of its
+    /// own, a child window of the main window.
+    pub fn focus_document(window: &tauri::WebviewWindow) {
+        let _ = window.set_focus();
+    }
+
+    /// Keeps a document window over the area between the top row and the
+    /// tab bar while it is visible: once it is visible it is made a child
+    /// window of the main window, which AppKit moves along with the main
+    /// window, and `layout` sizes it whenever the main window's content is
+    /// resized. A child window is put on screen when it is added, so a
+    /// hidden one is added when it is attached again after being shown.
+    pub fn attach(window: &tauri::WebviewWindow) {
+        let Ok(document) = window.ns_window() else {
+            return;
+        };
+        let Some((top, _)) = views() else {
+            return;
+        };
+        // Safe: Tauri hands out the live NSWindow, used on the main thread,
+        // and the top row's view is live.
+        unsafe {
+            let Some(document) = Retained::retain(document as *mut AnyObject) else {
+                return;
+            };
+            let main: *mut AnyObject = msg_send![&*top, window];
+            let Some(main) = main.as_ref() else {
+                return;
+            };
+            let parent: *mut AnyObject = msg_send![&*document, parentWindow];
+            let visible: bool = msg_send![&*document, isVisible];
+            if visible && !std::ptr::eq(parent, main) {
+                let _: () = msg_send![main, addChildWindow: &*document, ordered: ABOVE];
+            }
+            DOCUMENTS.with(|documents| {
+                let mut documents = documents.borrow_mut();
+                if !documents
+                    .iter()
+                    .any(|known| std::ptr::eq(&**known, &*document))
+                {
+                    documents.push(document);
+                }
+            });
+        }
+        layout();
     }
 
     /// Puts the bars' views in the main window's content view, the top row

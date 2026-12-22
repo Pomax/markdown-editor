@@ -21,6 +21,7 @@ import {
   drawnTabs,
   launchApp,
   loadContent,
+  openDocument,
   projectRoot,
   setWritingView,
 } from '../../test-utils.js';
@@ -227,12 +228,7 @@ async function flushOpenFiles() {
  * @param {string} filePath
  */
 async function openFile(filePath) {
-  await page.evaluate(async (file) => {
-    const api = window.pageToBackendBridge;
-    if (!api) throw new Error(`pageToBackendBridge missing`);
-    const result = await api.loadFilePath(file);
-    if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-  }, filePath);
+  await openDocument(app, page, filePath);
 }
 
 /**

@@ -18,6 +18,7 @@ import {
   expectUndoAndRedo,
   launchApp,
   loadContent,
+  newDocument,
   pressLetterInOtherCase,
   projectRoot,
   setSourceView,
@@ -63,7 +64,7 @@ function editStyleButton() {
 
 /** @returns {Promise<boolean>} */
 async function panelIsOpen() {
-  return (await app.windowCount()) > 1;
+  return (await app.windowState(`style-editor`)) !== null;
 }
 
 /**
@@ -590,8 +591,7 @@ test(`a style block pasted in writing view is merged into the style node in docu
 
 test(`switching tabs points the panel at the new tab's style content`, async () => {
   await loadContent(page, `# One\n\n<style>\nh1 { --tab: one; }\n</style>`);
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
-  await page.waitForTimeout(300);
+  await newDocument(app);
   await page.evaluate(() =>
     window.editorAPI?.setContent(`# Two\n\n<style>\nh1 { --tab: two; }\n</style>`),
   );
@@ -603,6 +603,42 @@ test(`switching tabs points the panel at the new tab's style content`, async () 
   await moveToCssEnd();
   await panelPage.keyboard.type(` h1 { --edited: yes; }`);
   await expect.poll(documentStyle).toBe(`h1 {\n  --tab: one;\n}\n\nh1 {\n  --edited: yes;\n}`);
+});
+
+test(`an edit typed in the Edit Style window just before a tab switch reaches the document it was typed for`, async () => {
+  await newDocument(app);
+  await loadContent(page, `# One\n\n<style>\nh1 { --tab: one; }\n</style>`);
+  await newDocument(app);
+  await loadContent(page, `# Two\n\n<style>\nh1 { --tab: two; }\n</style>`);
+  await openPanel();
+  await expect.poll(cssText).toBe(`h1 {\n  --tab: two;\n}`);
+  const invoke = (/** @type {string} */ command, /** @type {object} */ args) =>
+    panelPage.evaluate(
+      ([name, values]) => /** @type {any} */ (window).__TAURI_INTERNALS__.invoke(name, values),
+      /** @type {[string, object]} */ ([command, args]),
+    );
+  const { id } = await invoke(`style_editor_ready`, {});
+
+  await clickTab(app, -2);
+  await expect.poll(cssText).toBe(`h1 {\n  --tab: one;\n}`);
+  await invoke(`style_editor_changed`, { css: `h1 {\n  --tab: two, edited;\n}`, id });
+
+  await clickTab(app, -1);
+  await expect.poll(documentStyle).toBe(`h1 {\n  --tab: two, edited;\n}`);
+  await clickTab(app, -2);
+  await expect.poll(documentStyle).toBe(`h1 {\n  --tab: one;\n}`);
+});
+
+test(`the Edit Style window closes when a document in source view is shown`, async () => {
+  await newDocument(app);
+  await loadContent(page, `# Source\n\nText`);
+  await setSourceView(page);
+  await newDocument(app);
+  await setWritingView(page);
+  await loadContent(page, `# Writing\n\nText`);
+  await openPanel();
+  await clickTab(app, -2);
+  await expectPanelClosed();
 });
 
 test(`typing in the panel does not wait for the document`, async () => {

@@ -2,8 +2,9 @@
  * @fileoverview Integration tests for reordering tabs the way a browser
  * does: pressing a tab selects it, a dragged tab follows the pointer
  * within the tabs, a tab the dragged tab's middle moves onto slides over to
- * make room, the dragged tab is put where it was released, and the View
- * menu lists the open files in the tabs' new order.
+ * make room, the dragged tab is put where it was released, the View
+ * menu lists the open files in the tabs' new order, and the backend's
+ * documents are in that order too.
  */
 
 import path from 'node:path';
@@ -13,6 +14,7 @@ import {
   closeApp,
   drawnTabs,
   launchApp,
+  openDocument,
   projectRoot,
   tabLabels,
 } from '../../test-utils.js';
@@ -29,14 +31,11 @@ function fixture(name) {
 let app;
 
 test.beforeAll(async () => {
-  ({ app } = await launchApp([fixture(`details.md`)]));
+  let page;
+  ({ app, page } = await launchApp([fixture(`details.md`)]));
   await expect.poll(tabOrder).toContain(`details.md`);
   for (const name of [`lorem.md`, `nested.md`]) {
-    await app.sendMenuAction(`file:loaded`, {
-      success: true,
-      content: `# ${name}\n`,
-      filePath: fixture(name),
-    });
+    await openDocument(app, page, fixture(name));
   }
   await expect.poll(tabOrder).toEqual([`details.md`, `lorem.md`, `nested.md`]);
 });
@@ -189,4 +188,12 @@ test(`a tab dragged past the middle of a tab to its left is put before that tab,
   await dragTab(`lorem.md`, `details.md`, 0.25);
   await expect.poll(tabOrder).toEqual([`lorem.md`, `details.md`, `nested.md`]);
   await expect.poll(viewMenuFiles).toEqual([`lorem.md`, `details.md`, `nested.md`]);
+});
+
+test(`the documents.state hook lists the open documents in tab order, with the active one marked`, async () => {
+  const documents = await app.documentsState();
+  expect(
+    documents.map(({ filePath, active }) => ({ name: path.basename(filePath ?? ``), active })),
+  ).toEqual((await drawnTabs(app)).map(({ label, active }) => ({ name: label, active })));
+  expect(documents.map(({ tabId }) => tabId)).toEqual((await drawnTabs(app)).map(({ id }) => id));
 });

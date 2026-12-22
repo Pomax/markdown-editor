@@ -11,8 +11,6 @@ import {
   applyPageWidth,
 } from './utility/preferences/preferences-modal.js';
 import { SearchBar } from './utility/search/search-bar.js';
-import { StyleEditorWindow } from './utility/style-editor/style-editor-window.js';
-import { TabBar, getDisambiguatedLabels } from './utility/tab-bar/tab-bar.js';
 import { AppData } from './editor/types.js';
 
 /** @typedef {import('./editor/index.js').Editor} Editor */
@@ -26,8 +24,8 @@ const { pageToBackendBridge } = window;
 class App extends AppData {
   /** @type {Promise<void>} */
   fileActions = Promise.resolve();
-  /** Whether the open files are to be sent once the page has been drawn. */
-  notifyScheduled = false;
+  /** Whether the document is to be reported once the page has been drawn. */
+  reportScheduled = false;
 
   constructor() {
     super();
@@ -57,8 +55,8 @@ class App extends AppData {
     this.settings = pageToBackendBridge.settings ?? this.settings;
     this.applyPageSettings();
 
-    // The wrapper the app's page starts with, which the presentation layer
-    // of the first tab's document takes.
+    // The wrapper in the page, which the presentation layer of the page's
+    // document takes.
     const wrapper = /** @type {HTMLElement | null} */ (document.querySelector(`.content-wrapper`));
 
     if (!wrapper) {
@@ -68,19 +66,23 @@ class App extends AppData {
 
     this.trackWindowMinimum();
 
-    // The presentation layer of the first tab's document, with its
-    // editor, its button bar and its table of contents
-    const firstTabId = this.nextTabId();
-    this.shownLayer = await this.addLayer(firstTabId, wrapper);
+    // The presentation layer of the page's document, with its editor, its
+    // button bar and its table of contents
+    this.shownLayer = await this.addLayer(wrapper);
 
     // Initialize page resize handles (writing mode only).
-    // Store the retarget function so tab switches can update the handles.
     this.retargetResizeHandles = initPageResizeHandles(this.shownLayer.page);
 
-    // The window for the document's CSS, which the app's Edit Style button
-    // opens and closes
-    this.styleEditor = new StyleEditorWindow(this.editor);
-    this.setViewMode(this.editor.viewMode);
+    this.setViewMode();
+
+    // The backend's actions for the Edit Style window, for this page's
+    // document
+    document.addEventListener(`style:show`, () => this.shownLayer?.styleEditor.show());
+    document.addEventListener(`style:changed`, (e) => {
+      const { css, id } = /** @type {CustomEvent} */ (e).detail ?? {};
+      this.shownLayer?.styleEditor.changed(css, id);
+    });
+    document.addEventListener(`style:closed`, () => this.shownLayer?.styleEditor.closed());
 
     // The app's view switch and the view shortcut switch the view
     document.addEventListener(`view:toggle`, () => this.toggleViewMode());
@@ -103,128 +105,61 @@ class App extends AppData {
       if (this.searchBar?.isOpen) this.searchBar.close();
     });
 
-    this.applyNumbering();
-
-    // Initialize the tabs, which the app draws in its tab bar
-    this.tabBar = new TabBar();
-    this.tabBar.addTab(firstTabId, undefined, true);
-
-    // Handle a tab dragged to another place in the app's tab bar
-    document.addEventListener(`tab:move`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      this.tabBar?.moveTab(detail.tabId, detail.index);
-      this.notifyOpenFiles();
+    this.showNumbering({
+      toc: this.settings.tocNumbering !== false,
+      sections: this.settings.sectionNumbering !== false,
     });
 
     document.addEventListener(`contextmenu`, (event) => this.keepContextMenuToDocument(event));
 
-    // Keep cursor position in sync with the main process so that
-    // saveOpenFiles() always has a fresh offset.  Debounce to avoid
-    // excessive IPC on rapid cursor movement.
+    // Keep the document's position in sync with the backend so that the
+    // saved session always has a fresh offset.  Debounce to avoid excessive
+    // IPC on rapid cursor movement.
     document.addEventListener(`selectionchange`, () => {
       if (this.cursorDebounce) clearTimeout(this.cursorDebounce);
-      this.cursorDebounce = setTimeout(() => this.notifyOpenFiles(), 500);
+      this.cursorDebounce = setTimeout(() => this.reportDocument(), 500);
     });
 
-    // Flush any pending cursor update before the window closes so
-    // that saveOpenFiles() in main always has the latest offset.
+    // Report the document before the page unloads, so that the saved
+    // session has the latest position.
     window.addEventListener(`beforeunload`, () => {
       if (this.cursorDebounce) {
         clearTimeout(this.cursorDebounce);
         this.cursorDebounce = undefined;
       }
-      this.notifyOpenFiles();
+      this.reportDocument();
     });
 
-    // Keep the tab bar in sync with the file state of each document's
-    // editor, which reports it from its page
-    document.addEventListener(`editor:fileStateChanged`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      const tabId = this.tabOf(e.target);
-      if (this.tabBar && tabId && detail) {
-        this.tabBar.updateTabPath(tabId, detail.filePath);
-        this.tabBar.setModified(tabId, detail.modified);
-        this.scheduleNotifyOpenFiles();
-      }
-    });
+    // Report the document when its editor's file state changes, which the
+    // backend draws its tab with
+    document.addEventListener(`editor:fileStateChanged`, () => this.scheduleReport());
 
-    // Handle session restore after close-and-reopen: wait for
-    // the document and ToC to be fully loaded, then restore the
-    // cursor position and ToC heading highlight.
-    document.addEventListener(`session:restore`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      if (detail) {
-        this.queueFileAction(() => this.restoreSession(detail));
-      }
-    });
-
-    // Handle file switching from the View menu
-    document.addEventListener(`view:switchFile`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      this.queueFileAction(() => {
-        if (detail?.tabId) {
-          this.switchToTab(detail.tabId);
-        } else if (detail?.filePath && this.tabBar) {
-          const tab = this.tabBar.tabs.find((t) => t.filePath === detail.filePath);
-          if (tab) {
-            this.switchToTab(tab.id);
-          }
-        }
+    // The backend's requests to load the document, to say the page is being
+    // hidden or has been shown, and to say the document is closing, done
+    // one at a time and each answered
+    /** @type {Array<[string, (detail: DocumentRequest) => unknown]>} */
+    const documentActions = [
+      [`document:open`, (detail) => this.openDocument(detail)],
+      [`document:hiding`, () => this.hidingDocument()],
+      [`document:shown`, (detail) => this.shownDocument(detail)],
+      [`document:closing`, () => this.closingDocument()],
+    ];
+    for (const [name, action] of documentActions) {
+      document.addEventListener(name, (e) => {
+        this.answerDocumentAction(action, /** @type {CustomEvent} */ (e).detail);
       });
-    });
-
-    // Handle File → New: create a new tab with an empty document
-    document.addEventListener(`file:new`, async () => {
-      await this.createNewTab(undefined, ``);
-    });
-
-    // Handle File → Load / Open Recent: open in a new tab (or switch
-    // to an existing tab if the file is already open)
-    document.addEventListener(`file:loaded`, (e) => {
-      const detail = /** @type {CustomEvent} */ (e).detail;
-      if (!detail) return;
-      this.queueFileAction(async () => {
-        const filePath = detail.filePath || undefined;
-        // If this file is already open in another tab, switch to it
-        if (filePath && this.tabBar) {
-          const existing = this.tabBar.tabs.find((t) => t.filePath === filePath);
-          if (existing) {
-            this.switchToTab(existing.id);
-            return;
-          }
-        }
-
-        // If the active tab is a pristine empty document, reuse it
-        // instead of opening a new tab alongside it
-        if (this.isActiveTabPristine()) {
-          await this.loadIntoCurrentTab(filePath, detail.content ?? ``, detail.cursorPath);
-        } else {
-          await this.createNewTab(filePath, detail.content ?? ``, detail.cursorPath);
-        }
-      });
-    });
+    }
 
     // Handle File → Save: save the active document
     document.addEventListener(`file:save`, () => {
       this.menuHandler?.handleSave();
     });
 
-    // Handle File → Close: close the active tab, and the close button of
-    // a tab in the app's tab bar: close that tab
-    document.addEventListener(`file:close`, (e) => {
-      const tabId = /** @type {CustomEvent} */ (e).detail?.tabId ?? this.tabBar?.activeTabId;
-      if (tabId) {
-        this.closeTab(tabId);
-      }
-    });
-
     document.addEventListener(`settings:changed`, () => this.update());
 
-    document.addEventListener(`view:toggleTocNumbering`, () =>
-      this.toggleNumbering(`tocNumbering`),
-    );
-    document.addEventListener(`view:toggleSectionNumbering`, () =>
-      this.toggleNumbering(`sectionNumbering`),
+    // The backend's `view:numbering`: what the heading numbers display
+    document.addEventListener(`view:numbering`, (e) =>
+      this.showNumbering(/** @type {CustomEvent} */ (e).detail),
     );
 
     // Expose API for main process queries
@@ -237,9 +172,8 @@ class App extends AppData {
   }
 
   /**
-   * Keeps the page from getting smaller than leaves the document area of
-   * the active tab's document room for its toolbar, as the document area
-   * and the toolbar of any document change size.
+   * Keeps the page from getting smaller than leaves the document area room
+   * for its toolbar, as the document area and the toolbar change size.
    */
   trackWindowMinimum() {
     let sent = ``;
@@ -278,22 +212,20 @@ class App extends AppData {
   async toggleViewMode() {
     const newMode = App.nextViewMode(this.editor.viewMode);
     await this.editor.setViewMode(newMode);
-    this.setViewMode(newMode);
+    this.setViewMode();
   }
 
   /**
-   * Tells the app the view mode, which its view switch and its Edit Style
-   * button follow, and closes the Edit Style window in any view but the
-   * writing view. Call this after the view mode changes.
-   * @param {string} mode
+   * Reports the document, whose view mode the app's view switch, its Edit
+   * Style button and the Edit Style window follow. Call this after the view
+   * mode changes.
    */
-  setViewMode(mode) {
-    pageToBackendBridge.notifyViewMode(mode);
-    if (mode !== `writing`) this.styleEditor.close();
+  setViewMode() {
+    this.reportDocument();
   }
 
   /**
-   * The editor of the document that is shown.
+   * The editor of the page's document.
    * @returns {Editor}
    */
   get editor() {
@@ -301,86 +233,19 @@ class App extends AppData {
   }
 
   /**
-   * The tab whose document's presentation layer an event came from.
-   * @param {EventTarget | null} target
-   * @returns {string | undefined}
-   */
-  tabOf(target) {
-    if (!(target instanceof Node)) return;
-    for (const [tabId, layer] of this.layers) {
-      if (layer.wrapper.contains(target)) return tabId;
-    }
-  }
-
-  /**
-   * Adds the wrapper of a new presentation layer to the page, after those
-   * of the layers it has.
-   * @returns {HTMLElement} The wrapper.
-   */
-  placeWrapper() {
-    const wrapper = PresentationLayer.createWrapper();
-    const last = [...this.layers.values()].pop();
-    if (last) last.wrapper.after(wrapper);
-    else document.getElementById(`app`)?.prepend(wrapper);
-    return wrapper;
-  }
-
-  /**
-   * Gives a tab's document its presentation layer, on a wrapper in the
-   * page: its editor, its button bar and its table of contents. The
-   * document starts in the view of the document that is shown, unless a
-   * view is given.
-   * @param {string} tabId
+   * Gives the page's document its presentation layer, on the wrapper in the
+   * page: its editor, its button bar and its table of contents.
    * @param {HTMLElement} wrapper
-   * @param {ViewMode} [viewMode]
    * @returns {Promise<PresentationLayer>}
    */
-  async addLayer(tabId, wrapper, viewMode = this.shownLayer?.editor.viewMode) {
-    const layer = new PresentationLayer(wrapper, this.settings, viewMode);
+  async addLayer(wrapper) {
+    const layer = new PresentationLayer(wrapper, this.settings, undefined);
     await layer.initialize();
-    layer.toc.setNumbered(this.numberingShown(`tocNumbering`));
+    layer.toc.setNumbered(this.numbering.toc);
 
     this.windowMinimum?.observe(layer.documentArea);
     this.windowMinimum?.observe(layer.toolbar.toolbarElement);
-
-    this.layers.set(tabId, layer);
     return layer;
-  }
-
-  /**
-   * Takes the presentation layer of a tab's document off the page.
-   * @param {string} tabId
-   */
-  removeLayer(tabId) {
-    const layer = this.layers.get(tabId);
-    if (!layer) return;
-    this.windowMinimum?.unobserve(layer.documentArea);
-    this.windowMinimum?.unobserve(layer.toolbar.toolbarElement);
-    layer.destroy();
-    this.layers.delete(tabId);
-    if (this.shownLayer === layer) this.shownLayer = undefined;
-  }
-
-  /**
-   * Shows a presentation layer in place of the one that is shown, which is
-   * moved out of the way, and has the app's own parts work with its editor.
-   * @param {PresentationLayer} layer
-   */
-  showLayer(layer) {
-    const previous = this.shownLayer;
-    if (previous && previous !== layer) previous.hide();
-    this.shownLayer = layer;
-
-    for (const part of [this.styleEditor, this.menuHandler, this.keyboardHandler, this.searchBar]) {
-      if (part) part.editor = layer.editor;
-    }
-    this.retargetResizeHandles?.(layer.page);
-
-    layer.show();
-    this.styleEditor?.refresh();
-    if (previous && previous.editor.viewMode !== layer.editor.viewMode) {
-      this.setViewMode(layer.editor.viewMode);
-    }
   }
 
   /**
@@ -402,43 +267,24 @@ class App extends AppData {
    */
   update() {
     this.applyPageSettings();
-    for (const layer of this.layers.values()) layer.update();
-    for (const layer of this.layers.values()) layer.toc.update();
-    this.applyNumbering();
-    for (const layer of this.layers.values()) layer.toolbar.update();
+    const layer = this.shownLayer;
+    if (layer) {
+      layer.update();
+      layer.toc.update();
+      layer.toolbar.update();
+    }
     if (this.editor) this.retargetResizeHandles?.(this.editor.container);
   }
 
   /**
-   * Whether the numbers of a numbering setting show: as the View menu last
-   * chose, or else as the setting says, which is on unless it is off.
-   * @param {string} key
-   * @returns {boolean}
-   */
-  numberingShown(key) {
-    return this.numberingChoices[key] ?? this.settings[key] !== false;
-  }
-
-  /**
-   * Shows the numbers of a numbering setting if they are hidden, and hides
-   * them if they show, leaving the setting as it is.
-   * @param {string} key
-   */
-  toggleNumbering(key) {
-    this.numberingChoices[key] = !this.numberingShown(key);
-    this.applyNumbering();
-  }
-
-  /**
    * Shows or hides the section numbers of the headings and of the table of
-   * contents, and reports which show for the View menu.
+   * contents.
+   * @param {{ toc: boolean, sections: boolean }} numbering
    */
-  applyNumbering() {
-    const sections = this.numberingShown(`sectionNumbering`);
-    const toc = this.numberingShown(`tocNumbering`);
-    document.body.classList.toggle(`with-section-numbering`, sections);
-    for (const layer of this.layers.values()) layer.toc.setNumbered(toc);
-    pageToBackendBridge.notifyNumbering(toc, sections);
+  showNumbering(numbering) {
+    this.numbering = { toc: !!numbering?.toc, sections: !!numbering?.sections };
+    document.body.classList.toggle(`with-section-numbering`, this.numbering.sections);
+    this.shownLayer?.toc.setNumbered(this.numbering.toc);
   }
 
   /**
@@ -454,32 +300,6 @@ class App extends AppData {
   }
 
   /**
-   * Generates a unique tab identifier.
-   * @returns {string}
-   */
-  nextTabId() {
-    this.tabCounter++;
-    return `tab-${this.tabCounter}`;
-  }
-
-  /**
-   * Returns true when the active tab is an untouched empty document:
-   * no file path, no unsaved changes, and no content.  Loading a file
-   * into such a tab should reuse it rather than opening a second tab.
-   * @returns {boolean}
-   */
-  isActiveTabPristine() {
-    if (!this.editor || !this.tabBar?.activeTabId) return false;
-
-    const tab = this.tabBar.tabs.find((t) => t.id === this.tabBar?.activeTabId);
-    if (!tab) return false;
-
-    return (
-      !tab.filePath && !this.editor.hasUnsavedChanges && this.editor.getMarkdown().trim() === ``
-    );
-  }
-
-  /**
    * Runs a file action once every file action queued before it has
    * finished, so that files loaded, switched to and restored by menu
    * actions are handled one after the other, in the order they arrived.
@@ -489,80 +309,6 @@ class App extends AppData {
     this.fileActions = this.fileActions.then(action).catch((error) => {
       console.error(error);
     });
-  }
-
-  /**
-   * Restores the ToC heading after a session restore, and the cursor of
-   * background tabs; the active tab's file was loaded at its cursor.
-   * Waits for the document and ToC to be fully loaded before applying.
-   * For the active tab, restores live. For background tabs, sets the
-   * cursor and the heading their presentation layer is shown with.
-   * @param {Array<{filePath: string, active: boolean, cursorPath?: number[], tocHeadingPath?: number[]}>} entries
-   */
-  restoreSession(entries) {
-    const tryRestore = () => {
-      // Wait for the syntax tree to be parsed
-      if (!this.editor?.syntaxTree?.children?.length) {
-        requestAnimationFrame(tryRestore);
-        return;
-      }
-
-      // Wait for the ToC to have rendered its links
-      const toc = this.shownLayer?.toc;
-      const tocLinks = toc?.container.querySelectorAll(`.toc-link`);
-      if (!tocLinks?.length) {
-        requestAnimationFrame(tryRestore);
-        return;
-      }
-
-      // Restore background tabs in their presentation layers
-      for (const entry of entries) {
-        if (entry.active) continue;
-
-        // Find the tab for this file
-        const tab = this.tabBar?.tabs.find((t) => t.filePath === entry.filePath);
-        if (!tab) continue;
-
-        const layer = this.layers.get(tab.id);
-        const tree = layer?.editor.syntaxTree;
-        if (!layer || !tree) continue;
-
-        // Restore cursor on the background tab's syntax tree
-        if (entry.cursorPath) tree.setCursorPath(entry.cursorPath);
-
-        // Restore ToC heading for the background tab
-        if (entry.tocHeadingPath) {
-          const node = tree.getNodeAtPath(entry.tocHeadingPath);
-          if (node) layer.tocHeadingId = node.id;
-        }
-      }
-
-      // Restore the active tab live
-      const activeEntry = entries.find((e) => e.active) ?? entries[0];
-      if (!activeEntry) return;
-
-      // Lock the ToC heading BEFORE any re-render so that
-      // MutationObserver-triggered refresh() respects it.
-      let tocNode;
-      if (activeEntry.tocHeadingPath && toc) {
-        tocNode = this.editor.syntaxTree.getNodeAtPath(activeEntry.tocHeadingPath);
-        if (tocNode) {
-          toc.programmaticScroll = true;
-          toc.lockedHeadingId = tocNode.id;
-          toc.setActiveLink(tocNode.id);
-        }
-      }
-
-      // The active tab's file was loaded with its cursor at the saved
-      // path and the view scrolled to it.
-      requestAnimationFrame(() => {
-        if (toc) {
-          toc.programmaticScroll = false;
-        }
-      });
-    };
-
-    requestAnimationFrame(tryRestore);
   }
 
   /**
@@ -590,191 +336,123 @@ class App extends AppData {
   }
 
   /**
-   * Loads a file into the current (active) tab, replacing its content
-   * without creating a new tab, with the cursor at the path given, if any,
-   * and the block it is in at the top of the view.
-   * @param {string} filePath
-   * @param {string} content
-   * @param {number[]} [cursorPath]
+   * Does what one of the backend's document menu actions asks, after those
+   * that came before it, and answers the backend with what it gave once it
+   * has.
+   * @param {(detail: DocumentRequest) => unknown} action
+   * @param {DocumentRequest} detail
    */
-  async loadIntoCurrentTab(filePath, content, cursorPath) {
-    if (!this.editor || !this.tabBar?.activeTabId) return;
-
-    this.tabBar.updateTabPath(this.tabBar.activeTabId, filePath);
-
-    this.editor.currentFilePath = filePath;
-    await this.editor.loadMarkdown(content, cursorPath);
-    if (cursorPath) this.scrollToCursor();
-
-    this.editor.updateWindowTitle();
-
-    this.notifyOpenFiles();
+  answerDocumentAction(action, detail) {
+    this.queueFileAction(async () => {
+      let answer;
+      try {
+        answer = await action(detail);
+      } finally {
+        pageToBackendBridge.answerDocumentRequest(detail.request, answer);
+      }
+    });
   }
 
   /**
-   * Creates a new tab and loads content into it, with the cursor at the
-   * path given, if any, and the block it is in at the top of the view.
-   * @param {string | undefined} filePath
-   * @param {string} content
-   * @param {number[]} [cursorPath]
+   * `document:open`: loads content into the document, from a file or none,
+   * in the view given, with the cursor at the cursor path given, if any,
+   * and the block it is in at the top of the view, and with the table of
+   * contents at the heading path given, if any.
+   * @param {DocumentRequest} detail
    */
-  async createNewTab(filePath, content, cursorPath) {
-    if (!this.editor || !this.tabBar) return;
-
-    // Move the shown document's presentation layer out of the way, which
-    // the new tab's document starts in the view of
-    const viewMode = this.editor.viewMode;
-    this.shownLayer?.hide();
-
-    const tabId = this.nextTabId();
-    this.tabBar.addTab(tabId, filePath, true);
-
-    // Give this tab's document a presentation layer, and show it
-    const added = await this.addLayer(tabId, this.placeWrapper(), viewMode);
-    this.showLayer(added);
-
-    // Load the new content into the editor
-    this.editor.currentFilePath = filePath;
-    await this.editor.loadMarkdown(content, cursorPath);
-
-    // Have the document's ToC pick up the freshly rendered content.
-    added.toc.resume();
-
-    // Reset scroll for the new tab
-    added.scrollContainer.scrollTop = 0;
-    if (cursorPath) this.scrollToCursor();
-
-    this.editor.updateWindowTitle();
-
-    this.notifyOpenFiles();
-  }
-
-  /**
-   * Switches to a different tab: shows the presentation layer of its
-   * document, and moves the one that is shown out of the way.
-   * @param {string} tabId
-   */
-  switchToTab(tabId) {
-    if (!this.editor || !this.tabBar) return;
-    if (tabId === this.tabBar.activeTabId) {
-      // Already on this tab: just ensure the ToC is up to date with
-      // the document (needed after multi-file restore).
-      this.shownLayer?.toc.resume();
-      return;
-    }
-
-    const layer = this.layers.get(tabId);
+  async openDocument({ filePath, content, cursorPath, tocHeadingPath, viewMode }) {
+    const layer = this.shownLayer;
     if (!layer) return;
-
-    this.tabBar.setActiveTab(tabId);
-    this.showLayer(layer);
-
-    this.scheduleNotifyOpenFiles();
+    const { editor, toc } = layer;
+    if (viewMode && editor.viewMode !== viewMode) await editor.setViewMode(viewMode);
+    if (filePath) editor.currentFilePath = filePath;
+    await editor.loadMarkdown(content ?? ``, cursorPath ?? undefined);
+    toc.resume();
+    const heading = tocHeadingPath ? editor.syntaxTree?.getNodeAtPath(tocHeadingPath) : undefined;
+    if (heading) {
+      toc.programmaticScroll = true;
+      toc.lockedHeadingId = heading.id;
+      toc.setActiveLink(heading.id);
+      requestAnimationFrame(() => {
+        toc.programmaticScroll = false;
+      });
+    }
+    if (cursorPath) this.scrollToCursor();
+    editor.updateWindowTitle();
+    this.reportDocument();
   }
 
   /**
-   * Closes a tab. If the document has unsaved changes, prompts the
-   * user to save, discard, or cancel before closing.
-   * If it's the last tab, resets to a fresh untitled document.
-   * @param {string} tabId
+   * `document:hiding`: the page is about to be hidden. Any open dialog is
+   * closed without applying it, the document is reported with where it is
+   * at, and the answer is the search bar's state, for the document shown
+   * next.
+   * @returns {SearchBarState | undefined}
    */
-  async closeTab(tabId) {
-    if (!this.tabBar || !this.editor) return;
-
-    const tab = this.tabBar.tabs.find((t) => t.id === tabId);
-    if (!tab) return;
-
-    // Check whether this tab's document has unsaved changes, which its
-    // own editor knows.
-    const isActive = tabId === this.tabBar.activeTabId;
-    const isModified = this.layers.get(tabId)?.editor.hasUnsavedChanges ?? false;
-
-    if (isModified && pageToBackendBridge) {
-      // If we're closing a background tab, switch to it first so
-      // the user can see what they're being asked about.
-      if (!isActive) {
-        this.switchToTab(tabId);
+  hidingDocument() {
+    for (const dialog of document.querySelectorAll(`dialog[open]`)) {
+      dialog.dispatchEvent(new Event(`cancel`, { cancelable: true }));
+      if (/** @type {HTMLDialogElement} */ (dialog).open) {
+        /** @type {HTMLDialogElement} */ (dialog).close();
       }
-
-      const { action } = await pageToBackendBridge.confirmClose();
-
-      if (action === `cancel`) return;
-
-      if (action === `save`) {
-        const content = this.editor.getMarkdown();
-        const result = await pageToBackendBridge.saveFile(content);
-        if (!result.success) return; // save dialog was cancelled
-      }
-      // 'discard' falls through to the removal below
     }
-
-    // Take the presentation layer of the tab's document off the page
-    const viewMode = this.editor.viewMode;
-    this.removeLayer(tabId);
-
-    // Re-check active state: it may have changed if we switched above
-    const wasActive = tabId === this.tabBar.activeTabId;
-    this.tabBar.removeTab(tabId);
-
-    if (this.tabBar.tabs.length === 0) {
-      // Last tab was closed: create a fresh untitled tab
-      const newId = this.nextTabId();
-      this.tabBar.addTab(newId, undefined, true);
-
-      // Give the fresh tab's document a presentation layer, and show it
-      const added = await this.addLayer(newId, this.placeWrapper(), viewMode);
-      this.showLayer(added);
-
-      this.editor.reset();
-      added.toc.resume();
-    } else if (wasActive && this.tabBar.activeTabId) {
-      // removeTab already picked a new active tab; show its document
-      const next = this.layers.get(this.tabBar.activeTabId);
-      if (next) this.showLayer(next);
-    }
-
-    this.notifyOpenFiles();
+    this.reportDocument();
+    return this.searchBar?.state();
   }
 
   /**
-   * Sends the list of open files to the main process once the page has
-   * been drawn, once for all the calls made before then.
+   * `document:shown`: the page has been shown. It takes the search bar's
+   * state of the document shown before, and puts the keyboard focus and the
+   * selection back in the editor once the page has been drawn.
+   * @param {DocumentRequest} detail
    */
-  scheduleNotifyOpenFiles() {
-    if (this.notifyScheduled) return;
-    this.notifyScheduled = true;
+  shownDocument({ search }) {
+    this.searchBar?.applyState(search);
+    this.shownLayer?.show();
+    this.scheduleReport();
+  }
+
+  /**
+   * `document:closing`: the document is closing and its window is about to
+   * be destroyed. The page's presentation layer is taken apart: its table
+   * of contents, its button bar and its editor stop.
+   */
+  closingDocument() {
+    const layer = this.shownLayer;
+    this.shownLayer = undefined;
+    layer?.destroy();
+  }
+
+  /**
+   * Reports the document to the backend once the page has been drawn, once
+   * for all the calls made before then.
+   */
+  scheduleReport() {
+    if (this.reportScheduled) return;
+    this.reportScheduled = true;
     requestAnimationFrame(() =>
       setTimeout(() => {
-        this.notifyScheduled = false;
-        this.notifyOpenFiles();
+        this.reportScheduled = false;
+        this.reportDocument();
       }),
     );
   }
 
   /**
-   * Sends the current list of open files to the main process
-   * so the View menu can be rebuilt.  Includes cursor position and
-   * content hash for session restore.
+   * Reports the document to the backend: its file path, whether it has
+   * unsaved changes, its view, and where it is at, for the tab bar, the
+   * View menu and the saved session.
+   * @returns {Promise<unknown> | undefined}
    */
-  notifyOpenFiles() {
-    if (!this.tabBar || !pageToBackendBridge) return;
-
-    const labels = getDisambiguatedLabels(this.tabBar.tabs);
-
-    const files = this.tabBar.tabs.map((tab) => ({
-      id: tab.id,
-      filePath: tab.filePath,
-      label: labels.get(tab.id) ?? tab.label,
-      active: tab.active,
-      cursorOffset: 0,
-      contentHash: 0,
-      scrollTop: 0,
-      cursorPath: /** @type {number[] | undefined} */ (undefined),
-      tocHeadingPath: /** @type {number[] | undefined} */ (undefined),
-      ...this.layers.get(tab.id)?.place(),
-    }));
-
-    return pageToBackendBridge.notifyOpenFiles(files);
+  reportDocument() {
+    const layer = this.shownLayer;
+    if (!layer) return;
+    return pageToBackendBridge.reportDocument({
+      filePath: layer.editor.currentFilePath,
+      unsaved: layer.editor.hasUnsavedChanges,
+      viewMode: layer.editor.viewMode,
+      position: layer.place() ?? null,
+    });
   }
 
   /**
@@ -794,7 +472,7 @@ class App extends AppData {
       getViewMode: () => this.editor?.viewMode ?? `writing`,
       setViewMode: async (/** @type {string} */ mode) => {
         await this.editor?.setViewMode(/** @type {ViewMode} */ (mode));
-        this.setViewMode(mode);
+        this.setViewMode();
       },
       setUnsavedChanges: (v) => this.editor?.setUnsavedChanges(v),
       placeCursorAtNode: (/** @type {string} */ nodeId, /** @type {number} */ offset) => {
@@ -814,7 +492,19 @@ class App extends AppData {
         clearTimeout(this.cursorDebounce);
         this.cursorDebounce = undefined;
       }
-      return this.notifyOpenFiles();
+      return this.reportDocument();
+    };
+
+    // Expose how the document is, which the backend asks before it loads a
+    // file into it and before it closes it: whether it has no content, and
+    // whether it has unsaved changes.
+    /** @type {any} */ (window).__documentState = () => {
+      const editor = this.editor;
+      if (!editor) return null;
+      return {
+        empty: editor.getMarkdown().trim() === ``,
+        unsaved: editor.hasUnsavedChanges,
+      };
     };
 
     // Expose file path and cursor info as globals so integration tests

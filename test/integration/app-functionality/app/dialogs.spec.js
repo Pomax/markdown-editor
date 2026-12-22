@@ -9,25 +9,34 @@
  * filters, the chosen file opened, a cancelled dialog changing nothing).
  * Message boxes, the page's own `confirm` included, are recorded and
  * answered from a stub set with `setMessageBoxResponse`: the unsaved
- * changes box, About, `confirm`'s answer, and the box shown when
- * shrinking a table would drop data. The close tests each launch an app
- * of their own and close it through the normal close flow: the open files
- * are saved, the unsaved-changes box's three answers have their outcomes,
- * and a page too busy to answer does not keep the window open or the box
- * from showing.
+ * changes box shown when an unsaved tab is closed, and its answers, About,
+ * `confirm`'s answer, and the box shown when shrinking a table would drop
+ * data. The close tests each launch an app of their own and close it
+ * through the normal close flow: the open files are saved, also when the
+ * page does not answer, the unsaved-changes box's three answers have their
+ * outcomes, and a page too busy to answer does not keep the window open or
+ * the box from showing. The launch tests start the app again beside the
+ * running one: its files open in the running app, each in a tab, or in the
+ * tab that has the file already.
  */
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { TEST_APP_BINARY } from '../../../../scripts/build-test-app.js';
 import {
+  SHOWN_DOCUMENT,
+  activeTabLabel,
   clickInEditor,
   closeApp,
   launchApp,
   loadContent,
+  newDocument,
   projectRoot,
   setWritingView,
   tabLabels,
+  windowsBesideDocuments,
 } from '../../test-utils.js';
 
 const TABLE_SHRINK_MESSAGE = `Reducing the table size will remove data from the deleted rows or columns. Continue?`;
@@ -48,9 +57,6 @@ let page;
 test.beforeAll(async () => {
   ({ app, page } = await launchApp());
   await page.waitForSelector(`.editor`);
-  // The app answers the page's dialogs itself; with a listener present,
-  // Playwright does not dismiss them before the app's answer arrives.
-  page.on(`dialog`, () => {});
 });
 
 test.afterAll(async () => {
@@ -82,18 +88,19 @@ function save(content) {
 }
 
 /**
- * @returns {Promise<{success: boolean, content?: string, filePath?: string, message?: string}>}
+ * Uses File > Load..., and waits for its dialog to be recorded.
  */
-function load() {
-  return page.evaluate(async () => {
-    const api = window.pageToBackendBridge;
-    if (!api) throw new Error(`pageToBackendBridge missing`);
-    const result = await api.loadFile();
-    if (result?.success && result.content !== undefined) {
-      document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-    }
-    return result;
-  });
+async function load() {
+  const before = (await app.fileDialogs()).length;
+  await app.menu.click([`File`, `Load...`]);
+  await expect.poll(async () => (await app.fileDialogs()).length).toBe(before + 1);
+}
+
+/**
+ * @returns {Promise<string | undefined>} The active document's file path.
+ */
+async function activeFilePath() {
+  return (await app.documentsState()).find((document) => document.active)?.filePath;
 }
 
 /**
@@ -104,17 +111,6 @@ function recentFiles() {
     const api = window.pageToBackendBridge;
     if (!api) throw new Error(`pageToBackendBridge missing`);
     return api.getRecentFiles();
-  });
-}
-
-/**
- * @returns {Promise<{action: string}>}
- */
-function confirmClose() {
-  return page.evaluate(() => {
-    const api = window.pageToBackendBridge;
-    if (!api) throw new Error(`pageToBackendBridge missing`);
-    return api.confirmClose();
   });
 }
 
@@ -136,7 +132,7 @@ async function shrinkTableToOneRow() {
   );
   await setWritingView(page);
   await clickInEditor(page, page.locator(`[data-node-id].md-table`));
-  await page.locator(`[data-button-id="table"]`).click();
+  await page.locator(`${SHOWN_DOCUMENT} [data-button-id="table"]`).click();
   await page.locator(`.table-dialog`).waitFor();
   await page.fill(`#table-rows`, `1`);
   await page.locator(`.table-btn--insert`).click();
@@ -225,10 +221,9 @@ test(`Save writes to the current file without a dialog`, async ({}, testInfo) =>
 test(`Load records the dialog and opens the chosen file`, async () => {
   await app.setFileDialogResult(loremPath);
 
-  const result = await load();
-  expect(result.success).toBe(true);
-  expect(result.filePath).toBe(path.toNamespacedPath(fs.realpathSync.native(loremPath)));
-  expect(result.content).toBe(loremContent);
+  await load();
+  await expect.poll(activeFilePath).toBe(path.toNamespacedPath(fs.realpathSync.native(loremPath)));
+  await expect.poll(() => activeTabLabel(app)).toBe(`lorem.md`);
 
   const dialogs = await app.fileDialogs();
   const last = dialogs[dialogs.length - 1];
@@ -247,15 +242,16 @@ test(`Load records the dialog and opens the chosen file`, async () => {
 test(`a cancelled Load changes nothing`, async () => {
   await app.setFileDialogResult(loremPath);
   await load();
+  await expect.poll(() => activeTabLabel(app)).toBe(`lorem.md`);
   const recentBefore = await recentFiles();
+  const documentsBefore = await app.documentsState();
 
   await app.setFileDialogResult(null);
-  const result = await load();
-  expect(result.success).toBe(false);
-  expect(result.message).toBe(`Load canceled`);
+  await load();
 
   const recentAfter = await recentFiles();
   expect(recentAfter.files).toEqual(recentBefore.files);
+  expect(await app.documentsState()).toEqual(documentsBefore);
 });
 
 test(`Browse for image records the dialog and returns the chosen path`, async ({}, testInfo) => {
@@ -281,10 +277,14 @@ test(`Browse for image records the dialog and returns the chosen path`, async ({
   expect(last.properties).toEqual([`openFile`]);
 });
 
-test(`confirmClose records the unsaved-changes box with its options`, async () => {
+test(`closing an unsaved tab records the unsaved-changes box with its options`, async () => {
+  await newDocument(app);
+  const tabCount = (await tabLabels(app)).length;
+  const boxCount = await messageBoxCount();
+  await setUnsaved(true);
   await app.setMessageBoxResponse(2);
-  const result = await confirmClose();
-  expect(result.action).toBe(`cancel`);
+  await app.menu.click([`File`, `Close`]);
+  await expect.poll(messageBoxCount).toBe(boxCount + 1);
 
   const boxes = await app.messageBoxes();
   const last = boxes[boxes.length - 1];
@@ -294,38 +294,44 @@ test(`confirmClose records the unsaved-changes box with its options`, async () =
   expect(last.buttons).toEqual([`Save`, `Discard`, `Cancel`]);
   expect(last.defaultId).toBe(0);
   expect(last.cancelId).toBe(2);
+  expect((await tabLabels(app)).length).toBe(tabCount);
+
+  await app.setMessageBoxResponse(1);
+  await app.menu.click([`File`, `Close`]);
+  await expect.poll(async () => (await tabLabels(app)).length).toBe(tabCount - 1);
 });
 
-test(`confirmClose maps each button to its action`, async () => {
-  const cases = [
-    [0, `save`],
-    [1, `discard`],
-    [2, `cancel`],
-  ];
-  for (const [response, action] of cases) {
-    await app.setMessageBoxResponse(/** @type {number} */ (response));
-    const result = await confirmClose();
-    expect(result.action).toBe(action);
-  }
+test(`closing an unsaved tab and choosing Save writes it where chosen and closes the tab`, async ({}, testInfo) => {
+  const target = testInfo.outputPath(`saved-on-tab-close`);
+  await newDocument(app);
+  const tabCount = (await tabLabels(app)).length;
+  await page.evaluate(async (text) => {
+    await window.editorAPI?.setContent(text);
+  }, CHANGED);
+  await setUnsaved(true);
+  await app.setFileDialogResult(target);
+  await app.setMessageBoxResponse(0);
+  await app.menu.click([`File`, `Close`]);
+  await expect.poll(async () => (await tabLabels(app)).length).toBe(tabCount - 1);
+  expect(fs.readFileSync(`${target}.md`, `utf-8`)).toBe(`${CHANGED}\n`);
 });
 
 test(`an unsaved tab stays on Cancel and closes on Discard`, async () => {
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
-  await page.waitForTimeout(300);
+  await newDocument(app);
   const tabCount = async () => (await tabLabels(app)).length;
   const countBefore = await tabCount();
 
   await setUnsaved(true);
   await app.setMessageBoxResponse(2);
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
-  await page.waitForTimeout(300);
+  const boxes = await messageBoxCount();
+  await app.menu.click([`File`, `Close`]);
+  await expect.poll(messageBoxCount).toBe(boxes + 1);
   expect(await tabCount()).toBe(countBefore);
 
   await setUnsaved(true);
   await app.setMessageBoxResponse(1);
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:close`)));
-  await page.waitForTimeout(300);
-  expect(await tabCount()).toBe(countBefore - 1);
+  await app.menu.click([`File`, `Close`]);
+  await expect.poll(tabCount).toBe(countBefore - 1);
 });
 
 test(`About shows its texts and Visit GitHub opens the repository`, async () => {
@@ -496,6 +502,113 @@ test(`closing while the page is busy closes the window without waiting for the p
   await keepPageBusy(page);
   await app.requestClose({ testing: false });
   await expect.poll(() => windowOpen(app), { timeout: 2000 }).toBe(false);
+});
+
+test(`closing with no unsaved changes closes the window without asking`, async ({}, testInfo) => {
+  const filePath = testInfo.outputPath(`unchanged.md`);
+  fs.writeFileSync(filePath, loremContent);
+  await closeApp(app);
+  ({ app, page } = await launchApp([filePath]));
+  await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
+  await app.setMessageBoxResponse(2);
+  await app.requestClose({ testing: false });
+  await expect.poll(() => windowOpen(app)).toBe(false);
+  expect(fs.readFileSync(filePath, `utf-8`)).toBe(loremContent);
+});
+
+/** launchApp's settings folder for this spec, which makes its apps one instance. */
+const SETTINGS_DIR = path.join(
+  projectRoot,
+  `test-results`,
+  `settings`,
+  path.basename(import.meta.filename),
+);
+
+/**
+ * Starts the app a second time with a file, beside the one the spec has
+ * running, and waits for that second process to exit.
+ * @param {string} filePath
+ * @returns {Promise<number|null>} The second process's exit code.
+ */
+function launchAgain(filePath) {
+  const child = spawn(TEST_APP_BINARY, [filePath], {
+    env: { ...process.env, TESTING: `1`, TESTING_SETTINGS_DIR: SETTINGS_DIR },
+    stdio: `ignore`,
+    windowsHide: true,
+  });
+  return new Promise((resolve, reject) => {
+    child.once(`error`, reject);
+    child.once(`exit`, resolve);
+  });
+}
+
+test(`a second launch hands its file to the running app, which opens it in a tab, and exits`, async ({}, testInfo) => {
+  const first = testInfo.outputPath(`first.md`);
+  const second = testInfo.outputPath(`second.md`);
+  fs.writeFileSync(first, loremContent);
+  fs.writeFileSync(second, loremContent);
+  await closeApp(app);
+  ({ app, page } = await launchApp([first]));
+  await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
+  expect(await launchAgain(second)).toBe(0);
+  await expect.poll(() => tabLabels(app)).toEqual([`first.md`, `second.md`]);
+  await expect.poll(() => activeTabLabel(app)).toBe(`second.md`);
+  expect(await windowsBesideDocuments(app)).toBe(1);
+});
+
+test(`two files opened one right after the other each get a tab`, async ({}, testInfo) => {
+  const [first, second, third] = [`first.md`, `second.md`, `third.md`].map((name) => {
+    const filePath = testInfo.outputPath(name);
+    fs.writeFileSync(filePath, loremContent);
+    return filePath;
+  });
+  await closeApp(app);
+  ({ app, page } = await launchApp([first]));
+  await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
+  expect(await Promise.all([launchAgain(second), launchAgain(third)])).toEqual([0, 0]);
+  await expect
+    .poll(async () => (await tabLabels(app)).toSorted())
+    .toEqual([`first.md`, `second.md`, `third.md`]);
+});
+
+test(`opening a file that is already open in a background tab switches to that tab`, async ({}, testInfo) => {
+  const first = testInfo.outputPath(`first.md`);
+  const second = testInfo.outputPath(`second.md`);
+  fs.writeFileSync(first, loremContent);
+  fs.writeFileSync(second, loremContent);
+  await closeApp(app);
+  ({ app, page } = await launchApp([first]));
+  await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
+  expect(await launchAgain(second)).toBe(0);
+  await expect.poll(() => activeTabLabel(app)).toBe(`second.md`);
+  expect(await launchAgain(first)).toBe(0);
+  await expect.poll(() => activeTabLabel(app)).toBe(`first.md`);
+  expect(await tabLabels(app)).toEqual([`first.md`, `second.md`]);
+});
+
+test(`the session is saved when the page does not answer`, async ({}, testInfo) => {
+  const first = testInfo.outputPath(`first.md`);
+  const second = testInfo.outputPath(`second.md`);
+  fs.writeFileSync(first, loremContent);
+  fs.writeFileSync(second, loremContent);
+  await closeApp(app);
+  ({ app, page } = await launchApp([first]));
+  await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
+  expect(await launchAgain(second)).toBe(0);
+  await expect.poll(() => tabLabels(app)).toEqual([`first.md`, `second.md`]);
+  await page.waitForTimeout(600);
+  await app.settings.set(`openFiles`, []);
+
+  await keepPageBusy(page);
+  await app.requestClose({ testing: false });
+  await expect.poll(() => windowOpen(app), { timeout: 2000 }).toBe(false);
+  await closeApp(app);
+
+  ({ app, page } = await launchApp());
+  const saved = await app.settings.get(`openFiles`);
+  expect(saved.map((/** @type {any} */ entry) => entry.filePath)).toEqual(
+    [first, second].map((filePath) => path.toNamespacedPath(fs.realpathSync.native(filePath))),
+  );
 });
 
 test(`an app started while another one is still closing starts, with its file`, async ({}, testInfo) => {

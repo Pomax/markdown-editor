@@ -147,8 +147,7 @@ fn devtools_open(app: &AppHandle) -> bool {
             return devtools_front_end_listed(&port);
         }
     }
-    app.get_webview_window("main")
-        .is_some_and(|window| window.is_devtools_open())
+    crate::active_document_window(app).is_some_and(|window| window.is_devtools_open())
 }
 
 /// Whether the DevTools endpoint on the port lists a target whose URL is
@@ -286,24 +285,30 @@ pub fn start(app: AppHandle) {
 }
 
 /// Handles a hook that waits for the page or the main thread, which runs
-/// on a thread of its own so other hooks can be answered meanwhile.
+/// on a thread of its own so other hooks can be answered meanwhile. A
+/// script is evaluated in the window whose label is given, or with none in
+/// the active document's window.
 fn waiting_hook(app: &AppHandle, method: &str, params: &Value) -> Result<Value, String> {
     if method == "input" {
         return run_input(app, params);
     }
     if method == "windowState" {
-        return window_state_on_main_thread(app);
+        let label = params
+            .get("window")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        return window_state_on_main_thread(app, label);
     }
     if method == "bars.pointer" {
         return bars_pointer(app, params);
     }
-    let label = params
-        .get("window")
-        .and_then(Value::as_str)
-        .unwrap_or("main");
-    let window = app
-        .get_webview_window(label)
-        .ok_or_else(|| format!("the app has no {label} window"))?;
+    let window = match params.get("window").and_then(Value::as_str) {
+        Some(label) => app
+            .get_webview_window(label)
+            .ok_or_else(|| format!("the app has no {label} window"))?,
+        None => crate::active_document_window(app)
+            .ok_or_else(|| "the app has no document window".to_string())?,
+    };
     let expression = params
         .get("expression")
         .and_then(Value::as_str)
@@ -366,8 +371,10 @@ fn run_input(_app: &AppHandle, _params: &Value) -> Result<Value, String> {
 fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
     match method {
         "windowCount" => json!(app.webview_windows().len()),
+        "windowLabels" => json!(app.webview_windows().into_keys().collect::<Vec<_>>()),
+        "spareReady" => json!(crate::documents::spare_ready()),
         "setWindowBounds" => {
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::application_window(app) {
                 set_window_bounds(&window, params.get("bounds").unwrap_or(&Value::Null));
             }
             json!(true)
@@ -380,11 +387,12 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
             if params.get("testing").and_then(Value::as_bool) == Some(false) {
                 crate::use_close_flow();
             }
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::application_window(app) {
                 let _ = window.close();
             }
             json!(true)
         }
+        "documents.state" => crate::documents::describe(app),
         "saveOpenFiles" => {
             crate::ipc_handler::save_open_files(app);
             json!(true)
@@ -416,7 +424,7 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
             json!(true)
         }
         "close" => {
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::application_window(app) {
                 let _ = window.close();
             }
             json!(true)
@@ -507,9 +515,13 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
                 .cloned()
                 .unwrap_or_else(|| json!({ "x": 0, "y": 0 }));
             let payload = json!({ "paths": paths, "position": position });
-            json!(app.emit("tauri://drag-drop", payload).is_ok())
+            json!(crate::active_document_window(app).is_some_and(|window| {
+                window
+                    .emit_to(window.label(), "tauri://drag-drop", payload)
+                    .is_ok()
+            }))
         }
-        "webviewSettings" => match app.get_webview_window("main") {
+        "webviewSettings" => match crate::active_document_window(app) {
             Some(window) => crate::webview_settings::describe_settings(&window),
             None => Value::Null,
         },
@@ -534,7 +546,7 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::active_document_window(app) {
                 let state = app.state::<crate::ipc_handler::WebContentsState>();
                 crate::ipc_handler::emit_menu_action(&window, state.inner(), action, args);
             }
@@ -550,15 +562,18 @@ fn is_seen(window: &tauri::WebviewWindow) -> bool {
     !cfg!(target_os = "macos") && window.is_visible().unwrap_or(false)
 }
 
-/// The main window's state, or null with no window, read on the main
-/// thread, where `outer_rect` asks GTK for the window's frame as it is now.
-fn window_state_on_main_thread(app: &AppHandle) -> Result<Value, String> {
+/// The state of the window with a label, or with none the main window's, or
+/// null with no such window, read on the main thread, where `outer_rect`
+/// asks GTK for the window's frame as it is now.
+fn window_state_on_main_thread(app: &AppHandle, label: Option<String>) -> Result<Value, String> {
     let handle = app.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {
-        let state = handle
-            .get_webview_window("main")
-            .map_or(Value::Null, |window| window_state(&handle, &window));
+        let window = match &label {
+            Some(label) => handle.get_webview_window(label),
+            None => crate::application_window(&handle),
+        };
+        let state = window.map_or(Value::Null, |window| window_state(&handle, &window));
         let _ = sender.send(state);
     })
     .map_err(|error| error.to_string())?;
@@ -629,7 +644,7 @@ fn set_window_bounds(window: &tauri::WebviewWindow, bounds: &Value) {
 /// marked maximized instead, as the tracker keeps a saved maximized state
 /// for when the window is shown, and its bounds are saved.
 fn maximize(app: &AppHandle) {
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = crate::application_window(app) else {
         return;
     };
     if is_seen(&window) {
@@ -656,6 +671,13 @@ fn respond(id: &Value, result: Value) {
 /// Writes one tagged reply line that fails the request to stdout.
 fn respond_error(id: &Value, error: &str) {
     write_reply(json!({ "id": id, "error": error }));
+}
+
+/// Writes one tagged line to stdout that names the window of the document
+/// that has just become the visible one, which the test harness attaches
+/// to.
+pub fn announce_active(window: &str) {
+    write_reply(json!({ "event": "active", "window": window }));
 }
 
 /// Writes a reply to stdout as one tagged line.

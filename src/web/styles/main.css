@@ -141,13 +141,6 @@ html, body {
     flex: 1;
     display: flex;
     overflow: hidden;
-
-    /* The document of a tab that is not showing, with all that is its own. */
-    &.tab-hidden {
-        position: fixed;
-        inset: 0;
-        transform: translateX(-100%);
-    }
 }
 
 .document-area {

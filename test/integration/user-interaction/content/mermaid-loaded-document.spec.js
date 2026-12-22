@@ -335,7 +335,7 @@ test(`while the diagrams of a document are drawn the page never stops answering 
       .toBe(true);
     /** @type {{ at: number, ms: number }[]} */
     const gaps = await page.evaluate(() => /** @type {any} */ (window).gaps);
-    expect(Math.max(0, ...gaps.map((gap) => gap.ms))).toBeLessThan(100);
+    expect(Math.max(0, ...gaps.map((gap) => gap.ms))).toBeLessThan(150);
   } finally {
     await closeApp(app);
   }

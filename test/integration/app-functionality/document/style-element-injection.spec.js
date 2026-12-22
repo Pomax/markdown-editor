@@ -14,6 +14,7 @@ import {
   defocusEditor,
   launchApp,
   loadContent,
+  newDocument,
   setSourceView,
   setWritingView,
 } from '../../test-utils.js';
@@ -349,8 +350,7 @@ test.describe(`document style blocks apply to their own document only, and win`,
     await loadContent(page, `# One\n\n<style>\nimg { --tab: one; }\n</style>\n\n![a](a.png)`);
     await setWritingView(page);
 
-    await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
-    await page.waitForTimeout(300);
+    await newDocument(app);
     await page.evaluate(() =>
       window.editorAPI?.setContent(
         `# Two\n\n<style>\nimg { --tab: two; }\n</style>\n\n![b](b.png)`,

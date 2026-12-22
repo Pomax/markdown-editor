@@ -10,7 +10,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, loadContent, projectRoot } from '../../test-utils.js';
+import {
+  closeApp,
+  launchApp,
+  loadContent,
+  projectRoot,
+  windowsBesideDocuments,
+} from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
@@ -91,7 +97,7 @@ test(`window.open of an https URL opens no window and reaches the system browser
   await app.recordOpenedUrls();
   await page.evaluate(() => window.open(`https://example.com/`, `_blank`));
   await page.waitForTimeout(300);
-  expect(await app.windowCount()).toBe(1);
+  expect(await windowsBesideDocuments(app)).toBe(1);
   expect(await app.openedUrl()).toBe(`https://example.com/`);
 });
 

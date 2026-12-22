@@ -17,7 +17,7 @@ import {
   loadContent,
   tabLabels,
 } from '../integration/test-utils.js';
-import { clientPoint, runner } from './runner.js';
+import { clientPoint, menuState, runner } from './runner.js';
 
 test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
 
@@ -115,16 +115,11 @@ async function start(view, markdown) {
 }
 
 /**
- * The menu state the runner reads: whether the menu bar is active, and
- * the shown labels of the open popup menu's items.
+ * The app's menu state.
  * @returns {{ active: boolean, items: string[] | null }}
  */
 function menu() {
-  const state = runner(`menu`, app.pid);
-  const items = state.items?.map((/** @type {string} */ item) =>
-    item.replace(/&/g, ``).split(`\t`)[0].trim(),
-  );
-  return { active: state.active, items: items ?? null };
+  return menuState(app);
 }
 
 /**

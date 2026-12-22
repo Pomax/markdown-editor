@@ -54,8 +54,6 @@ export class Editor extends EditorData {
    * @type {[string, EventListener, boolean][]}
    */
   documentHandlers = [];
-  /** Whether the page shows the editor's document. */
-  shown = true;
   /**
    * Takes the focus off the page when the space around it in its scroll
    * container is pressed.
@@ -76,13 +74,12 @@ export class Editor extends EditorData {
    * Sets the path of the document the editor holds, and points the page's
    * `<base>` at the document's folder through the media protocol, so the
    * page resolves every relative URL against that folder. With no path, or
-   * one that names no local file, the page has no `<base>`. An editor whose
-   * document the page does not show leaves the `<base>` as it is.
+   * one that names no local file, the page has no `<base>`.
    * @param {string | undefined} filePath
    */
   set currentFilePath(filePath) {
     this.#filePath = filePath;
-    if (this.shown) this.applyBase();
+    this.applyBase();
   }
 
   /**
@@ -317,25 +314,6 @@ export class Editor extends EditorData {
   }
 
   /**
-   * Makes the editor's document the one the page shows, or one of those it
-   * does not show. The one shown has the page's `<base>`, the window's
-   * title and the app's unsaved mark, and handles the events of its
-   * container; the others leave those as they are.
-   * @param {boolean} shown
-   */
-  setShown(shown) {
-    if (shown === this.shown) return;
-    this.shown = shown;
-    if (!shown) {
-      this.detachContainerListeners();
-      return;
-    }
-    this.attachContainerListeners();
-    this.applyBase();
-    this.setUnsavedChanges(this.hasUnsavedChanges);
-  }
-
-  /**
    * Returns the SyntaxNode that the tree cursor currently points at.
    * When the cursor is inside inline formatting, this returns the
    * inline child node.
@@ -524,21 +502,19 @@ export class Editor extends EditorData {
 
   /**
    * Places the DOM cursor at the position described by
-   * `this.syntaxTree.treeCursor`, when the page shows the editor's
-   * document: the page has one selection, which is the shown document's.
+   * `this.syntaxTree.treeCursor`.
    */
   placeCursor() {
-    if (this.shown) this.cursorManager.placeCursor();
+    this.cursorManager.placeCursor();
   }
 
   /**
-   * Rebuilds the DOM selection from the tree's treeRange (if set), when
-   * the page shows the editor's document.
+   * Rebuilds the DOM selection from the tree's treeRange (if set).
    * Called after operations (e.g. view-mode switch) that destroy and
    * re-create the DOM so the user's selection is visually restored.
    */
   placeSelection() {
-    if (this.shown) this.cursorManager.placeSelection();
+    this.cursorManager.placeSelection();
   }
 
   /**
@@ -1576,21 +1552,21 @@ export class Editor extends EditorData {
    */
   setUnsavedChanges(hasChanges) {
     this.hasUnsavedChanges = hasChanges;
-    if (pageToBackendBridge && this.shown) {
+    if (pageToBackendBridge) {
       pageToBackendBridge.setUnsavedChanges(hasChanges);
     }
     this.updateWindowTitle();
   }
 
   /**
-   * Updates the window title to reflect the current state, when the page
-   * shows the editor's document. Dispatches an 'editor:fileStateChanged'
-   * event from the editor's container for other components.
+   * Updates the window title to reflect the current state. Dispatches an
+   * 'editor:fileStateChanged' event from the editor's container for other
+   * components.
    */
   updateWindowTitle() {
     const fileName = this.currentFilePath ? this.currentFilePath.split(/[\\/]/).pop() : `Untitled`;
     const modified = this.hasUnsavedChanges ? ` •` : ``;
-    if (this.shown) document.title = `${fileName}${modified} - Markdown Editor`;
+    document.title = `${fileName}${modified} - Markdown Editor`;
 
     this.container.dispatchEvent(
       new CustomEvent(`editor:fileStateChanged`, {

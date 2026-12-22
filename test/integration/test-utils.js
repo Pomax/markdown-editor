@@ -67,11 +67,10 @@ const TAB_BAR_HEIGHT = 32;
 export const VIEWPORT = { width: 1920, height: 1280 - TOP_ROW_HEIGHT - TAB_BAR_HEIGHT };
 
 /**
- * Selects the wrapper of the document of the tab that shows. Each open tab
- * has a wrapper, with its document's page, table of contents and toolbar
- * inside it.
+ * Selects the wrapper of the document in a document's page, with the
+ * document's page, table of contents and toolbar inside it.
  */
-export const SHOWN_DOCUMENT = `.content-wrapper:not(.tab-hidden)`;
+export const SHOWN_DOCUMENT = `.content-wrapper`;
 
 /**
  * A script that records, in `window.firstDraw`, the toolbar's position, the
@@ -234,10 +233,26 @@ export const ON_DESKTOP = process.platform === `linux` && !!process.env.TEST_ON_
  * Linux the inspector connection), and `release` after (on Linux, the
  * app, killed when it has not exited a second after closing, as when its
  * close was cancelled, and then its X11 runner and virtual display). Also
- * `openStyleEditor`, which attaches to the page of the Edit Style window.
- * @type {WeakMap<TauriApp, { detach: () => Promise<unknown>, release: () => Promise<void>, openStyleEditor: () => Promise<import('@playwright/test').Page> }>}
+ * `openStyleEditor`, which attaches to the page of the Edit Style window,
+ * `documentPages`, which gives the pages of the open documents that the
+ * harness can reach: all of them over CDP, and on Linux and macOS only the
+ * page it is attached to, and over CDP `follow`, which finds the pages of
+ * new document windows and says whether the one of a window is found.
+ * @type {WeakMap<TauriApp, { detach: () => Promise<unknown>, release: () => Promise<void>, openStyleEditor: () => Promise<import('@playwright/test').Page>, documentPages: () => Promise<import('@playwright/test').Page[]>, follow?: (label: string | undefined) => Promise<boolean> }>}
  */
 const attachments = new WeakMap();
+
+/**
+ * The pages of the app's open documents that the harness can reach, without
+ * the page of the spare window.
+ * @param {TauriApp} app
+ * @returns {Promise<import('@playwright/test').Page[]>}
+ */
+export function documentPages(app) {
+  const attachment = attachments.get(app);
+  if (!attachment) throw new Error(`the app is not attached`);
+  return attachment.documentPages();
+}
 
 /**
  * What every launch started that must not outlive this worker process:
@@ -414,15 +429,69 @@ async function startOverDevtools({
   cleanup.push(() => child.kill());
   await waitForDevtools(port, 15000);
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  const page = await findPage(browser, `web/index.html`, 15000);
-  await page.waitForFunction(() => document.readyState === `complete`);
-  if (!keepWindowSize) await page.setViewportSize(VIEWPORT);
   const app = new TauriApp(/** @type {any} */ (child));
+  /**
+   * The page of each document window, by the window's label.
+   * @type {Map<string, import('@playwright/test').Page>}
+   */
+  const byLabel = new Map();
+  /** @param {import('@playwright/test').Page} candidate */
+  const register = async (candidate) => {
+    if (!candidate.url().endsWith(`web/index.html`)) return;
+    const label = await candidate
+      .evaluate(
+        () => /** @type {any} */ (window).__TAURI_INTERNALS__?.metadata?.currentWebview?.label,
+      )
+      .catch(() => undefined);
+    if (typeof label !== `string`) return;
+    byLabel.set(label, candidate);
+    // The app answers the page's dialogs itself; with a listener present,
+    // Playwright does not dismiss them before the app's answer arrives.
+    candidate.on(`dialog`, () => {});
+    if (!keepWindowSize) await candidate.setViewportSize(VIEWPORT).catch(() => {});
+  };
+  /**
+   * Registers the pages of document windows not registered yet, and returns
+   * whether a window's page is registered now.
+   * @param {string | undefined} label
+   * @returns {Promise<boolean>}
+   */
+  const follow = async (label) => {
+    const known = new Set(byLabel.values());
+    for (const context of browser.contexts()) {
+      for (const candidate of context.pages()) {
+        if (!known.has(candidate)) await register(candidate);
+      }
+    }
+    return !!label && byLabel.has(label);
+  };
+  const first = await findPage(browser, `web/index.html`, 15000);
+  await first.waitForFunction(() => document.readyState === `complete`);
+  await register(first);
+  if (!keepWindowSize) await first.setViewportSize(VIEWPORT);
+  // The page the tests use is the active document's: each use of it goes
+  // to the page of the window of the document the app last showed.
+  const page = new Proxy(first, {
+    get: (_first, property) => {
+      const current = byLabel.get(app.activeWindow ?? ``) ?? first;
+      const value = Reflect.get(current, property, current);
+      return typeof value === `function` ? value.bind(current) : value;
+    },
+  });
   attachments.set(app, {
+    follow,
     detach: () => browser.close(),
     release: async () => {},
     openStyleEditor: () => findPage(browser, STYLE_EDITOR_PAGE, 4000),
+    documentPages: async () => {
+      await follow(undefined);
+      const windows = await documentWindows(app);
+      return [...byLabel]
+        .filter(([label, candidate]) => windows.includes(label) && !candidate.isClosed())
+        .map(([, candidate]) => candidate);
+    },
   });
+  await waitForShownDocument(app);
   return { app, page };
 }
 
@@ -480,6 +549,7 @@ async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir
     title: `Edit Style`,
   });
   attachments.set(app, {
+    documentPages: async () => [/** @type {any} */ (page)],
     detach: async () => page.disconnect(),
     release: async () => {
       await Promise.race([exited, delay(1000)]);
@@ -553,6 +623,7 @@ async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
   if (!keepWindowSize) await page.setViewportSize(VIEWPORT);
   await waitForPageInput(app, page);
   attachments.set(app, {
+    documentPages: async () => [/** @type {any} */ (page)],
     detach: async () => page.disconnect(),
     release: async () => {
       await Promise.race([exited, delay(1000)]);
@@ -803,13 +874,100 @@ export async function activeTabLabel(app) {
 }
 
 /**
+ * The labels of the open documents' windows, which leave out the spare
+ * window until a document takes it.
+ * @param {TauriApp} app
+ * @returns {Promise<string[]>}
+ */
+async function documentWindows(app) {
+  /** @type {{ window: string }[]} */
+  const documents = await app.documentsState();
+  return documents.map((document) => document.window);
+}
+
+/**
+ * The number of the app's windows that are not a document window: neither
+ * an open document's own nor the spare one kept for the next document.
+ * @param {TauriApp} app
+ * @returns {Promise<number>}
+ */
+export async function windowsBesideDocuments(app) {
+  const labels = await app.windowLabels();
+  return labels.filter((label) => !label.startsWith(`document-`)).length;
+}
+
+/**
+ * The number of the open documents' windows, without the spare one.
+ * @param {TauriApp} app
+ * @returns {Promise<number>}
+ */
+export async function documentWindowCount(app) {
+  const labels = await app.windowLabels();
+  const windows = await documentWindows(app);
+  return labels.filter((label) => windows.includes(label)).length;
+}
+
+/**
+ * Waits for the active document to be shown: its window is the visible
+ * one, and the window the harness attaches to, whose page the harness has
+ * found.
+ * @param {TauriApp} app
+ */
+export async function waitForShownDocument(app) {
+  await expect.poll(() => isShownDocument(app)).toBe(true);
+}
+
+/**
+ * Whether the active document is shown: its window is the visible one, and
+ * the window the harness attaches to, whose page the harness has found.
+ * @param {TauriApp} app
+ * @returns {Promise<boolean>}
+ */
+export async function isShownDocument(app) {
+  const follow = attachments.get(app)?.follow;
+  const documents = await app.documentsState();
+  const active = documents.find((document) => document.active);
+  if (!active || !active.visible || active.window !== app.activeWindow) return false;
+  return follow ? await follow(active.window) : true;
+}
+
+/**
+ * Opens a new, untitled document with File > New, and waits for its tab
+ * and for it to be shown.
+ * @param {TauriApp} app
+ */
+export async function newDocument(app) {
+  const count = (await drawnTabs(app)).length;
+  await app.menu.click([`File`, `New`]);
+  await expect.poll(async () => (await drawnTabs(app)).length).toBe(count + 1);
+  await waitForShownDocument(app);
+}
+
+/**
+ * Has the backend open a file, as a dropped file is opened, and waits for
+ * its tab to be the active one.
+ * @param {TauriApp} app
+ * @param {import('@playwright/test').Page} page
+ * @param {string} filePath
+ */
+export async function openDocument(app, page, filePath) {
+  const result = await page.evaluate(
+    (file) => window.pageToBackendBridge.loadFilePath(file),
+    filePath,
+  );
+  if (!result?.success) throw new Error(`openDocument: ${filePath} could not be read`);
+  await expect.poll(() => activeTabLabel(app)).toBe(path.basename(filePath));
+  await waitForShownDocument(app);
+}
+
+/**
  * Presses and releases the left button at the middle of a box of one of
  * the app's bars.
  * @param {TauriApp} app
  * @param {'top' | 'tabs'} bar
  * @param {Box} box
  */
-async function clickInBar(app, bar, box) {
+export async function clickInBar(app, bar, box) {
   const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await app.bars.pointer(bar, `down`, at);
   await app.bars.pointer(bar, `up`, at);
@@ -826,6 +984,14 @@ export async function clickTab(app, which) {
   const tab = typeof which === `number` ? tabs.at(which) : tabs.find((t) => t.label === which);
   if (!tab) throw new Error(`clickTab: the tab bar has no tab ${which}`);
   await clickInBar(app, `tabs`, tab.labelRect);
+  await expect
+    .poll(async () => {
+      /** @type {{ tabId: string, active: boolean }[]} */
+      const documents = await app.documentsState();
+      return documents.find((document) => document.active)?.tabId;
+    })
+    .toBe(tab.id);
+  await waitForShownDocument(app);
 }
 
 /**

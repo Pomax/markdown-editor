@@ -14,6 +14,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
+  newDocument,
   setSourceView,
   setWritingView,
 } from '../../test-utils.js';
@@ -132,7 +133,7 @@ test(`removing ! in source view converts inline image to link`, async () => {
 
 test(`an image in a tab opened after the first is limited to the page width`, async () => {
   await setWritingView(page);
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent(`file:new`)));
+  await newDocument(app);
   const editor = page.locator(`${SHOWN_DOCUMENT} .editor`);
   await expect(editor).toBeVisible();
   await page.evaluate(async (content) => {

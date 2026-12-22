@@ -42,7 +42,6 @@ const EXPECTED_MEMBERS = [
   `toFolderUrl`,
   `version`,
   `newDocument`,
-  `loadFile`,
   `loadFilePath`,
   `loadRelativeDocument`,
   `openUrl`,
@@ -50,13 +49,13 @@ const EXPECTED_MEMBERS = [
   `saveFileAs`,
   `exportHtml`,
   `setUnsavedChanges`,
-  `confirmClose`,
+  `reportDocument`,
+  `answerDocumentRequest`,
+  `reportTitle`,
   `undo`,
   `redo`,
   `setWritingView`,
   `setSourceView`,
-  `notifyOpenFiles`,
-  `notifyNumbering`,
   `confirmDialog`,
   `reload`,
   `getRecentFiles`,
@@ -72,8 +71,6 @@ const EXPECTED_MEMBERS = [
   `changeElementType`,
   `applyFormat`,
   `onMenuAction`,
-  `notifyTabs`,
-  `notifyViewMode`,
   `openStyleEditor`,
   `loadStyleEditor`,
   `closeStyleEditor`,
@@ -369,28 +366,32 @@ describe(`Tauri bridge`, () => {
     assert.strictEqual(window.pageToBackendBridge.getPathForFile(notes), `/notes/todo.md`);
   });
 
-  it(`reports the tabs through tabs_changed`, async () => {
+  it(`reports a document through document_changed`, async () => {
     const { window, invokeCalls } = runBridge(APP_ORIGIN);
-    const tabs = [
-      { id: `tab-1`, label: `todo.md`, filePath: `/notes/todo.md`, modified: false, active: true },
-    ];
-    await window.pageToBackendBridge.notifyTabs(tabs);
+    const document = {
+      tabId: `tab-1`,
+      filePath: `/notes/todo.md`,
+      unsaved: false,
+      viewMode: `source`,
+      position: null,
+    };
+    await window.pageToBackendBridge.reportDocument(document);
     // The bridge runs in its own context, so its objects are compared as
     // plain copies.
     assert.deepStrictEqual(JSON.parse(JSON.stringify(invokeCalls.at(-1))), {
-      command: `tabs_changed`,
-      args: { tabs },
+      command: `document_changed`,
+      args: { document },
     });
   });
 
-  it(`reports the view mode through view_mode_changed`, async () => {
+  it(`answers a document request through document_answer`, async () => {
     const { window, invokeCalls } = runBridge(APP_ORIGIN);
-    await window.pageToBackendBridge.notifyViewMode(`source`);
+    await window.pageToBackendBridge.answerDocumentRequest(7, { open: true, text: `cake` });
     // The bridge runs in its own context, so its objects are compared as
     // plain copies.
     assert.deepStrictEqual(JSON.parse(JSON.stringify(invokeCalls.at(-1))), {
-      command: `view_mode_changed`,
-      args: { mode: `source` },
+      command: `document_answer`,
+      args: { request: 7, answer: { open: true, text: `cake` } },
     });
   });
 

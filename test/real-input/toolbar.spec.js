@@ -12,7 +12,7 @@
 
 import { expect, test } from '@playwright/test';
 import { closeApp, expectToolbarToFit, launchApp, loadContent } from '../integration/test-utils.js';
-import { clickElement, clientPoint, runner } from './runner.js';
+import { clickElement, clientPoint, expectNoBlackFieldWhileDragging, runner } from './runner.js';
 
 test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
 
@@ -159,34 +159,15 @@ test(`dragging the edge of the table of contents out with the real mouse stops w
   }
 });
 
-/** How many more black pixels than before a drag make a black field. */
-const BLACK_FIELD = 1000;
-
-/**
- * Drags from one point of the window to another with the real mouse and
- * expects no step of the drag to show a black field.
- * @param {{ x: number, y: number }} from
- * @param {{ x: number, y: number }} to
- */
-function expectNoBlackFieldWhileDragging(from, to) {
-  const watched = runner(`watch`, app.pid, from.x, from.y, to.x, to.y);
-  const worst = watched.during.reduce(
-    (/** @type {{ count: number }} */ most, /** @type {{ count: number }} */ step) =>
-      step.count > most.count ? step : most,
-  );
-  const report = JSON.stringify({ before: watched.before, worst });
-  expect(worst.count - watched.before.count, report).toBeLessThan(BLACK_FIELD);
-}
-
 test(`while the window's corner is dragged out and back in with the real mouse, the window shows no black fields`, async () => {
   const start = await app.windowState();
   try {
     const small = await dragCornerIn();
     const corner = { x: small.width + 3, y: small.height + 3 };
-    expectNoBlackFieldWhileDragging(corner, { x: corner.x + 200, y: corner.y + 150 });
+    expectNoBlackFieldWhileDragging(app, corner, { x: corner.x + 200, y: corner.y + 150 });
     await expect.poll(() => runner(`window`, app.pid).client.width).toBeGreaterThan(small.width);
     const large = runner(`window`, app.pid).client;
-    expectNoBlackFieldWhileDragging({ x: large.width + 3, y: large.height + 3 }, corner);
+    expectNoBlackFieldWhileDragging(app, { x: large.width + 3, y: large.height + 3 }, corner);
   } finally {
     await app.setWindowBounds({ width: start.width, height: start.height });
   }

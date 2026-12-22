@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 mod app_bars;
+mod documents;
 mod file_manager;
 mod image_path;
 mod ipc_handler;
@@ -30,7 +31,10 @@ const BACKEND_BRIDGE: &str = include_str!("backend-bridge.js");
 /// The bridge script, with the media protocol's origin written in for
 /// `__MEDIA_ORIGIN__`, and the settings, as a JSON string literal, for the
 /// template literal that holds `__SETTINGS__`.
-fn bridge_script(media_origin: &str, settings: &serde_json::Map<String, Value>) -> String {
+pub(crate) fn bridge_script(
+    media_origin: &str,
+    settings: &serde_json::Map<String, Value>,
+) -> String {
     let settings_json = Value::Object(settings.clone()).to_string();
     BACKEND_BRIDGE
         .replace("__MEDIA_ORIGIN__", media_origin)
@@ -40,7 +44,7 @@ fn bridge_script(media_origin: &str, settings: &serde_json::Map<String, Value>) 
 /// The origin the page loads local files through: the media protocol's
 /// loopback server (see `media_protocol::serve_loopback`), started the
 /// first time it is asked for.
-fn media_origin() -> std::io::Result<String> {
+pub(crate) fn media_origin() -> std::io::Result<String> {
     static ORIGIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     if let Some(origin) = ORIGIN.get() {
         return Ok(origin.clone());
@@ -117,7 +121,6 @@ fn main() {
             ipc_handler::element_change_type,
             ipc_handler::element_format,
             ipc_handler::file_new,
-            ipc_handler::file_load,
             ipc_handler::file_save,
             ipc_handler::file_save_as,
             ipc_handler::file_export_html,
@@ -131,15 +134,13 @@ fn main() {
             ipc_handler::image_rename,
             ipc_handler::path_to_relative,
             ipc_handler::window_minimum,
-            ipc_handler::file_confirm_close,
             ipc_handler::dialog_confirm,
-            ipc_handler::view_open_files_changed,
-            ipc_handler::view_numbering_changed,
             ipc_handler::app_reload,
             ipc_handler::web_contents_reply,
             ipc_handler::context_menu,
-            app_bars::tabs_changed,
-            app_bars::view_mode_changed,
+            documents::document_answer,
+            documents::document_changed,
+            documents::document_title_changed,
             style_editor::style_editor_open,
             style_editor::style_editor_load,
             style_editor::style_editor_close,
@@ -156,6 +157,8 @@ fn main() {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
             app.manage(std::sync::Mutex::new(web_contents::WebContents::new()));
+            app.manage(documents::DocumentsState::default());
+            documents::start(app.handle());
             app.manage(std::sync::Mutex::new(menu_builder::MenuBuilder::default()));
             app.manage(WindowTrackerState::default());
             app.manage(style_editor::StyleEditorState::default());
@@ -194,6 +197,17 @@ fn main() {
         });
 }
 
+/// The window with the frame, the menu, the top row and the tab bar.
+pub fn application_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    use tauri::Manager;
+    app.get_webview_window("main")
+}
+
+/// The window whose page shows the active document.
+pub fn active_document_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    documents::active_window(app)
+}
+
 /// The files to open once the main window's page has loaded, and whether
 /// it has.
 struct PendingFiles {
@@ -224,7 +238,7 @@ fn open_documents(app: &tauri::AppHandle, urls: &[tauri::Url]) {
         .filter_map(|url| url.to_file_path().ok())
         .map(|path| path.to_string_lossy().into_owned())
         .collect();
-    let has_window = app.get_webview_window("main").is_some();
+    let has_window = application_window(app).is_some();
     let starting = app.try_state::<WindowTrackerState>().is_none();
     let waits = {
         let mut pending = PENDING_FILES.lock().expect("pending files lock");
@@ -256,7 +270,7 @@ fn open_documents(app: &tauri::AppHandle, urls: &[tauri::Url]) {
 #[cfg(target_os = "macos")]
 fn reopen_main_window(app: &tauri::AppHandle) {
     use tauri::Manager;
-    if app.get_webview_window("main").is_some() {
+    if application_window(app).is_some() {
         return;
     }
     app.state::<WindowTrackerState>()
@@ -264,6 +278,7 @@ fn reopen_main_window(app: &tauri::AppHandle) {
         .expect("window tracker lock")
         .shown = false;
     PENDING_FILES.lock().expect("pending files lock").loaded = false;
+    DOCUMENT_LOADED.store(false, std::sync::atomic::Ordering::SeqCst);
     if create_window(app).is_ok() {
         let _ = fit_main_window(app);
     }
@@ -309,10 +324,14 @@ fn start(settings_path: &std::path::Path) -> Option<Started> {
     })
 }
 
+/// What the label of every document window starts with.
+pub(crate) const DOCUMENT_WINDOW_PREFIX: &str = "document-";
+
 /// The background colour of the page (`--color-bg-secondary` in main.css),
 /// which the main window and its webview show where the page is not drawn
 /// yet.
-const PAGE_BACKGROUND: tauri::window::Color = tauri::window::Color(0xf8, 0xf9, 0xfa, 0xff);
+pub(crate) const PAGE_BACKGROUND: tauri::window::Color =
+    tauri::window::Color(0xf8, 0xf9, 0xfa, 0xff);
 
 /// Opens the settings database at `path`, creating its folder if needed.
 fn load_settings(path: &std::path::Path) -> settings_manager::SettingsManager {
@@ -442,14 +461,13 @@ fn hand_to_instance(dir: &std::path::Path) -> bool {
 /// closing waits for the lock instead.
 fn listen_for_launches(app: tauri::AppHandle, lock: InstanceLock) {
     use std::io::{Read, Write};
-    use tauri::Manager;
     std::thread::spawn(move || {
         let InstanceLock { _held, listener } = lock;
         for mut stream in listener.incoming().flatten() {
             let _ = stream.set_read_timeout(Some(HANDOFF_TIMEOUT));
             let mut file_path = String::new();
             if stream.read_to_string(&mut file_path).is_err()
-                || app.get_webview_window("main").is_none()
+                || application_window(&app).is_none()
                 || CLOSING.load(std::sync::atomic::Ordering::SeqCst)
             {
                 continue;
@@ -470,7 +488,7 @@ fn bring_to_front(app: &tauri::AppHandle) {
     let shown = app
         .try_state::<WindowTrackerState>()
         .is_some_and(|tracker| tracker.lock().expect("window tracker lock").shown);
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = application_window(app) else {
         return;
     };
     if shown {
@@ -516,9 +534,8 @@ fn cli_file_path() -> Option<String> {
     None
 }
 
-/// Loads a file: sets it as the current
-/// document and records it as recent, returning the `file:loaded` result
-/// for the renderer, or nothing when it cannot be read.
+/// Reads a file and records it as recent, returning its path and content,
+/// or nothing when it cannot be read.
 fn load_recent_file(app: &tauri::AppHandle, file_path: &str) -> Option<Value> {
     use tauri::Manager;
     let file_path = std::fs::canonicalize(file_path).ok()?;
@@ -528,8 +545,6 @@ fn load_recent_file(app: &tauri::AppHandle, file_path: &str) -> Option<Value> {
     let recent = {
         let state = app.state::<ipc_handler::FileManagerState>();
         let mut manager = state.lock().expect("file manager lock");
-        manager.current_file_path = Some(file_path.clone());
-        manager.has_unsaved_changes = false;
         file_manager::add_recent(&mut manager.recent_files, &file_path);
         manager.recent_files.clone()
     };
@@ -545,19 +560,14 @@ fn load_recent_file(app: &tauri::AppHandle, file_path: &str) -> Option<Value> {
 }
 
 /// Creates the main window, hidden until `fit_main_window` sizes it and
-/// the first page load shows it, with the injected bridge. Under TESTING
-/// the window is never shown, and has its WebView2
-/// data folder and a remote debugging port so Playwright can attach over
-/// CDP, and background throttling and occlusion tracking disabled so the
-/// hidden page keeps rendering.
+/// the first document's page load shows it, with its title, the empty page
+/// and the top row and the tab bar, and then has the first document
+/// created. What it shares with every window that shows a page is
+/// `build_page_window`'s. Under TESTING the window is never shown, and has
+/// its WebView2 data folder and a remote debugging port so Playwright can
+/// attach over CDP, and background throttling and occlusion tracking
+/// disabled so the hidden pages keep rendering.
 fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
-    use tauri::Manager;
-    let settings = app
-        .state::<ipc_handler::Settings>()
-        .lock()
-        .expect("settings lock")
-        .get_all();
-
     #[cfg(windows)]
     if let Ok(dir) = std::env::var("TESTING_WEBVIEW_DIR") {
         // Safe: set at startup, before any other thread reads the environment.
@@ -566,59 +576,100 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         }
     }
 
-    let mut builder =
-        WebviewWindowBuilder::new(app, "main", WebviewUrl::App("web/index.html".into()))
-            .title("Markdown Editor")
-            .background_color(PAGE_BACKGROUND)
-            .initialization_script(&bridge_script(&media_origin()?, &settings))
-            .visible(false);
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("web/shell.html".into()))
+        .title("Markdown Editor")
+        .background_color(PAGE_BACKGROUND)
+        .visible(false);
 
+    let window = build_page_window(app, builder, None)?;
+    app_bars::install(&window)?;
+    documents::run(app, documents::Operation::StartOver);
+    Ok(())
+}
+
+/// Whether a document's page has finished loading since the app started, or
+/// since the main window was opened again on macOS.
+static DOCUMENT_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Handles a document window's page loads. When a page starts loading, its
+/// window is not ready for the bridge's messages until its bridge says it
+/// is, and a reload that restores the session marks this load as the one
+/// that does. When the first document's page has loaded for the first
+/// time, and when a reloaded page has, the app does what it does once its
+/// page is there: it exits after writing the time under `STARTUP_TIMING`,
+/// or else shows the main window, restores the saved session and opens the
+/// files waiting for the page, which join the session's tabs, as the
+/// operations run in this order.
+pub(crate) fn document_page_load(
+    window: &tauri::WebviewWindow,
+    event: tauri::webview::PageLoadEvent,
+) {
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+    match event {
+        tauri::webview::PageLoadEvent::Started => {
+            if !documents::is_spare(window.label()) && RESTORE_ON_LOAD.swap(false, Ordering::SeqCst)
+            {
+                RESTORE_THIS_LOAD.store(true, Ordering::SeqCst);
+                style_editor::close(window.app_handle());
+            }
+            if let Some(state) = window.try_state::<ipc_handler::WebContentsState>() {
+                state
+                    .lock()
+                    .expect("web contents lock")
+                    .on_unload(window.label());
+            }
+        }
+        tauri::webview::PageLoadEvent::Finished => {
+            if documents::is_spare(window.label()) {
+                return;
+            }
+            documents::reloaded(window.label());
+            let first = !DOCUMENT_LOADED.swap(true, Ordering::SeqCst);
+            let restore = RESTORE_THIS_LOAD.swap(false, Ordering::SeqCst);
+            if !first && !restore {
+                return;
+            }
+            if first && record_startup_timing(window) {
+                return;
+            }
+            let app = window.app_handle();
+            if let Some(main) = application_window(app) {
+                show_on_first_load(&main);
+            }
+            let pending = {
+                let mut pending = PENDING_FILES.lock().expect("pending files lock");
+                pending.loaded = true;
+                std::mem::take(&mut pending.paths)
+            };
+            menu_builder::send_numbering(app);
+            if restore {
+                restore_saved_open_files(app);
+            }
+            for file_path in &pending {
+                open_cli_file(app, file_path);
+            }
+            documents::prepare_spare(app);
+        }
+    }
+}
+
+/// Builds a window that shows a page of the app from its builder, with
+/// what every such window has: navigation limited to the app's own pages,
+/// new-window requests handed to the backend, permission requests denied,
+/// the browser arguments, and the platform's webview settings. `menu_window`
+/// is the window that has the menu, when that is not the window built.
+pub(crate) fn build_page_window(
+    app: &tauri::AppHandle,
+    builder: WebviewWindowBuilder<'_, tauri::Wry, tauri::AppHandle>,
+    menu_window: Option<&tauri::WebviewWindow>,
+) -> tauri::Result<tauri::WebviewWindow> {
     let app_handle = app.clone();
-    builder = builder
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut builder = builder
         .on_navigation(webview_settings::is_app_url)
         .on_new_window(move |url, _features| webview_settings::handle_new_window(&app_handle, url))
-        .on_permission_request(|_webview, _kind| tauri::webview::PermissionResponse::Deny)
-        .on_page_load(|window, payload| {
-            use tauri::Manager;
-            match payload.event() {
-                tauri::webview::PageLoadEvent::Started => {
-                    if RESTORE_ON_LOAD.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                        RESTORE_THIS_LOAD.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                    if let Some(state) = window.try_state::<ipc_handler::WebContentsState>() {
-                        state.lock().expect("web contents lock").on_unload();
-                    }
-                    style_editor::close(window.app_handle());
-                }
-                tauri::webview::PageLoadEvent::Finished => {
-                    if record_startup_timing(&window) {
-                        return;
-                    }
-                    show_on_first_load(&window);
-                    // Open the files waiting for the page only once the
-                    // page's own listeners are set up, and after the saved
-                    // session is restored, so they join the session's tabs.
-                    let pending = {
-                        let mut pending = PENDING_FILES.lock().expect("pending files lock");
-                        pending.loaded = true;
-                        std::mem::take(&mut pending.paths)
-                    };
-                    let app = window.app_handle().clone();
-                    if RESTORE_THIS_LOAD.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                        std::thread::spawn(move || {
-                            restore_saved_open_files(&app);
-                            for file_path in &pending {
-                                open_cli_file(&app, file_path);
-                            }
-                        });
-                    } else {
-                        for file_path in &pending {
-                            open_cli_file(&app, file_path);
-                        }
-                    }
-                }
-            }
-        });
+        .on_permission_request(|_webview, _kind| tauri::webview::PermissionResponse::Deny);
 
     #[cfg(windows)]
     {
@@ -628,7 +679,6 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     }
 
     let window = builder.build()?;
-    app_bars::install(&window)?;
     #[cfg(target_os = "linux")]
     if testing_locale() {
         webview_settings::use_testing_locale(&window)?;
@@ -638,12 +688,13 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     #[cfg(windows)]
     webview_settings::apply_webview_settings(&window)?;
     #[cfg(windows)]
-    webview_settings::route_menu_shortcuts(&window)?;
+    webview_settings::route_menu_shortcuts(&window, menu_window.unwrap_or(&window))?;
     #[cfg(windows)]
     webview_settings::route_script_dialogs(&window)?;
     #[cfg(windows)]
     webview_settings::answer_context_menus(&window)?;
-    Ok(())
+    let _ = menu_window;
+    Ok(window)
 }
 
 /// The arguments WebView2's browser is started with, which are the same for
@@ -693,18 +744,12 @@ pub fn restore_on_next_load() {
     RESTORE_ON_LOAD.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Opens a file named on the command line in a tab of its own, or switches
-/// to its tab when it is open already.
+/// Has the open operation open a file named on the command line, in a tab
+/// of its own, or switch to its tab when it is open already.
 fn open_cli_file(app: &tauri::AppHandle, file_path: &str) {
-    use tauri::Manager;
-    let Some(window) = app.get_webview_window("main") else {
-        return;
-    };
-    let Some(result) = load_recent_file(app, file_path) else {
-        return;
-    };
-    let web_contents = app.state::<ipc_handler::WebContentsState>();
-    ipc_handler::emit_menu_action(&window, web_contents.inner(), "file:loaded", vec![result]);
+    if let Some(result) = load_recent_file(app, file_path) {
+        ipc_handler::open_loaded(app, &result);
+    }
 }
 
 /// Restores the open files saved in the settings that still exist on disk.
@@ -729,17 +774,17 @@ fn restore_saved_open_files(app: &tauri::AppHandle) {
     restore_open_files(app, &entries);
 }
 
-/// Restores open files from a previous session: the files that can still be read are loaded,
-/// the first into the page's own tab and the rest as new tabs, each with
-/// its cursor position, so that the page shows it at its cursor; the tab
-/// that was active is switched to; and the cursor and table-of-contents
-/// positions are handed to the page. It waits for the page, so it must not
-/// run on the main thread.
+/// Has the restore operation restore open files from a previous session.
 pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
-    use tauri::Manager;
-    let Some(window) = app.get_webview_window("main") else {
-        return;
-    };
+    documents::run(app, documents::Operation::Restore(entries.to_vec()));
+}
+
+/// Restores open files from a previous session, on the operations thread:
+/// the files that can still be read are opened, in order, each with its
+/// cursor and table of contents positions, the first in the untitled
+/// document there is and the rest in documents of their own; and the
+/// document that was active is switched to.
+pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value]) {
     let loaded: Vec<(&Value, String, String)> = entries
         .iter()
         .filter_map(|entry| {
@@ -752,49 +797,22 @@ pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
     let Some(first) = loaded.first() else {
         return;
     };
-    let web_contents = app.state::<ipc_handler::WebContentsState>();
-    // Every file is a `file:loaded` menu action, in order, so the page
-    // handles them one after the other: the first goes into the page's own
-    // tab, which is still empty, and each later one into a tab of its own.
     for (entry, path, content) in &loaded {
-        let mut file = json!({ "success": true, "content": content, "filePath": path });
-        if !entry["cursorPath"].is_null() {
-            file["cursorPath"] = entry["cursorPath"].clone();
-        }
-        ipc_handler::emit_menu_action(&window, web_contents.inner(), "file:loaded", vec![file]);
+        documents::open(
+            app,
+            path,
+            content,
+            &entry["cursorPath"],
+            &entry["tocHeadingPath"],
+        );
     }
     let active = loaded
         .iter()
         .find(|(entry, ..)| entry["active"] == true)
         .unwrap_or(first);
-    ipc_handler::emit_menu_action(
-        &window,
-        web_contents.inner(),
-        "view:switchFile",
-        vec![json!({ "filePath": active.1 })],
-    );
-    let positions: Vec<Value> = loaded
-        .iter()
-        .filter(|(entry, ..)| !entry["cursorPath"].is_null() || !entry["tocHeadingPath"].is_null())
-        .map(|(entry, path, _)| {
-            let mut position = json!({ "filePath": path, "active": entry["active"] });
-            for key in ["cursorPath", "tocHeadingPath"] {
-                if !entry[key].is_null() {
-                    position[key] = entry[key].clone();
-                }
-            }
-            position
-        })
-        .collect();
-    if !positions.is_empty() {
-        ipc_handler::emit_menu_action(
-            &window,
-            web_contents.inner(),
-            "session:restore",
-            vec![Value::Array(positions)],
-        );
+    if let Some(tab_id) = documents::tab_with_file(app, &active.1) {
+        documents::switch(app, &tab_id);
     }
-    menu_builder::refresh_menu(app);
 }
 
 /// The narrowest page the window allows before the page has loaded. Once
@@ -839,7 +857,7 @@ pub type WindowTrackerState = std::sync::Mutex<WindowTracker>;
 /// saved maximized state is kept for when the window is shown.
 fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::{Manager, PhysicalPosition, PhysicalSize};
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = application_window(app) else {
         return Ok(());
     };
     let scale = window.scale_factor()?;
@@ -1078,9 +1096,11 @@ fn work_area_of<R: tauri::Runtime>(window: &tauri::Window<R>) -> Option<LogicalB
 /// half a second after the last of a run of moves and
 /// resizes, and at once when the window is asked to close. While the
 /// window is hidden its maximized state is the saved one, kept for when it
-/// is shown. A resize below the minimum page is undone. The Edit Style
-/// window's events and the mermaid drawing window's are their own modules',
-/// and both close with the main window.
+/// is shown. A resize below the minimum page is undone. The keyboard focus
+/// the main window gets goes on to the visible document window. The Edit
+/// Style window's events and the mermaid drawing window's are their own
+/// modules', a document window's are not the main window's, and all of
+/// them close with the main window.
 fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     use tauri::Manager;
     if window.label() == style_editor::LABEL {
@@ -1091,10 +1111,29 @@ fn track_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         mermaid_renderer::track_event(window.app_handle(), event);
         return;
     }
+    if window.label().starts_with(DOCUMENT_WINDOW_PREFIX) {
+        return;
+    }
     match event {
+        tauri::WindowEvent::Focused(true) => {
+            if stays_hidden() {
+                return;
+            }
+            if let Some(document) = documents::visible_window()
+                .and_then(|label| window.app_handle().get_webview_window(&label))
+            {
+                app_bars::focus_document(&document);
+            }
+        }
         tauri::WindowEvent::Destroyed => {
             style_editor::close(window.app_handle());
             mermaid_renderer::close(window.app_handle());
+            for (label, document) in window.app_handle().webview_windows() {
+                if label.starts_with(DOCUMENT_WINDOW_PREFIX) {
+                    documents::forget_window(&label);
+                    let _ = document.destroy();
+                }
+            }
         }
         tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
             let Some(tracker) = window.try_state::<WindowTrackerState>() else {
@@ -1164,31 +1203,36 @@ const PAGE_ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_millis(
 /// How long the close flow waits for the page's content to save.
 const SAVE_CONTENT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Closes the window: the page's open files are flushed and saved, and a
-/// window with unsaved changes first asks whether to save them (Save,
-/// Discard, Cancel), staying open on Cancel and when the save does not
-/// happen. A page that does not answer in time is not waited for: the open
-/// files it last reported are saved, and whether there are unsaved changes
-/// is what it last reported. It waits for the page and the box, so it must
-/// not run on the main thread.
+/// Closes the application window: every document's page reports where its
+/// document is at, the open files are saved, and when the active document
+/// has unsaved changes the user is first asked whether to save them (Save,
+/// Discard, Cancel), and the window stays open on Cancel and when the save
+/// does not happen. A page that does not answer in time is not waited for:
+/// what it last reported is saved, and whether there are unsaved changes is
+/// what the active document's page last reported. It waits for the pages
+/// and the box, so it must not run on the main thread.
 fn close_main_window(app: &tauri::AppHandle) {
     use tauri::Manager;
-    let Some(window) = app.get_webview_window("main") else {
+    let (Some(window), Some(page)) = (application_window(app), active_document_window(app)) else {
         return;
     };
     let web_contents = app.state::<ipc_handler::WebContentsState>();
     let evaluate = |code: &str, limit| {
-        web_contents::execute_javascript_within(&window, web_contents.inner(), code, Some(limit))
-            .ok()
+        web_contents::execute_javascript_within(&page, web_contents.inner(), code, Some(limit)).ok()
     };
+    for other in documents::all_windows(app) {
+        if other.label() != page.label() {
+            let _ = web_contents::execute_javascript_within(
+                &other,
+                web_contents.inner(),
+                "window.__flushOpenFiles?.()",
+                Some(PAGE_ANSWER_LIMIT),
+            );
+        }
+    }
     let page_answers = evaluate("window.__flushOpenFiles?.()", PAGE_ANSWER_LIMIT).is_some();
     ipc_handler::save_open_files(app);
-    let reported_unsaved = || {
-        app.state::<ipc_handler::FileManagerState>()
-            .lock()
-            .expect("file manager lock")
-            .has_unsaved_changes
-    };
+    let reported_unsaved = || documents::active_unsaved(app);
     let unsaved = if page_answers {
         evaluate(
             "window.editorAPI?.hasUnsavedChanges() ?? false",
@@ -1239,7 +1283,7 @@ fn save_bounds_later(app: &tauri::AppHandle, changes: u64) {
 /// maximized.
 fn save_window_bounds(app: &tauri::AppHandle) {
     use tauri::Manager;
-    let Some(webview_window) = app.get_webview_window("main") else {
+    let Some(webview_window) = application_window(app) else {
         return;
     };
     let window = webview_window.as_ref().window();

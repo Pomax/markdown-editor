@@ -182,6 +182,48 @@ export class SearchBar extends SearchBarData {
     return this.visible;
   }
 
+  /**
+   * The search bar's state: whether it is open, the search text, whether
+   * the regular expression and match case toggles are on, where it was
+   * dragged to, and the match counter's text.
+   * @returns {SearchBarState}
+   */
+  state() {
+    const style = this.container?.style;
+    return {
+      open: !!this.visible,
+      text: this.input?.value ?? ``,
+      regex: this.useRegex,
+      caseSensitive: this.caseSensitive,
+      position: { top: style?.top ?? ``, left: style?.left ?? ``, right: style?.right ?? `` },
+      counter: this.matchCount?.textContent ?? ``,
+    };
+  }
+
+  /**
+   * Puts the search bar in a state another document's search bar was in,
+   * without running a search and without taking the keyboard focus.
+   * @param {SearchBarState | null | undefined} state
+   */
+  applyState(state) {
+    if (!state || !this.container || !this.input) return;
+    this.visible = state.open;
+    this.container.style.display = state.open ? `` : `none`;
+    this.input.value = state.text;
+    this.useRegex = state.regex;
+    this.caseSensitive = state.caseSensitive;
+    for (const button of this.container.querySelectorAll(`.search-toggle`)) {
+      const action = /** @type {HTMLElement} */ (button).dataset.action;
+      const on = action === `regex` ? state.regex : state.caseSensitive;
+      button.setAttribute(`aria-pressed`, String(on));
+      button.classList.toggle(`active`, on);
+    }
+    this.container.style.top = state.position.top;
+    this.container.style.left = state.position.left;
+    this.container.style.right = state.position.right;
+    if (this.matchCount) this.matchCount.textContent = state.counter;
+  }
+
   /** Navigates to the next match. */
   next() {
     if (this.matches.length === 0) return;

@@ -14,6 +14,8 @@ import {
   closeApp,
   drawnTabs,
   launchApp,
+  newDocument,
+  openDocument,
   projectRoot,
   tabLabels,
 } from '../../test-utils.js';
@@ -25,14 +27,10 @@ const detailsPath = path.join(projectRoot, `test`, `fixtures`, `details.md`);
 let app;
 
 test.beforeAll(async () => {
-  ({ app } = await launchApp([readmePath]));
+  let page;
+  ({ app, page } = await launchApp([readmePath]));
   await expect.poll(() => tabLabels(app)).toContain(`README.md`);
-  await app.sendMenuAction(`file:loaded`, {
-    success: true,
-    content: `# Details\n`,
-    filePath: detailsPath,
-  });
-  await expect.poll(() => tabLabels(app)).toContain(`details.md`);
+  await openDocument(app, page, detailsPath);
 });
 
 test.afterAll(async () => {
@@ -72,11 +70,13 @@ test(`Copy File Path copies the path of the tab that was right-clicked`, async (
 
   await rightClickTab(`details.md`);
   expect(await app.contextMenu.click(`Copy File Path`)).toBe(true);
-  await expect.poll(() => app.clipboard.readText()).toBe(detailsPath);
+  await expect
+    .poll(() => app.clipboard.readText())
+    .toBe(path.toNamespacedPath(fs.realpathSync.native(detailsPath)));
 });
 
 test(`a tab with no file shows Copy File Path disabled, and it cannot be chosen`, async () => {
-  await app.sendMenuAction(`file:new`);
+  await newDocument(app);
   await expect.poll(() => tabLabels(app)).toContain(`Untitled`);
   const menu = await rightClickTab(`Untitled`);
   expect(menu.items).toEqual([{ label: `Copy File Path`, enabled: false }]);

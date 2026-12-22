@@ -180,12 +180,13 @@ mod windows_input {
         VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, EnumWindows, GA_PARENT, GA_ROOT, GUI_INMENUMODE, GUITHREADINFO,
-        GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMenu,
-        GetMenuItemCount, GetMenuStringW, GetSystemMetrics, GetWindowTextW,
-        GetWindowThreadProcessId, HMENU, IsIconic, IsWindowVisible, MF_BYPOSITION, MN_GETHMENU,
-        SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE,
-        SendMessageW, SetForegroundWindow, ShowWindow, WindowFromPoint,
+        BringWindowToTop, EnumWindows, GA_PARENT, GA_ROOT, GUI_INMENUMODE, GUITHREADINFO, GW_OWNER,
+        GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow,
+        GetGUIThreadInfo, GetMenu, GetMenuItemCount, GetMenuStringW, GetSystemMetrics, GetWindow,
+        GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, HMENU, IsIconic, IsWindowVisible,
+        MF_BYPOSITION, MN_GETHMENU, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN, SW_RESTORE, SendMessageW, SetForegroundWindow, ShowWindow, WS_CAPTION,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_THICKFRAME, WindowFromPoint,
     };
     use windows::core::BOOL;
 
@@ -274,6 +275,17 @@ mod windows_input {
                 Ok(json!({ "before": before, "during": during }))
             }
             "menu" => Ok(menu_state(window)),
+            "windows" => Ok(process_windows(pid)),
+            "at" => {
+                let point = numbers(arguments, 2, "at needs x and y")?;
+                Ok(json!(owners(screen_point(window, point[0], point[1]))))
+            }
+            "screenshot" => {
+                let path = arguments
+                    .first()
+                    .ok_or_else(|| "screenshot needs the path of the file to write".to_string())?;
+                screenshot(window, path)
+            }
             other => Err(format!("unknown command {other}")),
         }
     }
@@ -356,16 +368,64 @@ mod windows_input {
         )
     }
 
-    /// The window's title, visibility, whether the app is in front, and
-    /// its client area.
+    /// The visible top-level windows of the process, each with its title,
+    /// whether the system shows it as a window of its own in the taskbar
+    /// and the window switcher (not a tool window, and unowned or marked as
+    /// an app window), and whether it has a title bar or a sizing frame.
+    fn process_windows(pid: u32) -> Value {
+        /// The windows found so far, and the process they belong to.
+        struct Found {
+            pid: u32,
+            windows: Vec<Value>,
+        }
+        unsafe extern "system" fn visit(window: HWND, data: LPARAM) -> BOOL {
+            // Safe: `data` is the `Found` that `process_windows` passed.
+            let found = unsafe { &mut *(data.0 as *mut Found) };
+            // Safe: reads the visibility, owner and styles of a window
+            // being enumerated.
+            unsafe {
+                if window_process(window) == found.pid && IsWindowVisible(window).as_bool() {
+                    let style = GetWindowLongW(window, GWL_STYLE) as u32;
+                    let ex_style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+                    let owned = GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid());
+                    let tool = ex_style & WS_EX_TOOLWINDOW.0 != 0;
+                    let app = ex_style & WS_EX_APPWINDOW.0 != 0;
+                    found.windows.push(json!({
+                        "title": window_title(window),
+                        "inTaskbar": !tool && (!owned || app),
+                        "framed": style & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0,
+                    }));
+                }
+            }
+            BOOL(1)
+        }
+        let mut found = Found {
+            pid,
+            windows: Vec::new(),
+        };
+        // Safe: `found` outlives the enumeration, which is synchronous.
+        unsafe {
+            let _ = EnumWindows(Some(visit), LPARAM(&mut found as *mut Found as isize));
+        }
+        Value::Array(found.windows)
+    }
+
+    /// The window's title, visibility, whether the app is in front, whether
+    /// the window itself is the foreground window, and its client area.
     fn describe_window(window: HWND, pid: u32) -> Value {
         let (x, y, width, height) = client_area(window);
-        // Safe: reads a window's visibility.
-        let visible = unsafe { IsWindowVisible(window).as_bool() };
+        // Safe: reads a window's visibility and the foreground window.
+        let (visible, foreground) = unsafe {
+            (
+                IsWindowVisible(window).as_bool(),
+                GetForegroundWindow() == window,
+            )
+        };
         json!({
             "title": window_title(window),
             "visible": visible,
             "inFront": app_in_front(pid),
+            "foreground": foreground,
             "client": { "x": x, "y": y, "width": width, "height": height },
         })
     }
@@ -601,6 +661,119 @@ mod windows_input {
         if width <= 0 || height <= 0 {
             return json!({ "count": 0, "width": width, "height": height });
         }
+        let pixels = client_pixels(left, top, width, height);
+        let (mut count, mut at_right, mut at_bottom, mut at_top) = (0, 0, 0, 0);
+        let mut between = None;
+        for (index, pixel) in pixels.iter().enumerate() {
+            if pixel & 0x00ff_ffff != 0 {
+                continue;
+            }
+            let (x, y) = (index as i32 % width, index as i32 / width);
+            count += 1;
+            if between.is_none() && y >= EDGE && y < height - EDGE {
+                between = Some(POINT {
+                    x: left + x,
+                    y: top + y,
+                });
+            }
+            if x >= width - EDGE {
+                at_right += 1;
+            }
+            if y >= height - EDGE {
+                at_bottom += 1;
+            }
+            if y < EDGE {
+                at_top += 1;
+            }
+        }
+        json!({
+            "count": count,
+            "right": at_right,
+            "bottom": at_bottom,
+            "top": at_top,
+            "width": width,
+            "height": height,
+            "owner": between.map(owners),
+        })
+    }
+
+    /// Writes the window's client area, as the screen shows it, to an
+    /// uncompressed RGB PNG file at a path, and answers with its size.
+    fn screenshot(window: HWND, path: &str) -> Result<Value, String> {
+        let (left, top, width, height) = client_area(window);
+        if width <= 0 || height <= 0 {
+            return Err("the app's window has no client area".to_string());
+        }
+        let pixels = client_pixels(left, top, width, height);
+        let mut rows = Vec::with_capacity((height * (width * 3 + 1)) as usize);
+        for row in pixels.chunks(width as usize) {
+            rows.push(0u8);
+            for pixel in row {
+                let [blue, green, red, _] = pixel.to_le_bytes();
+                rows.extend_from_slice(&[red, green, blue]);
+            }
+        }
+        let mut header = Vec::with_capacity(13);
+        header.extend_from_slice(&(width as u32).to_be_bytes());
+        header.extend_from_slice(&(height as u32).to_be_bytes());
+        header.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png_chunk(&mut png, b"IHDR", &header);
+        png_chunk(&mut png, b"IDAT", &stored_zlib(&rows));
+        png_chunk(&mut png, b"IEND", &[]);
+        std::fs::write(path, png).map_err(|error| format!("could not write {path}: {error}"))?;
+        Ok(json!({ "path": path, "width": width, "height": height }))
+    }
+
+    /// Adds a PNG chunk of a type with its data, length and checksum.
+    fn png_chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = png.len();
+        png.extend_from_slice(kind);
+        png.extend_from_slice(data);
+        let checksum = crc32(&png[start..]);
+        png.extend_from_slice(&checksum.to_be_bytes());
+    }
+
+    /// Bytes as a zlib stream of stored, uncompressed deflate blocks.
+    fn stored_zlib(bytes: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x78, 0x01];
+        let blocks: Vec<&[u8]> = bytes.chunks(0xffff).collect();
+        for (index, block) in blocks.iter().enumerate() {
+            out.push(u8::from(index + 1 == blocks.len()));
+            let length = block.len() as u16;
+            out.extend_from_slice(&length.to_le_bytes());
+            out.extend_from_slice(&(!length).to_le_bytes());
+            out.extend_from_slice(block);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for &byte in bytes {
+            a = (a + u32::from(byte)) % 65521;
+            b = (b + a) % 65521;
+        }
+        out.extend_from_slice(&((b << 16) | a).to_be_bytes());
+        out
+    }
+
+    /// The CRC-32 that PNG chunks carry.
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = 0xffff_ffffu32;
+        for &byte in bytes {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xedb8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+
+    /// The pixels of an area of the screen, row by row from the top, as
+    /// 32-bit blue, green, red values.
+    fn client_pixels(left: i32, top: i32, width: i32, height: i32) -> Vec<u32> {
         let mut pixels = vec![0u32; (width * height) as usize];
         let mut info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -646,39 +819,7 @@ mod windows_input {
             let _ = DeleteDC(memory);
             ReleaseDC(None, screen);
         }
-        let (mut count, mut at_right, mut at_bottom, mut at_top) = (0, 0, 0, 0);
-        let mut between = None;
-        for (index, pixel) in pixels.iter().enumerate() {
-            if pixel & 0x00ff_ffff != 0 {
-                continue;
-            }
-            let (x, y) = (index as i32 % width, index as i32 / width);
-            count += 1;
-            if between.is_none() && y >= EDGE && y < height - EDGE {
-                between = Some(POINT {
-                    x: left + x,
-                    y: top + y,
-                });
-            }
-            if x >= width - EDGE {
-                at_right += 1;
-            }
-            if y >= height - EDGE {
-                at_bottom += 1;
-            }
-            if y < EDGE {
-                at_top += 1;
-            }
-        }
-        json!({
-            "count": count,
-            "right": at_right,
-            "bottom": at_bottom,
-            "top": at_top,
-            "width": width,
-            "height": height,
-            "owner": between.map(owners),
-        })
+        pixels
     }
 
     /// The class names of the window at a screen point and of the windows
