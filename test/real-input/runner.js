@@ -10,14 +10,90 @@ import { expect } from '@playwright/test';
 import { WIN_RUNNER_BINARY } from '../../scripts/build-win-runner.js';
 import { TOP_ROW_HEIGHT } from '../integration/test-utils.js';
 
+/** How long a person takes, in milliseconds, before their first input to an app just opened. */
+const FIRST_INPUT_PAUSE = 500;
+
+/**
+ * How long a person who knows the app takes, in milliseconds, to move the
+ * mouse to what they click or drag.
+ */
+const POINTING_PAUSE = 400;
+
+/**
+ * How long a typist at 100 words a minute, 500 characters a minute, takes
+ * for one key press, in milliseconds.
+ */
+const KEY_PAUSE = 120;
+
+/**
+ * How long a person takes, in milliseconds, to look at what their input
+ * did before they go on, or close the app.
+ */
+const LOOKING_PAUSE = 1000;
+
+/**
+ * Waits as long as a person looks at what their input did, before the
+ * next test or closing the app.
+ * @returns {Promise<void>}
+ */
+export function lookAtTheResult() {
+  return new Promise((resolve) => setTimeout(resolve, LOOKING_PAUSE));
+}
+
+/** The commands that point the mouse. */
+const POINTING_COMMANDS = new Set([`click`, `drag`, `watch`]);
+
+/** The commands that send input. */
+const INPUT_COMMANDS = new Set([...POINTING_COMMANDS, `keys`, `type`]);
+
+/** The processes that have had input. */
+const hadInput = new Set();
+
+/**
+ * Waits, without giving up the thread, for a number of milliseconds.
+ * @param {number} ms
+ */
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 /**
  * Runs one runner command for the app's process and returns its answer.
+ * Input comes at the speed of a person: a pause before the first input to
+ * the app, the time to point the mouse before every click and drag, and
+ * the time of one key press before every key and typed character.
  * @param {string} command
  * @param {number} pid
  * @param {...(string | number)} args
  * @returns {any}
  */
 export function runner(command, pid, ...args) {
+  if (!INPUT_COMMANDS.has(command)) return send(command, pid, ...args);
+  if (!hadInput.has(pid)) {
+    pause(FIRST_INPUT_PAUSE);
+    hadInput.add(pid);
+  }
+  if (POINTING_COMMANDS.has(command)) {
+    pause(POINTING_PAUSE);
+    return send(command, pid, ...args);
+  }
+  const presses = command === `type` ? [...args.map(String).join(` `)] : args;
+  let answer;
+  for (const press of presses) {
+    pause(KEY_PAUSE);
+    answer = send(command, pid, press);
+  }
+  return answer;
+}
+
+/**
+ * Sends one runner command for the app's process and returns its answer.
+ * @param {string} command
+ * @param {number} pid
+ * @param {...(string | number)} args
+ * @returns {any}
+ */
+function send(command, pid, ...args) {
   const result = spawnSync(WIN_RUNNER_BINARY, [command, String(pid), ...args.map(String)], {
     encoding: `utf-8`,
     windowsHide: true,

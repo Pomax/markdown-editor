@@ -373,6 +373,7 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
         "windowCount" => json!(app.webview_windows().len()),
         "windowLabels" => json!(app.webview_windows().into_keys().collect::<Vec<_>>()),
         "spareReady" => json!(crate::documents::spare_ready()),
+        "layoutCount" => json!(crate::app_bars::layout_count()),
         "setWindowBounds" => {
             if let Some(window) = crate::application_window(app) {
                 set_window_bounds(&window, params.get("bounds").unwrap_or(&Value::Null));

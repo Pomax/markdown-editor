@@ -263,6 +263,14 @@ export class TauriApp {
   }
 
   /**
+   * @returns {Promise<number>} How many times the main window's bars,
+   * webview and document windows have been laid out.
+   */
+  layoutCount() {
+    return this.#send(`layoutCount`);
+  }
+
+  /**
    * Answers the next message box with a button index.
    * @param {number} response
    */

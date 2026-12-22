@@ -11,7 +11,7 @@
 
 import { expect, test } from '@playwright/test';
 import { closeApp, launchApp, newDocument, tabLabels } from '../integration/test-utils.js';
-import { expectNoBlackFieldWhileDragging, menuState, runner } from './runner.js';
+import { expectNoBlackFieldWhileDragging, lookAtTheResult, menuState, runner } from './runner.js';
 
 test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
 
@@ -32,6 +32,8 @@ test.beforeAll(async () => {
 function shownWindow() {
   return app.activeWindow ?? ``;
 }
+
+test.afterEach(lookAtTheResult);
 
 test.afterAll(async ({}, testInfo) => {
   if (process.env.KEEP_APP_OPEN) {

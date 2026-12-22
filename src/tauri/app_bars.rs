@@ -1743,6 +1743,23 @@ pub fn focus_document(window: &tauri::WebviewWindow) {
     host::focus_document(window);
 }
 
+/// How many times the main window's bars, webview and document windows
+/// have been laid out.
+static LAYOUTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many times the main window's bars, webview and document windows
+/// have been laid out since the app started.
+#[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+pub fn layout_count() -> usize {
+    LAYOUTS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Counts a layout of the main window's bars, webview and document windows.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn count_layout() {
+    LAYOUTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// What both bars show now, and how far below the top of the top row the
 /// tab bar is, for the test hooks.
 #[cfg(feature = "test-hooks")]
@@ -1802,10 +1819,10 @@ mod host {
         SWP_NOSIZE, SWP_NOZORDER, SetCursor, SetLayeredWindowAttributes, SetParent, SetTimer,
         SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOWPOS, WM_CAPTURECHANGED,
         WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-        WM_MOVE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WM_TIMER,
-        WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WNDCLASSW, WNDPROC, WS_CAPTION, WS_CHILD,
-        WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-        WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+        WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED,
+        WM_WINDOWPOSCHANGING, WNDCLASSW, WNDPROC, WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX,
+        WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
     };
     use windows::core::{PCWSTR, w};
 
@@ -1814,10 +1831,6 @@ mod host {
 
     /// The class the tooltip's window is made from.
     const TIP_CLASS: PCWSTR = w!("MarkdownEditorBarTip");
-
-    /// The main window's timer that lays everything out again once a
-    /// change of its size or position is done.
-    const RELAYOUT_TIMER: usize = 0x4d44_4c59;
 
     /// The message a window gets when the pointer it tracks leaves it.
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -1851,6 +1864,8 @@ mod host {
         /// The area between the top row and the tab bar, in the main
         /// window's client pixels, as the last layout gave it.
         static DOCUMENT_AREA: Cell<Option<(i32, i32, i32, i32)>> = const { Cell::new(None) };
+        /// The main window's client size the last layout was made for.
+        static LAID_OUT_SIZE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
         /// Each attached document window's own procedure, by handle.
         static DOCUMENT_PROCEDURES: RefCell<HashMap<isize, isize>> =
             RefCell::new(HashMap::new());
@@ -2323,8 +2338,9 @@ mod host {
     }
 
     /// Makes a document window a child window of the main window, with no
-    /// frame, and keeps it over the area between the top row and the tab
-    /// bar while it is visible.
+    /// frame, puts it over the area between the top row and the tab bar that
+    /// the last layout gave, and keeps it there while it is visible. Nothing
+    /// else is laid out, unless no layout has been made yet.
     pub fn attach(window: &tauri::WebviewWindow) {
         let Ok(hwnd) = window.hwnd() else {
             return;
@@ -2362,7 +2378,13 @@ mod host {
                 }
             }
         });
-        layout();
+        match DOCUMENT_AREA.with(|area| area.get()) {
+            // Safe: moves a window of this thread.
+            Some((x, y, width, height)) => unsafe {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOP), x, y, width, height, SWP_NOACTIVATE);
+            },
+            None => layout(),
+        }
     }
 
     /// A document window's procedure: whatever moves or sizes the window,
@@ -2435,6 +2457,7 @@ mod host {
         let Some((main, top, tabs, _)) = handles() else {
             return;
         };
+        super::count_layout();
         let controller = HOST.with(|host| {
             host.borrow()
                 .as_ref()
@@ -2449,6 +2472,7 @@ mod host {
                 return;
             }
             let (width, height) = (client.right, client.bottom);
+            LAID_OUT_SIZE.with(|size| size.set(Some((width, height))));
             let top_height = (TOP_ROW_HEIGHT * scale).round() as i32;
             let tab_height = (TAB_BAR_HEIGHT * scale).round() as i32;
             let page_height = (height - top_height - tab_height).max(0);
@@ -2519,26 +2543,31 @@ mod host {
         update_tooltip();
     }
 
+    /// Whether the main window's client size differs from the one the last
+    /// layout was made for.
+    fn size_changed(main: HWND) -> bool {
+        let mut client = RECT::default();
+        // Safe: reads the size of a window of this thread.
+        if unsafe { GetClientRect(main, &mut client) }.is_err() {
+            return false;
+        }
+        LAID_OUT_SIZE.with(|size| size.get()) != Some((client.right, client.bottom))
+    }
+
     /// The main window's procedure: its own, and then the webview and the
     /// visible document window are put between the bars. Its own fits the
     /// webview to the whole window on a size message, but not on one for a
     /// minimized window, so the size of a restored window is passed on as
     /// that of a minimized one, and the webview gets one size for each
-    /// resize. Every change of the window's size or position lays
-    /// everything out at once and again on a timer right after, so the
-    /// document window ends at the size the area has then.
+    /// resize. A change of the window's client size lays everything out once.
+    /// A move, or a change of the window's place in front of or behind other
+    /// windows, lays nothing out.
     unsafe extern "system" fn main_procedure(
         hwnd: HWND,
         message: u32,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        if message == WM_TIMER && wparam.0 == RELAYOUT_TIMER {
-            // Safe: stops a timer of this window.
-            let _ = unsafe { KillTimer(Some(hwnd), RELAYOUT_TIMER) };
-            layout();
-            return LRESULT(0);
-        }
         // Safe: the stored value is the procedure the window had, which
         // Windows gave as a pointer-sized integer.
         let passed = if message == WM_SIZE && wparam.0 == SIZE_RESTORED as usize {
@@ -2550,16 +2579,11 @@ mod host {
             let wrapped: WNDPROC = std::mem::transmute(MAIN_PROCEDURE.load(Ordering::SeqCst));
             CallWindowProcW(wrapped, hwnd, message, passed, lparam)
         };
-        if (message == WM_SIZE && wparam.0 != SIZE_MINIMIZED as usize)
-            || message == WM_MOVE
-            || message == WM_WINDOWPOSCHANGED
+        if ((message == WM_SIZE && wparam.0 != SIZE_MINIMIZED as usize)
+            || message == WM_WINDOWPOSCHANGED)
+            && size_changed(hwnd)
         {
             layout();
-            // Safe: starts a timer of this window, which this procedure
-            // handles.
-            unsafe {
-                SetTimer(Some(hwnd), RELAYOUT_TIMER, 16, None);
-            }
         }
         result
     }

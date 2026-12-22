@@ -15,7 +15,7 @@ import {
   setSourceView,
   setWritingView,
 } from '../integration/test-utils.js';
-import { clientPoint, runner } from './runner.js';
+import { clientPoint, lookAtTheResult, runner } from './runner.js';
 
 test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
 
@@ -28,6 +28,8 @@ let page;
 test.beforeAll(async () => {
   ({ app, page } = await launchApp([], { visible: true }));
 });
+
+test.afterEach(lookAtTheResult);
 
 test.afterAll(async () => {
   await closeApp(app);

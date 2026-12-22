@@ -17,7 +17,7 @@ import {
   loadContent,
   tabLabels,
 } from '../integration/test-utils.js';
-import { clientPoint, menuState, runner } from './runner.js';
+import { clientPoint, lookAtTheResult, menuState, runner } from './runner.js';
 
 test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
 
@@ -37,6 +37,8 @@ test.beforeAll(async () => {
   ({ app, page } = await launchApp([], { visible: true }));
   savedClipboard = await app.clipboard.readText();
 });
+
+test.afterEach(lookAtTheResult);
 
 test.afterAll(async () => {
   if (typeof savedClipboard === `string`) await app.clipboard.writeText(savedClipboard);
