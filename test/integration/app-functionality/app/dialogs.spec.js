@@ -587,6 +587,9 @@ test(`opening a file that is already open in a background tab switches to that t
 });
 
 test(`the session is saved when the page does not answer`, async ({}, testInfo) => {
+  // The app starts three times, which takes longer than one test's limit
+  // on a slow machine.
+  testInfo.setTimeout(30_000);
   const first = testInfo.outputPath(`first.md`);
   const second = testInfo.outputPath(`second.md`);
   fs.writeFileSync(first, loremContent);
@@ -612,6 +615,9 @@ test(`the session is saved when the page does not answer`, async ({}, testInfo) 
 });
 
 test(`an app started while another one is still closing starts, with its file`, async ({}, testInfo) => {
+  // The app starts twice and closes once, which takes longer than one
+  // test's limit on a slow machine.
+  testInfo.setTimeout(30_000);
   const filePath = testInfo.outputPath(`started.md`);
   fs.writeFileSync(filePath, loremContent);
   await closeApp(app);

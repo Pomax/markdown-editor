@@ -1363,7 +1363,8 @@ struct ScreenRect {
 )]
 fn centered_at_top(window: ScreenRect, work_area: ScreenRect, top: u32) -> ScreenRect {
     let width = window.width.min(work_area.width);
-    let height = window.height.min(work_area.height.saturating_sub(top));
+    let height = window.height.min(work_area.height);
+    let top = top.min(work_area.height - height);
     ScreenRect {
         x: work_area.x + ((work_area.width - width) / 2) as i32,
         y: work_area.y + top as i32,
@@ -1630,8 +1631,20 @@ mod tests {
     #[test]
     fn a_window_starts_centred_across_the_work_area_and_ten_below_its_top() {
         assert_eq!(
+            centered_at_top(rect(1500, 300, 800, 900), rect(0, 40, 1920, 1040), 10),
+            rect(560, 50, 800, 900)
+        );
+    }
+
+    #[test]
+    fn a_window_as_tall_as_the_work_area_keeps_its_height_and_starts_at_its_top() {
+        assert_eq!(
             centered_at_top(rect(1500, 300, 800, 1131), rect(0, 40, 1920, 1040), 10),
-            rect(560, 50, 800, 1030)
+            rect(560, 40, 800, 1040)
+        );
+        assert_eq!(
+            centered_at_top(rect(1500, 300, 800, 1035), rect(0, 40, 1920, 1040), 10),
+            rect(560, 45, 800, 1035)
         );
     }
 
