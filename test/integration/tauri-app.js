@@ -67,7 +67,10 @@ export class TauriApp {
     });
 
     child.stdout.on(`data`, (chunk) => this.#onData(chunk));
-    child.on(`exit`, () => this.#onExit());
+    child.on(`exit`, (code, signal) => {
+      this.exitedWith = { code, signal };
+      this.#onExit();
+    });
     // A write to an app that has just exited fails with EPIPE before the
     // exit event arrives; treat it the same way.
     child.stdin.on?.(`error`, () => this.#onExit());
@@ -141,6 +144,13 @@ export class TauriApp {
   }
 
   /**
+   * How the app exited, once it has: its exit code, or the signal that
+   * ended it.
+   * @type {{ code: number | null, signal: string | null } | undefined}
+   */
+  exitedWith;
+
+  /**
    * The label of the window of the document the app last showed, as its
    * `active` lines name it.
    * @type {string | undefined}
@@ -179,7 +189,9 @@ export class TauriApp {
     this.#exited = true;
     this.#settleExit();
     for (const pending of this.#pending.values()) {
-      pending.reject(new Error(`app exited with calls pending`));
+      pending.reject(
+        new Error(`app exited with calls pending: ${JSON.stringify(this.exitedWith ?? null)}`),
+      );
     }
     this.#pending.clear();
   }

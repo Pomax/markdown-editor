@@ -1148,14 +1148,21 @@ pub fn create_document_window(app: &AppHandle, label: &str) -> tauri::Result<tau
         crate::mac_input::add_init_scripts_to(app, label);
         let handle = app.clone();
         let label = label.to_string();
-        let _ = app.run_on_main_thread(move || crate::mac_input::show_unseen(&handle, &label));
+        let made = window.clone();
+        let _ = app.run_on_main_thread(move || {
+            crate::mac_input::trace_window(&made, "made");
+            crate::mac_input::show_unseen(&handle, &label);
+        });
     }
     Ok(window)
 }
 
 /// Builds a document window from its builder: hidden, with no frame,
 /// shadow, menu or taskbar entry, with what every window that shows a page
-/// of the app has, and attached to the main window, which has the menu.
+/// of the app has, and attached to the main window, which has the menu. On
+/// macOS a window that is given a visible parent window is put on screen,
+/// so there it gets none here: `app_bars::attach` makes it a child window of
+/// the main window once it is shown.
 fn finish_window(
     app: &AppHandle,
     builder: tauri::WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
@@ -1168,13 +1175,17 @@ fn finish_window(
         .focused(false)
         .decorations(false)
         .shadow(false)
-        .skip_taskbar(true)
-        .parent(&main)?;
+        .skip_taskbar(true);
     #[cfg(not(target_os = "macos"))]
     {
-        builder = builder.menu(tauri::menu::Menu::new(app)?);
+        builder = builder.parent(&main)?.menu(tauri::menu::Menu::new(app)?);
     }
     let window = crate::build_page_window(app, builder, Some(&main))?;
+    #[cfg(all(feature = "test-hooks", target_os = "macos"))]
+    {
+        let built = window.clone();
+        app.run_on_main_thread(move || crate::mac_input::trace_window(&built, "built"))?;
+    }
     #[cfg(not(target_os = "macos"))]
     window.hide_menu()?;
     let attached = window.clone();
@@ -1212,9 +1223,13 @@ pub fn show_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
     window.show()?;
     crate::app_bars::attach(&window);
     crate::app_bars::focus_document(&window);
+    #[cfg(all(feature = "test-hooks", target_os = "macos"))]
+    crate::mac_input::trace_window(&window, "shown");
     if let Some(before) = before.filter(|before| before != label) {
         if let Some(before) = app.get_webview_window(&before) {
             before.hide()?;
+            #[cfg(all(feature = "test-hooks", target_os = "macos"))]
+            crate::mac_input::trace_window(&before, "hidden");
         }
     }
     Ok(())

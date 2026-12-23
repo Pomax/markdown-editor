@@ -1,5 +1,8 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// A test build with a warning does not build, so no test runs on code that
+// warns.
+#![cfg_attr(feature = "test-hooks", deny(warnings))]
 
 use serde_json::{Value, json};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
@@ -11,6 +14,8 @@ mod image_path;
 mod ipc_handler;
 #[cfg(all(feature = "test-hooks", target_os = "macos"))]
 mod mac_input;
+#[cfg(all(feature = "test-hooks", target_os = "macos"))]
+mod mac_keys;
 mod media_protocol;
 mod menu_builder;
 #[cfg(any(not(dev), test))]
@@ -181,6 +186,8 @@ fn main() {
             }
             #[cfg(all(feature = "test-hooks", target_os = "macos"))]
             mac_input::show_unseen(app.handle(), "main");
+            #[cfg(all(feature = "test-hooks", target_os = "macos"))]
+            mac_input::trace_key_path();
             #[cfg(feature = "test-hooks")]
             test_hooks::start(app.handle().clone());
             Ok(())
@@ -897,6 +904,13 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         height: (restored.height * scale).round() as u32,
     };
     let placed = work_area.map_or(wanted, |area| fit_window(wanted, area));
+    // The test build's window, with no bounds saved, starts centred
+    // across the work area, 10 below its top; saved bounds are restored.
+    #[cfg(all(target_os = "macos", feature = "test-hooks"))]
+    let placed = match (saved.as_ref(), work_area) {
+        (None, Some(area)) => centered_at_top(placed, area, physical(10.0)),
+        _ => placed,
+    };
     let minimum = (
         physical(MIN_PAGE_WIDTH),
         physical(848.0).saturating_sub(frame_height),
@@ -923,11 +937,12 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 /// The size of the window's client area in physical pixels, from the inner
 /// size the window gives at a scale factor: everything inside its frame,
 /// which is the bars and the page between them. On macOS a window gives the
-/// size of its webview, which is the page's alone, so the height of the
-/// bars is added to it.
+/// size of its webview, which is the page's alone, and its content view
+/// reaches under its title bar, so the height of the bars and of the part
+/// under the title bar is added to it.
 fn client_size(inner: tauri::PhysicalSize<u32>, scale: f64) -> tauri::PhysicalSize<u32> {
     let bars = if cfg!(target_os = "macos") {
-        app_bars::HEIGHT
+        app_bars::HEIGHT + app_bars::title_bar_inset()
     } else {
         0.0
     };
@@ -1339,6 +1354,24 @@ struct ScreenRect {
     height: u32,
 }
 
+/// Where the whole window of the test build starts on macOS: centred
+/// across the work area, `top` below its top, and no taller than the work
+/// area leaves below that.
+#[cfg_attr(
+    not(all(target_os = "macos", feature = "test-hooks")),
+    allow(dead_code)
+)]
+fn centered_at_top(window: ScreenRect, work_area: ScreenRect, top: u32) -> ScreenRect {
+    let width = window.width.min(work_area.width);
+    let height = window.height.min(work_area.height.saturating_sub(top));
+    ScreenRect {
+        x: work_area.x + ((work_area.width - width) / 2) as i32,
+        y: work_area.y + top as i32,
+        width,
+        height,
+    }
+}
+
 /// Where the whole window goes: no larger than the work area, and moved so
 /// that all of it lies inside the work area.
 fn fit_window(window: ScreenRect, work_area: ScreenRect) -> ScreenRect {
@@ -1592,6 +1625,14 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn a_window_starts_centred_across_the_work_area_and_ten_below_its_top() {
+        assert_eq!(
+            centered_at_top(rect(1500, 300, 800, 1131), rect(0, 40, 1920, 1040), 10),
+            rect(560, 50, 800, 1030)
+        );
     }
 
     #[test]

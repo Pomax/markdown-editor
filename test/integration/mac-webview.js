@@ -90,7 +90,7 @@ export class MacInspector {
  * macOS writes it: the Home and End keys only scroll there.
  * @type {Record<string, string>}
  */
-const LINE_KEYS = { Home: `Meta+ArrowLeft`, End: `Meta+ArrowRight` };
+export const LINE_KEYS = { Home: `Meta+ArrowLeft`, End: `Meta+ArrowRight` };
 
 /**
  * The shortcuts of the Edit menu, which AppKit does not send to the menu

@@ -1646,6 +1646,47 @@ pub fn tab_bar_top() -> f64 {
     f64::from_bits(TAB_BAR_TOP.load(std::sync::atomic::Ordering::SeqCst))
 }
 
+/// How far down the main window's content view its title bar reaches, in
+/// CSS pixels, as the host last laid the window out: on macOS the content
+/// view reaches under the title bar, and on the other platforms the title
+/// bar is not part of the client area.
+static TITLE_BAR_INSET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Records how far down the main window's content view its title bar
+/// reaches.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn set_title_bar_inset(inset: f64) {
+    TITLE_BAR_INSET.store(inset.to_bits(), std::sync::atomic::Ordering::SeqCst);
+}
+
+/// How far down the main window's content view its title bar reaches.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn title_bar_inset() -> f64 {
+    f64::from_bits(TITLE_BAR_INSET.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+/// How far below the top of the window's content area, the part of the
+/// window its title bar does not cover, the top of the top row is, in CSS
+/// pixels, as the host last laid the window out: below zero, the title bar
+/// covers that much of the top row. Only the AppKit host measures it; the
+/// other hosts put the top row in the client area, which the title bar is
+/// not part of.
+static TOP_ROW_OFFSET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Records how far below the top of the window's content area the host put
+/// the top row.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn set_top_row_offset(offset: f64) {
+    TOP_ROW_OFFSET.store(offset.to_bits(), std::sync::atomic::Ordering::SeqCst);
+}
+
+/// How far below the top of the window's content area the host put the top
+/// row.
+#[cfg(feature = "test-hooks")]
+fn top_row_offset() -> f64 {
+    f64::from_bits(TOP_ROW_OFFSET.load(std::sync::atomic::Ordering::SeqCst))
+}
+
 /// Does what clicks on the bars asked for: New, Open and the tabs' clicks,
 /// close buttons and drags are operations on the documents, the Edit Style
 /// button opens or closes the Edit Style window, Save and the view switch
@@ -1764,8 +1805,9 @@ fn count_layout() {
     LAYOUTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// What both bars show now, and how far below the top of the top row the
-/// tab bar is, for the test hooks.
+/// What both bars show now, how far below the top of the top row the tab
+/// bar is, and how far below the top of the window's content area the top
+/// row is, for the test hooks.
 #[cfg(feature = "test-hooks")]
 pub fn describe() -> Value {
     let now = now();
@@ -1775,6 +1817,7 @@ pub fn describe() -> Value {
             "top": bars.top.describe(),
             "tabBar": bars.tabs.describe(text_height, now),
             "tabBarTop": tab_bar_top(),
+            "topRowOffset": top_row_offset(),
         })
     })
 }
@@ -3277,11 +3320,16 @@ mod host {
     thread_local! {
         static VIEWS: RefCell<Option<(Retained<AnyObject>, Retained<AnyObject>)>> =
             const { RefCell::new(None) };
+        /// The main window's webview, which the bars are laid out around.
+        static PAGE: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
         /// The attached document windows.
         static DOCUMENTS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
         /// Whether the main window has been laid out.
         static LAID_OUT: Cell<bool> = const { Cell::new(false) };
+        /// Whether a document window is being put back over the area
+        /// between the bars, which posts the notifications that ask for it.
+        static HOLDING: Cell<bool> = const { Cell::new(false) };
     }
 
     /// The order a child window is kept in, above its parent.
@@ -3671,9 +3719,10 @@ mod host {
             let bounds: NSRect = msg_send![parent, bounds];
             let flipped: bool = msg_send![parent, isFlipped];
             let tab_bar_top = if flipped {
-                tabs_frame.origin.y
+                tabs_frame.origin.y - top_frame.origin.y
             } else {
-                bounds.size.height - tabs_frame.origin.y - tabs_frame.size.height
+                top_frame.origin.y + top_frame.size.height
+                    - (tabs_frame.origin.y + tabs_frame.size.height)
             };
             let (below, above) = if flipped {
                 (
@@ -3709,16 +3758,269 @@ mod host {
         }
     }
 
+    /// Forgets the document windows that are gone: those the app no longer
+    /// has.
+    fn forget_closed() {
+        // Safe: reads the app's list of its live windows, on the main
+        // thread.
+        unsafe {
+            let app: *const AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let windows: *const AnyObject = msg_send![app, windows];
+            DOCUMENTS.with(|documents| {
+                documents.borrow_mut().retain(|document| {
+                    let live: bool = msg_send![windows, containsObject: &**document];
+                    live
+                });
+            });
+        }
+    }
+
+    /// `NSWindowCollectionBehaviorTransient`, `IgnoresCycle` and
+    /// `FullScreenAuxiliary`: a window that Mission Control, Cmd-` and Spaces
+    /// treat as part of another.
+    const PART_OF_ANOTHER: usize = (1 << 3) | (1 << 6) | (1 << 8);
+
+    /// Whether function keys are offered to the menu.
+    static FUNCTION_KEYS_OFFERED: AtomicBool = AtomicBool::new(false);
+
+    /// Offers a function key pressed with no modifier, F1 to F20, to the
+    /// menu, as a person expects a menu item's key to do: AppKit offers
+    /// keys to the menu first only with Command held, and a document's web
+    /// view hands a function key it leaves alone back to its window, not to
+    /// the menu, so Help > Debug's F12 did nothing. A key the menu has an
+    /// item for goes no further; any other goes on as before. Done once.
+    fn offer_function_keys_to_the_menu() {
+        if FUNCTION_KEYS_OFFERED.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let monitor = block2::RcBlock::new(|event: *mut AnyObject| -> *mut AnyObject {
+            // Safe: the event is live while the monitor runs, on the main
+            // thread, and so are the app and its menu.
+            unsafe {
+                let Some(seen) = event.as_ref() else {
+                    return event;
+                };
+                let flags: usize = msg_send![seen, modifierFlags];
+                let held = (1 << 17) | (1 << 18) | (1 << 19) | (1 << 20);
+                if flags & held != 0 {
+                    return event;
+                }
+                let characters: *const NSString = msg_send![seen, charactersIgnoringModifiers];
+                let Some(first) = characters
+                    .as_ref()
+                    .and_then(|characters| characters.to_string().chars().next())
+                else {
+                    return event;
+                };
+                if !('\u{f704}'..='\u{f717}').contains(&first) {
+                    return event;
+                }
+                let app: *const AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                let menu: *const AnyObject = msg_send![app, mainMenu];
+                match menu.as_ref().and_then(|menu| item_for_key(menu, first)) {
+                    Some((menu, index)) => {
+                        let _: () = msg_send![menu, performActionForItemAtIndex: index];
+                        std::ptr::null_mut()
+                    }
+                    None => event,
+                }
+            }
+        });
+        // Safe: installs a key-down monitor, on the main thread; AppKit
+        // keeps the block for as long as it is installed.
+        unsafe {
+            let key_down: u64 = 1 << 10;
+            let _: *const AnyObject = msg_send![
+                class!(NSEvent),
+                addLocalMonitorForEventsMatchingMask: key_down,
+                handler: &*monitor
+            ];
+        }
+    }
+
+    /// The enabled menu item, in a menu or its submenus, whose key is a key
+    /// with no modifier: the menu it is in and its index there.
+    fn item_for_key(menu: &AnyObject, key: char) -> Option<(&AnyObject, isize)> {
+        // Safe: reads the items of a live menu, on the main thread.
+        unsafe {
+            let count: isize = msg_send![menu, numberOfItems];
+            for index in 0..count {
+                let item: *const AnyObject = msg_send![menu, itemAtIndex: index];
+                let Some(item) = item.as_ref() else {
+                    continue;
+                };
+                let equivalent: *const NSString = msg_send![item, keyEquivalent];
+                let mask: usize = msg_send![item, keyEquivalentModifierMask];
+                let enabled: bool = msg_send![item, isEnabled];
+                let matches = equivalent
+                    .as_ref()
+                    .is_some_and(|equivalent| equivalent.to_string().chars().eq([key]));
+                if matches && mask == 0 && enabled {
+                    return Some((menu, index));
+                }
+                let submenu: *const AnyObject = msg_send![item, submenu];
+                if let Some(found) = submenu
+                    .as_ref()
+                    .and_then(|submenu| item_for_key(submenu, key))
+                {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+
+    /// Makes a document window part of the main window as the system sees
+    /// it, as on Windows, where it is no window of its own: not in the
+    /// Window menu, not a window of its own to Mission Control and window
+    /// cycling, and no standard window to Accessibility.
+    fn part_of_main_window(document: &AnyObject) {
+        offer_function_keys_to_the_menu();
+        // Safe: sets properties of a live window, on the main thread.
+        unsafe {
+            let _: () = msg_send![document, setExcludedFromWindowsMenu: true];
+            let _: () = msg_send![document, setCollectionBehavior: PART_OF_ANOTHER];
+            let subrole = NSString::from_str("AXUnknown");
+            let _: () = msg_send![document, setAccessibilitySubrole: &*subrole];
+        }
+        // A click in a document window makes it the main window as well as
+        // the key window; the main window is made the main window again,
+        // and the document window keeps the keyboard, as on Windows, where
+        // the main window stays in front while its document has the focus.
+        let block = block2::RcBlock::new(|_notification: *mut AnyObject| {
+            let Some((top, _)) = views() else {
+                return;
+            };
+            // Safe: the top row's view is live, and so is its window, on the
+            // main thread.
+            unsafe {
+                let main: *mut AnyObject = msg_send![&*top, window];
+                if let Some(main) = main.as_ref() {
+                    let _: () = msg_send![main, makeMainWindow];
+                }
+            }
+        });
+        // A document window that becomes the key window gives the keyboard
+        // to its page's web view, so the document has the caret and the
+        // keys; left to itself the window keeps the keyboard for itself.
+        let focus_page = block2::RcBlock::new(|notification: *mut AnyObject| {
+            // Safe: the notification names the live window that became key,
+            // on the main thread.
+            unsafe {
+                let window: *const AnyObject = msg_send![notification, object];
+                let Some(window) = window.as_ref() else {
+                    return;
+                };
+                let content: *const AnyObject = msg_send![window, contentView];
+                if let Some(page) = content.as_ref().and_then(|content| web_view_in(content)) {
+                    let responder: *const AnyObject = msg_send![window, firstResponder];
+                    if !std::ptr::eq(responder, page) {
+                        let _: bool = msg_send![window, makeFirstResponder: page];
+                    }
+                }
+            }
+        });
+        // Safe: observes notifications of a live window, delivered as they
+        // are posted, on the main thread; the centre keeps the blocks for as
+        // long as it observes.
+        unsafe {
+            let center: *const AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            for (name, observer) in [
+                ("NSWindowDidBecomeMainNotification", &block),
+                ("NSWindowDidBecomeKeyNotification", &focus_page),
+            ] {
+                let name = NSString::from_str(name);
+                let _: *const AnyObject = msg_send![
+                    center,
+                    addObserverForName: &*name,
+                    object: document,
+                    queue: std::ptr::null::<AnyObject>(),
+                    usingBlock: &**observer
+                ];
+            }
+        }
+    }
+
+    /// The web view in a view or among the views inside it, the page of a
+    /// document window.
+    fn web_view_in(view: &AnyObject) -> Option<&AnyObject> {
+        // Safe: reads the class and subviews of live views, on the main
+        // thread.
+        unsafe {
+            let web_view = class!(WKWebView);
+            let is_web_view: bool = msg_send![view, isKindOfClass: web_view];
+            if is_web_view {
+                return Some(view);
+            }
+            let subviews: *const AnyObject = msg_send![view, subviews];
+            let subviews = subviews.as_ref()?;
+            let count: usize = msg_send![subviews, count];
+            (0..count).find_map(|index| {
+                let subview: *const AnyObject = msg_send![subviews, objectAtIndex: index];
+                subview.as_ref().and_then(|subview| web_view_in(subview))
+            })
+        }
+    }
+
+    /// Keeps a document window over the area between the top row and the
+    /// tab bar: whatever moves or sizes it, it is put back there.
+    fn hold_in_area(document: &AnyObject) {
+        let block = block2::RcBlock::new(|notification: *mut AnyObject| {
+            if !LAID_OUT.with(Cell::get) || HOLDING.with(Cell::get) {
+                return;
+            }
+            let Some((_, Some(area))) = document_area() else {
+                return;
+            };
+            // Safe: the notification is live while its observer runs, and
+            // names the live window that moved or changed size.
+            unsafe {
+                let window: *const AnyObject = msg_send![notification, object];
+                let Some(window) = window.as_ref() else {
+                    return;
+                };
+                let frame: NSRect = msg_send![window, frame];
+                if frame != area {
+                    HOLDING.with(|holding| holding.set(true));
+                    place(window, area);
+                    HOLDING.with(|holding| holding.set(false));
+                }
+            }
+        });
+        // Safe: observes notifications of a live window on the main queue;
+        // the centre keeps the block for as long as it observes.
+        unsafe {
+            let center: *const AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let queue: *const AnyObject = msg_send![class!(NSOperationQueue), mainQueue];
+            for name in [
+                "NSWindowDidMoveNotification",
+                "NSWindowDidResizeNotification",
+            ] {
+                let name = NSString::from_str(name);
+                let _: *const AnyObject = msg_send![
+                    center,
+                    addObserverForName: &*name,
+                    object: document,
+                    queue: queue,
+                    usingBlock: &*block
+                ];
+            }
+        }
+    }
+
     /// Lays the bars out at the top row's width, records how far below the
     /// top of the window's content the tab bar is, and puts the document
     /// windows, the hidden ones too, over the area between the top row and
-    /// the tab bar.
+    /// the tab bar, after forgetting those that are gone.
     fn layout() {
         if views().is_none() {
             return;
         }
+        forget_closed();
         super::count_layout();
         LAID_OUT.with(|laid_out| laid_out.set(true));
+        place_views();
+        record_top_row_offset();
         if let Some((tab_bar_top, on_screen)) = document_area() {
             super::set_tab_bar_top(tab_bar_top);
             if let Some(on_screen) = on_screen {
@@ -3732,6 +4034,102 @@ mod host {
         layout_bars();
     }
 
+    /// The style mask bit of a window whose content view reaches under its
+    /// title bar.
+    const FULL_SIZE_CONTENT_VIEW: usize = 1 << 15;
+
+    /// How far down from the top of a window's content view its title bar
+    /// reaches, in points: the title bar's height when the content view
+    /// reaches under it, and otherwise none.
+    fn title_bar_inset(window: &AnyObject) -> f64 {
+        // Safe: reads the style of a live window, and asks AppKit how large
+        // a window of that style without a content view under its title bar
+        // is for a content area.
+        unsafe {
+            let mask: usize = msg_send![window, styleMask];
+            if mask & FULL_SIZE_CONTENT_VIEW == 0 {
+                return 0.0;
+            }
+            let content = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(800.0, 600.0));
+            let whole: NSRect = msg_send![
+                class!(NSWindow),
+                frameRectForContentRect: content,
+                styleMask: mask & !FULL_SIZE_CONTENT_VIEW
+            ];
+            (whole.size.height - content.size.height).max(0.0)
+        }
+    }
+
+    /// Puts the top row at the top of the part of the main window's
+    /// content view its title bar does not cover, the tab bar at the bottom,
+    /// and the webview between them.
+    fn place_views() {
+        let Some((top, tabs)) = views() else {
+            return;
+        };
+        let page = PAGE.with(|page| page.borrow().clone());
+        // Safe: reads and sets the frames of live views, on the main thread.
+        unsafe {
+            let parent: *const AnyObject = msg_send![&*top, superview];
+            let Some(parent) = parent.as_ref() else {
+                return;
+            };
+            let window: *const AnyObject = msg_send![parent, window];
+            let inset = window.as_ref().map_or(0.0, title_bar_inset);
+            super::set_title_bar_inset(inset);
+            let bounds: NSRect = msg_send![parent, bounds];
+            let flipped: bool = msg_send![parent, isFlipped];
+            let (width, height) = (bounds.size.width, bounds.size.height);
+            let frame = |from_top: f64, tall: f64| {
+                let y = if flipped {
+                    from_top
+                } else {
+                    height - from_top - tall
+                };
+                NSRect::new(NSPoint::new(0.0, y), NSSize::new(width, tall.max(0.0)))
+            };
+            let page_height = (height - inset - TOP_ROW_HEIGHT - TAB_BAR_HEIGHT).max(0.0);
+            let _: () = msg_send![&*top, setFrame: frame(inset, TOP_ROW_HEIGHT)];
+            let _: () = msg_send![
+                &*tabs,
+                setFrame: frame(height - TAB_BAR_HEIGHT, TAB_BAR_HEIGHT)
+            ];
+            if let Some(page) = page {
+                let _: () = msg_send![&*page, setFrame: frame(inset + TOP_ROW_HEIGHT, page_height)];
+            }
+        }
+    }
+
+    /// Records how far the top of the top row is below the top of the main
+    /// window's content area, the part its title bar does not cover.
+    fn record_top_row_offset() {
+        let Some((top, _)) = views() else {
+            return;
+        };
+        // Safe: reads frames of a live view and of its live window, on the
+        // main thread.
+        unsafe {
+            let window: *const AnyObject = msg_send![&*top, window];
+            let Some(window) = window.as_ref() else {
+                return;
+            };
+            let frame: NSRect = msg_send![window, frame];
+            let mask: usize = msg_send![window, styleMask];
+            let content: NSRect = msg_send![
+                class!(NSWindow),
+                contentRectForFrameRect: frame,
+                styleMask: mask & !FULL_SIZE_CONTENT_VIEW
+            ];
+            let bounds: NSRect = msg_send![&*top, bounds];
+            let in_window: NSRect =
+                msg_send![&*top, convertRect: bounds, toView: std::ptr::null::<AnyObject>()];
+            let on_screen: NSRect = msg_send![window, convertRectToScreen: in_window];
+            let content_top = content.origin.y + content.size.height;
+            let row_top = on_screen.origin.y + on_screen.size.height;
+            super::set_top_row_offset(content_top - row_top);
+        }
+    }
+
     /// Lays the bars out at the top row's width.
     fn layout_bars() {
         let Some((top, _)) = views() else {
@@ -3742,10 +4140,17 @@ mod host {
         super::with(|bars| bars.layout(top_frame.size.width, &Painter));
     }
 
-    /// Gives a document window the keyboard focus: it is a window of its
-    /// own, a child window of the main window.
+    /// Gives a document window, a child window of the main window, the
+    /// keyboard focus within the app, without bringing it or the app to the
+    /// front.
     pub fn focus_document(window: &tauri::WebviewWindow) {
-        let _ = window.set_focus();
+        if let Ok(document) = window.ns_window() {
+            // Safe: Tauri hands out the live NSWindow, used on the main
+            // thread.
+            unsafe {
+                let _: () = msg_send![document.cast::<AnyObject>(), makeKeyWindow];
+            }
+        }
     }
 
     /// Keeps a document window over the area between the top row and the
@@ -3783,15 +4188,18 @@ mod host {
                     place(&document, on_screen);
                 }
             }
-            DOCUMENTS.with(|documents| {
-                let mut documents = documents.borrow_mut();
-                if !documents
+            forget_closed();
+            let known = DOCUMENTS.with(|documents| {
+                documents
+                    .borrow()
                     .iter()
                     .any(|known| std::ptr::eq(&**known, &*document))
-                {
-                    documents.push(document);
-                }
             });
+            if !known {
+                part_of_main_window(&document);
+                hold_in_area(&document);
+                DOCUMENTS.with(|documents| documents.borrow_mut().push(document));
+            }
         }
         if !LAID_OUT.with(Cell::get) {
             layout();
@@ -3853,6 +4261,9 @@ mod host {
                 let _: () = msg_send![&*parent, addSubview: &*top];
                 let _: () = msg_send![&*parent, addSubview: &*tabs];
                 VIEWS.with(|views| *views.borrow_mut() = Some((top, tabs)));
+                PAGE.with(|kept| {
+                    *kept.borrow_mut() = Retained::retain(std::ptr::from_ref(page).cast_mut())
+                });
             }
             APP.with(|handle| *handle.borrow_mut() = Some(app));
             layout();

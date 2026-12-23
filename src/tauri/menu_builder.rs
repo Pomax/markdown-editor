@@ -961,6 +961,13 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
         .get(id)
         .cloned()
         .or_else(|| context_item(id));
+    #[cfg(all(feature = "test-hooks", target_os = "macos"))]
+    if crate::mac_input::tracing_key_path() {
+        eprintln!(
+            "[key path] menu event {id:?}, item known: {}",
+            info.is_some()
+        );
+    }
     if let Some(info) = info {
         run_item(app, &info);
     }

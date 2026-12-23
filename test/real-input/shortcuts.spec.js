@@ -17,9 +17,20 @@ import {
   loadContent,
   tabLabels,
 } from '../integration/test-utils.js';
-import { clientPoint, lookAtTheResult, menuState, runner } from './runner.js';
+import {
+  HAS_RUNNER,
+  NO_RUNNER,
+  clientPoint,
+  lookAtTheResult,
+  menuState,
+  runner,
+  screenshotTheResult,
+} from './runner.js';
 
-test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
+test.skip(!HAS_RUNNER, NO_RUNNER);
+
+/** Why the tests of the menu bar's keyboard access do not run. */
+const NO_MENU_KEYS = `the menu bar has Alt, F10 and access keys on Windows only`;
 
 /** @type {import('../integration/tauri-app.js').TauriApp} */
 let app;
@@ -38,6 +49,7 @@ test.beforeAll(async () => {
   savedClipboard = await app.clipboard.readText();
 });
 
+test.afterEach(screenshotTheResult(() => app));
 test.afterEach(lookAtTheResult);
 
 test.afterAll(async () => {
@@ -79,12 +91,56 @@ function press(...combos) {
 }
 
 /**
- * Brings the app to the front and types text on the real keyboard.
+ * The point in the window's client area, in physical pixels as
+ * `clientPoint` gives them, a little way into the source view's line that
+ * starts with a text: where a person clicks to put the caret in that line.
+ * @param {string} line
+ * @returns {Promise<{ x: number, y: number }>}
+ */
+async function sourceLinePoint(line) {
+  const area = page.locator(`.editor textarea:visible`);
+  const box = await clientPoint(area);
+  const offset = await area.evaluate((element, wanted) => {
+    const textarea = /** @type {HTMLTextAreaElement} */ (element);
+    const style = getComputedStyle(textarea);
+    const lineHeight = parseFloat(style.lineHeight);
+    const before = textarea.value.slice(0, textarea.value.indexOf(wanted));
+    const row = before.split(`\n`).length - 1;
+    const rect = textarea.getBoundingClientRect();
+    return {
+      dx: parseFloat(style.paddingLeft) + 40 - rect.width / 2,
+      dy:
+        parseFloat(style.paddingTop) +
+        row * lineHeight +
+        lineHeight / 2 -
+        textarea.scrollTop -
+        rect.height / 2,
+      scale: window.devicePixelRatio,
+    };
+  }, line);
+  return {
+    x: Math.round(box.x + offset.dx * offset.scale),
+    y: Math.round(box.y + offset.dy * offset.scale),
+  };
+}
+
+/**
+ * Text with the characters a regular expression gives a meaning to escaped.
+ * @param {string} text
+ * @returns {string}
+ */
+function escape(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, `\\$&`);
+}
+
+/**
+ * Brings the app to the front and pastes text with the real keyboard, as
+ * a person with the text on the clipboard does.
  * @param {string} text
  */
-function type(text) {
-  runner(`focus`, app.pid);
-  runner(`type`, app.pid, text);
+async function paste(text) {
+  await app.clipboard.writeText(text);
+  press(`Control+V`);
 }
 
 /**
@@ -164,6 +220,31 @@ async function fileDialogCount() {
 }
 
 /**
+ * @returns {{ kind: string, title: string }[]} The app's dialogs that are
+ * on screen, as a person sees them: sheets on its windows and dialog
+ * windows.
+ */
+function dialogsOnScreen() {
+  return runner(`dialogs`, app.pid);
+}
+
+/**
+ * Presses a key that is to show a file dialog, and checks that a person
+ * sees exactly one, which stays the only one, and that Escape closes it.
+ * @param {string} combo
+ */
+async function seeOneFileDialog(combo) {
+  const before = await fileDialogCount();
+  press(combo);
+  await expect.poll(() => dialogsOnScreen().length).toBe(1);
+  await settle();
+  expect(dialogsOnScreen()).toHaveLength(1);
+  expect(await fileDialogCount()).toBe(before + 1);
+  press(`Escape`);
+  await expect.poll(() => dialogsOnScreen().length).toBe(0);
+}
+
+/**
  * Ticks or unticks the redo setting in Preferences and saves it.
  * @param {boolean} withShiftZ
  */
@@ -181,24 +262,27 @@ for (const view of VIEWS) {
     for (const { state, withShiftZ, rule } of REDO_SETTINGS) {
       test(`with the redo setting ${state}, ${rule}, one edit at a time`, async () => {
         await chooseRedoKey(withShiftZ);
+        const text = withShiftZ
+          ? `Ctrl+Z undoes each paste, Ctrl+Shift+Z redoes:`
+          : `Ctrl+Z undoes each paste, Ctrl+Y redoes:`;
         try {
-          await start(view, `start`);
-          type(` a`);
+          await start(view, text);
+          await paste(` a`);
           await page.waitForTimeout(400);
-          type(` b`);
-          await expect.poll(content).toBe(`start a b\n`);
+          await paste(` b`);
+          await expect.poll(content).toBe(`${text} a b\n`);
           await page.waitForTimeout(400);
           press(`Control+Z`);
-          await expect.poll(content).toBe(`start a\n`);
+          await expect.poll(content).toBe(`${text} a\n`);
           press(`Control+Z`);
-          await expect.poll(content).toBe(`start\n`);
+          await expect.poll(content).toBe(`${text}\n`);
           press(withShiftZ ? `Control+Y` : `Control+Shift+Z`);
           await settle();
-          expect(await content()).toBe(`start\n`);
+          expect(await content()).toBe(`${text}\n`);
           press(withShiftZ ? `Control+Shift+Z` : `Control+Y`);
-          await expect.poll(content).toBe(`start a\n`);
+          await expect.poll(content).toBe(`${text} a\n`);
           await settle();
-          expect(await content()).toBe(`start a\n`);
+          expect(await content()).toBe(`${text} a\n`);
         } finally {
           await chooseRedoKey(true);
         }
@@ -206,10 +290,11 @@ for (const view of VIEWS) {
     }
 
     test(`Ctrl+A and Ctrl+C copy the block, Ctrl+V pastes it once, Ctrl+X cuts it`, async () => {
-      const block = view === `writing` ? `alpha beta` : `alpha beta\n`;
+      const text = `Ctrl+A, Ctrl+C, End, Ctrl+V, then Ctrl+A, Ctrl+X.`;
+      const block = view === `writing` ? text : `${text}\n`;
       const twice = `${block}${block}`;
       const pasted = view === `writing` ? `${twice}\n` : twice;
-      await start(view, `alpha beta`);
+      await start(view, text);
       press(`Control+A`, `Control+C`);
       await expect.poll(clipboard).toBe(block);
       press(`End`, `Control+V`);
@@ -222,15 +307,82 @@ for (const view of VIEWS) {
     });
 
     test(`Ctrl+Shift+C makes one code block`, async () => {
-      await start(view, `code`);
+      const text = `Ctrl+Shift+C turns this line into one code block.`;
+      const below = `A click here moves the caret out of the code block.`;
+      await start(view, `${text}\n\n${below}`);
       press(`Control+Shift+C`);
-      await expect.poll(async () => (await content()).split(`\`\`\``).length - 1).toBe(2);
-      await settle();
-      expect((await content()).split(`\`\`\``).length - 1).toBe(2);
+      if (view === `writing`) {
+        const blocks = page.locator(`.editor pre.md-code-block:visible`);
+        await expect(blocks).toHaveCount(1);
+        // The caret leaves the code block with a click on the line below,
+        // and the block is then drawn as a person reads it, unfocused.
+        const point = await clientPoint(page.locator(`.editor p:visible`, { hasText: below }));
+        runner(`click`, app.pid, point.x, point.y);
+        await expect(blocks).not.toHaveAttribute(`data-has-focus`);
+        await settle();
+        // What a person sees: one code block, holding the line under its
+        // language label, in a fixed-width font on a background of its own.
+        await expect(blocks).toHaveCount(1);
+        await expect(blocks).toContainText(text);
+        const look = await blocks.evaluate((block, line) => {
+          // The element the line's text is drawn in, and the background
+          // drawn behind an element: its own, or else its nearest
+          // ancestor's that is not see-through.
+          const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+          let textElement = block;
+          while (walker.nextNode()) {
+            if (walker.currentNode.textContent?.includes(line)) {
+              textElement = walker.currentNode.parentElement ?? block;
+              break;
+            }
+          }
+          /** @param {Element | null} element */
+          const backgroundBehind = (element) => {
+            for (let at = element; at; at = at.parentElement) {
+              const color = getComputedStyle(at).backgroundColor;
+              if (color !== `rgba(0, 0, 0, 0)` && color !== `transparent`) return color;
+            }
+            return `none`;
+          };
+          return {
+            font: getComputedStyle(textElement).fontFamily,
+            background: backgroundBehind(textElement),
+            pageBackground: backgroundBehind(block.parentElement),
+          };
+        }, text);
+        expect(look.font, JSON.stringify(look)).toMatch(/mono|courier|menlo|consolas/i);
+        expect(look.background, JSON.stringify(look)).not.toBe(look.pageBackground);
+      } else {
+        // Source view shows the markdown: the line between two fences.
+        await expect
+          .poll(content)
+          .toMatch(new RegExp(`(^|\\n)\`\`\`[^\\n]*\\n${escape(text)}\\n\`\`\`(\\n|$)`));
+        // The caret leaves the code block with a click on the line below.
+        const point = await sourceLinePoint(below);
+        runner(`click`, app.pid, point.x, point.y);
+        await expect
+          .poll(() =>
+            page.evaluate((line) => {
+              const area = /** @type {HTMLTextAreaElement | null} */ (
+                document.querySelector(`.editor textarea:not([hidden])`)
+              );
+              if (!area) return false;
+              const start = area.value.indexOf(line);
+              return (
+                area.selectionStart === area.selectionEnd &&
+                area.selectionStart >= start &&
+                area.selectionStart <= start + line.length
+              );
+            }, below),
+          )
+          .toBe(true);
+        await settle();
+        expect((await content()).split(`\`\`\``).length - 1).toBe(2);
+      }
     });
 
     test(`Ctrl+F opens the search bar and Escape closes it`, async () => {
-      await start(view, `find me`);
+      await start(view, `Ctrl+F opens the search bar, and Escape closes it.`);
       press(`Control+F`);
       await expect(page.locator(`.search-bar:visible`)).toHaveCount(1);
       press(`Escape`);
@@ -238,7 +390,7 @@ for (const view of VIEWS) {
     });
 
     test(`Ctrl+Shift+I opens the image dialog`, async () => {
-      await start(view, `picture`);
+      await start(view, `Ctrl+Shift+I opens the image dialog, and Escape closes it.`);
       press(`Control+Shift+I`);
       await expect(page.locator(`.image-dialog[open]`)).toHaveCount(1);
       press(`Escape`);
@@ -246,7 +398,7 @@ for (const view of VIEWS) {
     });
 
     test(`Ctrl+comma opens Preferences`, async () => {
-      await start(view, `settings`);
+      await start(view, `Ctrl+comma opens Preferences, and Escape closes it.`);
       press(`Control+Comma`);
       await expect(page.locator(`.preferences-dialog[open]`)).toHaveCount(1);
       press(`Escape`);
@@ -254,7 +406,7 @@ for (const view of VIEWS) {
     });
 
     test(`Ctrl+N opens one tab and Ctrl+W closes one`, async () => {
-      await start(view, `tabs`);
+      await start(view, `Ctrl+N opens one new tab, and Ctrl+W closes one tab.`);
       const before = await tabCount();
       press(`Control+N`);
       await expect.poll(tabCount).toBe(before + 1);
@@ -267,34 +419,22 @@ for (const view of VIEWS) {
     });
 
     test(`Ctrl+O shows the Load dialog once`, async () => {
-      await start(view, `load`);
-      const before = await fileDialogCount();
-      press(`Control+O`);
-      await expect.poll(fileDialogCount).toBe(before + 1);
-      await settle();
-      expect(await fileDialogCount()).toBe(before + 1);
+      await start(view, `Ctrl+O shows the Load dialog exactly once.`);
+      await seeOneFileDialog(`Control+O`);
     });
 
     test(`Ctrl+S on a new document shows the Save As dialog once`, async () => {
-      await start(view, `save`);
-      const before = await fileDialogCount();
-      press(`Control+S`);
-      await expect.poll(fileDialogCount).toBe(before + 1);
-      await settle();
-      expect(await fileDialogCount()).toBe(before + 1);
+      await start(view, `Ctrl+S on this new document shows the Save As dialog exactly once.`);
+      await seeOneFileDialog(`Control+S`);
     });
 
     test(`Ctrl+Shift+S shows the Save As dialog once`, async () => {
-      await start(view, `save as`);
-      const before = await fileDialogCount();
-      press(`Control+Shift+S`);
-      await expect.poll(fileDialogCount).toBe(before + 1);
-      await settle();
-      expect(await fileDialogCount()).toBe(before + 1);
+      await start(view, `Ctrl+Shift+S shows the Save As dialog exactly once.`);
+      await seeOneFileDialog(`Control+Shift+S`);
     });
 
     test(`Ctrl+Shift+R reloads the page once`, async () => {
-      await start(view, `reload`);
+      await start(view, `Ctrl+Shift+R reloads the page exactly once.`);
       await setReloadMarker();
       press(`Control+Shift+R`);
       await expect.poll(hasReloadMarker, { timeout: 10_000 }).toBe(false);
@@ -306,7 +446,8 @@ for (const view of VIEWS) {
     });
 
     test(`Alt and F10 activate the menu bar, Escape leaves it`, async () => {
-      await start(view, `menu bar`);
+      test.skip(process.platform !== `win32`, NO_MENU_KEYS);
+      await start(view, `Alt and F10 each make the menu bar active, and Escape leaves it.`);
       for (const key of [`Alt`, `F10`]) {
         press(key);
         await expect.poll(() => menu().active).toBe(true);
@@ -317,7 +458,8 @@ for (const view of VIEWS) {
     });
 
     test(`Alt plus a menu's letter opens that menu`, async () => {
-      await start(view, `menus`);
+      test.skip(process.platform !== `win32`, NO_MENU_KEYS);
+      await start(view, `Alt+F, Alt+E, Alt+V and Alt+H each open their menu.`);
       for (const [key, first] of [
         [`Alt+F`, `New`],
         [`Alt+E`, `Undo`],
@@ -334,7 +476,7 @@ for (const view of VIEWS) {
 }
 
 test(`Ctrl+2 shows source view and Ctrl+1 writing view`, async () => {
-  await start(`writing`, `views`);
+  await start(`writing`, `Ctrl+2 shows source view, and Ctrl+1 shows writing view again.`);
   press(`Control+2`);
   await expect(page.locator(`.editor[data-view-mode="source"]:visible`)).toHaveCount(1);
   press(`Control+1`);
@@ -342,8 +484,14 @@ test(`Ctrl+2 shows source view and Ctrl+1 writing view`, async () => {
 });
 
 test(`F12 opens DevTools`, async () => {
-  await start(`writing`, `devtools`);
+  await start(`writing`, `F12 opens DevTools.`);
+  /** @returns {Promise<number>} How tall the page shown in the document is. */
+  const pageHeight = () => page.evaluate(() => window.innerHeight);
+  const before = await pageHeight();
   expect(await app.isDevtoolsOpen()).toBe(false);
   press(`F12`);
+  // What a person sees: DevTools docked at the bottom of the document,
+  // which leaves the page above it shorter than it was.
   await expect.poll(() => app.isDevtoolsOpen()).toBe(true);
+  await expect.poll(pageHeight).toBeLessThan(before);
 });

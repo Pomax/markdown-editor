@@ -177,17 +177,27 @@ fn reveal_item(_app: &AppHandle, path: &str) {
 }
 
 /// Shows an open-file dialog, or under the test-hooks feature records the
-/// dialog and answers it from the stub.
+/// dialog, and shows it when the windows are on screen, as they are for
+/// the real-input tests, where a person sees it and answers it; with the
+/// windows hidden it is answered from the stub.
 #[cfg(feature = "test-hooks")]
-pub(crate) fn show_open_dialog(_window: &WebviewWindow, options: Value) -> Option<String> {
-    crate::test_hooks::record_file_dialog(options);
-    crate::test_hooks::take_file_dialog_result()
+pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+    crate::test_hooks::record_file_dialog(options.clone());
+    if crate::stays_hidden() {
+        return crate::test_hooks::take_file_dialog_result();
+    }
+    real_open_dialog(window, options)
+}
+
+/// Shows an open-file dialog.
+#[cfg(not(feature = "test-hooks"))]
+pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+    real_open_dialog(window, options)
 }
 
 /// Shows an open-file dialog on the application window and returns the
 /// chosen path.
-#[cfg(not(feature = "test-hooks"))]
-pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+fn real_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     let parent = crate::application_window(window.app_handle());
     let mut builder = window
@@ -202,17 +212,27 @@ pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option
 }
 
 /// Shows a save-file dialog, or under the test-hooks feature records the
-/// dialog and answers it from the stub.
+/// dialog, and shows it when the windows are on screen, as they are for
+/// the real-input tests, where a person sees it and answers it; with the
+/// windows hidden it is answered from the stub.
 #[cfg(feature = "test-hooks")]
-fn show_save_dialog(_window: &WebviewWindow, options: Value) -> Option<String> {
-    crate::test_hooks::record_file_dialog(options);
-    crate::test_hooks::take_file_dialog_result()
+fn show_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+    crate::test_hooks::record_file_dialog(options.clone());
+    if crate::stays_hidden() {
+        return crate::test_hooks::take_file_dialog_result();
+    }
+    real_save_dialog(window, options)
+}
+
+/// Shows a save-file dialog.
+#[cfg(not(feature = "test-hooks"))]
+fn show_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+    real_save_dialog(window, options)
 }
 
 /// Shows a save-file dialog on the application window and returns the
 /// chosen path.
-#[cfg(not(feature = "test-hooks"))]
-fn show_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+fn real_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     let parent = crate::application_window(window.app_handle());
     let mut builder = window
@@ -230,7 +250,6 @@ fn show_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
 }
 
 /// Adds the options' filters to a file dialog builder.
-#[cfg(not(feature = "test-hooks"))]
 fn add_dialog_filters(
     mut builder: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>,
     options: &Value,
@@ -258,7 +277,6 @@ fn add_dialog_filters(
 
 /// Converts a chosen dialog path to a string, dropping non-filesystem
 /// URLs.
-#[cfg(not(feature = "test-hooks"))]
 fn file_path_to_string(path: tauri_plugin_dialog::FilePath) -> Option<String> {
     path.into_path()
         .ok()

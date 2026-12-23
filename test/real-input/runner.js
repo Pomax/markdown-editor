@@ -1,14 +1,49 @@
 /**
- * @fileoverview Helpers for the real-input specs: the Windows runner,
- * which sends real keyboard and mouse input to the app and reads back its
- * window and menu, the point of an element in the window's client area,
- * and a drag that must show no black field.
+ * @fileoverview Helpers for the real-input specs: the input runner of the
+ * platform, the Windows runner or the macOS runner, which sends real
+ * keyboard and mouse input to the app and reads back its window and menu,
+ * the point of an element in the window's client area, and a drag that
+ * must show no black field.
  */
 
 import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import process from 'node:process';
 import { expect } from '@playwright/test';
-import { WIN_RUNNER_BINARY } from '../../scripts/build-win-runner.js';
+import { INPUT_RUNNER_BINARY } from '../../scripts/build-input-runner.js';
+import { LINE_KEYS } from '../integration/mac-webview.js';
 import { TOP_ROW_HEIGHT } from '../integration/test-utils.js';
+
+/** Whether this platform has an input runner: Windows and macOS. */
+export const HAS_RUNNER = process.platform === `win32` || process.platform === `darwin`;
+
+/** Why a real-input spec does not run on this platform. */
+export const NO_RUNNER = `real input is sent on Windows and macOS only`;
+
+/**
+ * A key combination the specs write as Windows has it, as macOS has it:
+ * Control is Command, and Home and End move along the line with Command
+ * and the arrow keys, or to the document's start and end with Control.
+ * @param {string} combo
+ * @returns {string}
+ */
+function platformCombo(combo) {
+  if (process.platform !== `darwin`) return combo;
+  const parts = combo.split(`+`);
+  const key = parts.pop() ?? ``;
+  const control = parts.includes(`Control`);
+  const held = parts.filter((part) => part !== `Control`);
+  if (control && (key === `Home` || key === `End`)) {
+    return [...held, `Meta`, key === `Home` ? `ArrowUp` : `ArrowDown`].join(`+`);
+  }
+  if (parts.length === 0 && (key === `Home` || key === `End`)) {
+    return key === `End` ? `LineEnd` : `LineStart`;
+  }
+  if (key in LINE_KEYS) {
+    return [...held, /** @type {Record<string, string>} */ (LINE_KEYS)[key]].join(`+`);
+  }
+  return [...held, ...(control ? [`Meta`] : []), key].join(`+`);
+}
 
 /** How long a person takes, in milliseconds, before their first input to an app just opened. */
 const FIRST_INPUT_PAUSE = 500;
@@ -20,10 +55,10 @@ const FIRST_INPUT_PAUSE = 500;
 const POINTING_PAUSE = 400;
 
 /**
- * How long a typist at 100 words a minute, 500 characters a minute, takes
- * for one key press, in milliseconds.
+ * How long a typist at 200 words a minute, 1000 characters a minute,
+ * takes for one key press, in milliseconds.
  */
-const KEY_PAUSE = 120;
+const KEY_PAUSE = 60;
 
 /**
  * How long a person takes, in milliseconds, to look at what their input
@@ -38,6 +73,42 @@ const LOOKING_PAUSE = 1000;
  */
 export function lookAtTheResult() {
   return new Promise((resolve) => setTimeout(resolve, LOOKING_PAUSE));
+}
+
+/**
+ * After every test, writes what the screen showed of the app's window,
+ * through the runner, to `screen.png` in the test's output folder and
+ * attaches it to the report, so every result can be looked at as a person
+ * saw it. After a test that failed, it also attaches the app's documents
+ * as the backend has them (each one's window, and which is shown) and the
+ * window the test harness takes for the shown document's. For a spec's
+ * `test.afterEach`, with the app the spec launched.
+ * @param {() => import('../integration/tauri-app.js').TauriApp | undefined} app
+ * @returns {(fixtures: object, testInfo: import('@playwright/test').TestInfo) => Promise<void>}
+ */
+export function screenshotTheResult(app) {
+  return async ({}, testInfo) => {
+    const launched = app();
+    if (!launched) return;
+    const path = testInfo.outputPath(`screen.png`);
+    try {
+      send(`screenshot`, launched.pid, path);
+      await testInfo.attach(`screen`, { path, contentType: `image/png` });
+    } catch (error) {
+      await testInfo.attach(`screen`, { body: String(error), contentType: `text/plain` });
+    }
+    if (testInfo.status === testInfo.expectedStatus) return;
+    const documents = await launched.documentsState().catch((error) => String(error));
+    const documentsPath = testInfo.outputPath(`documents.json`);
+    writeFileSync(
+      documentsPath,
+      JSON.stringify({ harnessWindow: launched.activeWindow, documents }, null, 2),
+    );
+    await testInfo.attach(`documents`, {
+      path: documentsPath,
+      contentType: `application/json`,
+    });
+  };
 }
 
 /** The commands that point the mouse. */
@@ -77,14 +148,65 @@ export function runner(command, pid, ...args) {
     pause(POINTING_PAUSE);
     return send(command, pid, ...args);
   }
-  const presses = command === `type` ? [...args.map(String).join(` `)] : args;
+  // A text is typed by one runner, which takes a key press's time between
+  // its keys; starting a runner for each key would add its start-up time.
+  const presses =
+    command === `type`
+      ? [args.map(String).join(` `)]
+      : args.map((arg) => platformCombo(String(arg)));
   let answer;
   for (const press of presses) {
-    pause(KEY_PAUSE);
+    pause(KEY_PAUSE - (Date.now() - (lastKeyAt.get(pid) ?? 0)));
+    lastKeyAt.set(pid, Date.now());
     answer = send(command, pid, press);
   }
   return answer;
 }
+
+/**
+ * When the last key was sent to each app's process, so the next one comes
+ * one key press after it, with the time the runner takes to send a key
+ * counted in that key press rather than added to it.
+ * @type {Map<number, number>}
+ */
+const lastKeyAt = new Map();
+
+/**
+ * Picks a file in the file dialog the app has on screen, as a person with
+ * the file's path on the clipboard does: on macOS Cmd+Shift+G, paste the
+ * path, Return to go to it and Return to open it; on Windows paste the
+ * path in the file name box and Return. The clipboard is put back as it
+ * was. Waits until the dialog is on screen, and until it is gone.
+ * @param {import('../integration/tauri-app.js').TauriApp} app
+ * @param {string} filePath
+ */
+export async function pickInFileDialog(app, filePath) {
+  await expect.poll(() => runner(`dialogs`, app.pid).length).toBe(1);
+  const saved = await app.clipboard.readText();
+  await app.clipboard.writeText(filePath);
+  try {
+    if (process.platform === `darwin`) {
+      runner(`keys`, app.pid, `Meta+Shift+G`);
+      pause(POINTING_PAUSE);
+      runner(`keys`, app.pid, `Meta+V`, `Enter`);
+    } else {
+      runner(`keys`, app.pid, `Control+V`);
+    }
+    // Return opens the file once the dialog shows it chosen; a person who
+    // sees the dialog still there presses Return again, and stops once it
+    // is gone, as Return would then press the page's own default button.
+    for (let tries = 0; tries < 10 && runner(`dialogs`, app.pid).length > 0; tries++) {
+      pause(POINTING_PAUSE);
+      if (runner(`dialogs`, app.pid).length > 0) runner(`keys`, app.pid, `Enter`);
+    }
+    await expect.poll(() => runner(`dialogs`, app.pid).length).toBe(0);
+  } finally {
+    if (typeof saved === `string`) await app.clipboard.writeText(saved);
+  }
+}
+
+/** How long one runner command may take before it is stopped, in milliseconds. */
+const RUNNER_LIMIT = 20_000;
 
 /**
  * Sends one runner command for the app's process and returns its answer.
@@ -94,12 +216,24 @@ export function runner(command, pid, ...args) {
  * @returns {any}
  */
 function send(command, pid, ...args) {
-  const result = spawnSync(WIN_RUNNER_BINARY, [command, String(pid), ...args.map(String)], {
+  const started = Date.now();
+  const result = spawnSync(INPUT_RUNNER_BINARY, [command, String(pid), ...args.map(String)], {
     encoding: `utf-8`,
     windowsHide: true,
+    timeout: RUNNER_LIMIT,
   });
+  if (result.error) {
+    throw new Error(
+      `input runner ${command} stopped after ${Date.now() - started} ms: ${result.error.message}`,
+    );
+  }
   if (result.status !== 0) {
-    throw new Error(`win-runner ${command}: ${result.stderr.trim()}`);
+    throw new Error(`input runner ${command}: ${result.stderr.trim()}`);
+  }
+  if (process.env.TRACE_KEY_PATH && result.stderr) {
+    process.stderr.write(
+      `[runner ${command}, ${Date.now() - started} ms in all]\n${result.stderr}`,
+    );
   }
   return JSON.parse(result.stdout);
 }
@@ -144,6 +278,20 @@ export function menuState(app) {
     item.replace(/&/g, ``).split(`\t`)[0].trim(),
   );
   return { active: state.active, items: items ?? null };
+}
+
+/**
+ * On macOS, what AppKit has for the keyboard: whether the app is active,
+ * its key and main windows, and the menus in the menu bar, as a line for a
+ * failing expectation's message; elsewhere an empty line. With
+ * `TRACE_KEY_PATH=1` set for the run, the app's own `[key path]` lines in
+ * the test output show each key press in full.
+ * @param {import('../integration/tauri-app.js').TauriApp} app
+ * @returns {Promise<string>}
+ */
+export async function keyState(app) {
+  if (process.platform !== `darwin`) return ``;
+  return `key state: ${JSON.stringify(await app.input(`keyState`, []))}`;
 }
 
 /** How many more black pixels than before a drag make a black field. */

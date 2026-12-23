@@ -26,6 +26,11 @@ path = "src/tauri/bin/win-runner.rs"
 required-features = ["test-hooks"]
 
 [[bin]]
+name = "mac-runner"
+path = "src/tauri/bin/mac-runner.rs"
+required-features = ["test-hooks"]
+
+[[bin]]
 name = "x11-runner"
 path = "src/tauri/bin/x11-runner.rs"
 required-features = ["test-hooks"]

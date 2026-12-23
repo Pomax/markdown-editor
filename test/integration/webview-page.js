@@ -898,6 +898,13 @@ export class WebviewLocator {
     );
   }
 
+  /** @returns {Promise<boolean>} Whether the checkbox or radio button is ticked. */
+  isChecked() {
+    return this.#withElement(
+      `if (!('checked' in element)) throw new Error('Not a checkbox or radio button'); return element.checked;`,
+    );
+  }
+
   /**
    * @param {string} name
    * @returns {Promise<string | null>}

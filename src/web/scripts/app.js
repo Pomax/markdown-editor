@@ -373,11 +373,18 @@ class App extends AppData {
       toc.programmaticScroll = true;
       toc.lockedHeadingId = heading.id;
       toc.setActiveLink(heading.id);
-      requestAnimationFrame(() => {
-        toc.programmaticScroll = false;
-      });
     }
     if (cursorPath) this.scrollToCursor();
+    if (heading) {
+      // The scroll to the cursor runs in the next frame and its scroll
+      // event comes in the frame after that; the table of contents takes
+      // only a scroll after those for the user's, which unlocks it.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          toc.programmaticScroll = false;
+        }),
+      );
+    }
     editor.updateWindowTitle();
     this.reportDocument();
   }

@@ -9,11 +9,20 @@
  * it; and hidden, it is not visible.
  */
 
+import process from 'node:process';
 import { expect, test } from '@playwright/test';
 import { closeApp, launchApp, newDocument, tabLabels } from '../integration/test-utils.js';
-import { expectNoBlackFieldWhileDragging, lookAtTheResult, menuState, runner } from './runner.js';
+import {
+  HAS_RUNNER,
+  NO_RUNNER,
+  expectNoBlackFieldWhileDragging,
+  lookAtTheResult,
+  menuState,
+  runner,
+  screenshotTheResult,
+} from './runner.js';
 
-test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
+test.skip(!HAS_RUNNER, NO_RUNNER);
 
 /** @type {import('../integration/tauri-app.js').TauriApp} */
 let app;
@@ -33,6 +42,7 @@ function shownWindow() {
   return app.activeWindow ?? ``;
 }
 
+test.afterEach(screenshotTheResult(() => app));
 test.afterEach(lookAtTheResult);
 
 test.afterAll(async ({}, testInfo) => {
@@ -77,18 +87,19 @@ async function coverMisfit() {
 /**
  * Checks that the top row and the tab bar are on screen and that nothing
  * covers them: the window under the middle of each, as the screen shows
- * it, is a bar of the app.
+ * it, is a bar of the app, which on macOS is a view in the main window.
  */
 async function expectBarsShown() {
   const ratio = await page.evaluate(() => window.devicePixelRatio);
-  const client = runner(`window`, app.pid).client;
+  const { client, title } = runner(`window`, app.pid);
   const { top, tabBarTop } = await app.bars.state();
   const x = Math.round(client.width / 2);
   const topRow = Math.round((top.height / 2) * ratio);
   const tabBar = Math.round((tabBarTop * ratio + client.height) / 2);
+  const bar = process.platform === `darwin` ? title : `MarkdownEditorBar`;
   expect(tabBarTop * ratio).toBeLessThan(client.height);
-  await expect.poll(() => runner(`at`, app.pid, x, topRow)).toContain(`MarkdownEditorBar`);
-  await expect.poll(() => runner(`at`, app.pid, x, tabBar)).toContain(`MarkdownEditorBar`);
+  await expect.poll(() => runner(`at`, app.pid, x, topRow)).toContain(bar);
+  await expect.poll(() => runner(`at`, app.pid, x, tabBar)).toContain(bar);
 }
 
 /**
@@ -103,9 +114,38 @@ async function clickInDocumentWindow() {
   runner(`click`, app.pid, Math.round(client.width / 2), y);
 }
 
+/**
+ * On macOS, expects the main window inside the part of the screen the menu
+ * bar and the Dock leave free, as AppKit has both, and the window the
+ * runner reads through Accessibility to be as tall as that window.
+ */
+async function expectInsideFreeArea() {
+  if (process.platform !== `darwin`) return;
+  /** @type {{ frame: { x: number, y: number, width: number, height: number }, visible: { x: number, y: number, width: number, height: number }, primary: { height: number } }} */
+  const { frame, visible, primary } = await app.input(`placement`, []);
+  const read = runner(`window`, app.pid);
+  const report = JSON.stringify({ frame, visible, primary, read });
+  expect(frame.x, report).toBeGreaterThanOrEqual(visible.x);
+  expect(frame.y, report).toBeGreaterThanOrEqual(visible.y);
+  expect(frame.x + frame.width, report).toBeLessThanOrEqual(visible.x + visible.width);
+  expect(frame.y + frame.height, report).toBeLessThanOrEqual(visible.y + visible.height);
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  expect(Math.abs(read.client.width / ratio - frame.width), report).toBeLessThanOrEqual(1);
+  // AppKit counts up from the first screen's bottom, Accessibility down
+  // from its top: the window's bottom edge is the same edge in both.
+  const bottom = (read.client.y + read.client.height) / ratio;
+  expect(Math.abs(bottom - (primary.height - frame.y)), report).toBeLessThanOrEqual(1);
+}
+
+test(`on macOS the shown window is inside the part of the screen the menu bar and the Dock leave free`, async () => {
+  test.skip(process.platform !== `darwin`, `the window's AppKit frame is read on macOS only`);
+  await expectInsideFreeArea();
+});
+
 test(`dragging the main window's edge shows no black between the top row and the tab bar`, async () => {
   const start = await app.windowState();
   try {
+    await expectInsideFreeArea();
     const client = runner(`focus`, app.pid).client;
     const corner = { x: client.width + 3, y: client.height + 3 };
     expectNoBlackFieldWhileDragging(app, corner, { x: corner.x - 200, y: corner.y - 150 });
@@ -140,6 +180,7 @@ test(`a menu shortcut pressed while a document window has keyboard focus runs it
 });
 
 test(`Alt plus a menu's letter, pressed while a document window has keyboard focus, opens that menu`, async () => {
+  test.skip(process.platform !== `win32`, `menus have Alt access keys on Windows only`);
   await clickInDocumentWindow();
   runner(`keys`, app.pid, `Alt+F`);
   await expect.poll(() => menuState(app).items?.[0] ?? null).toBe(`New`);

@@ -15,9 +15,16 @@ import {
   setSourceView,
   setWritingView,
 } from '../integration/test-utils.js';
-import { clientPoint, lookAtTheResult, runner } from './runner.js';
+import {
+  HAS_RUNNER,
+  NO_RUNNER,
+  clientPoint,
+  lookAtTheResult,
+  runner,
+  screenshotTheResult,
+} from './runner.js';
 
-test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
+test.skip(!HAS_RUNNER, NO_RUNNER);
 
 /** @type {import('../integration/tauri-app.js').TauriApp} */
 let app;
@@ -29,6 +36,7 @@ test.beforeAll(async () => {
   ({ app, page } = await launchApp([], { visible: true }));
 });
 
+test.afterEach(screenshotTheResult(() => app));
 test.afterEach(lookAtTheResult);
 
 test.afterAll(async () => {

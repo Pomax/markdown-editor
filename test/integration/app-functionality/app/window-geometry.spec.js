@@ -152,6 +152,23 @@ test(`with no saved bounds the window starts with a 1216 wide page, 1131 high, k
   }
 });
 
+test(`on macOS, with no saved bounds the window starts inside the part of the screen the menu bar and the Dock leave free`, async () => {
+  test.skip(process.platform !== `darwin`, `the window's AppKit frame is read on macOS only`);
+  await clearSettings();
+  const { app } = await launchMeasured();
+  try {
+    /** @type {{ frame: { x: number, y: number, width: number, height: number }, visible: { x: number, y: number, width: number, height: number } }} */
+    const { frame, visible } = await app.input(`placement`, []);
+    const report = JSON.stringify({ frame, visible });
+    expect(frame.x, report).toBeGreaterThanOrEqual(visible.x);
+    expect(frame.y, report).toBeGreaterThanOrEqual(visible.y);
+    expect(frame.x + frame.width, report).toBeLessThanOrEqual(visible.x + visible.width);
+    expect(frame.y + frame.height, report).toBeLessThanOrEqual(visible.y + visible.height);
+  } finally {
+    await closeApp(app);
+  }
+});
+
 test(`a window closed where it started saves the bounds it started with`, async () => {
   await clearSettings();
   const first = await launchMeasured();

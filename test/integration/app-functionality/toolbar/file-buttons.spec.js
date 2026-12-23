@@ -62,6 +62,11 @@ test(`the file buttons are at the left of the top row, and the View switch at it
   );
 });
 
+test(`the top row starts at the top of the window's content area, below the title bar`, async () => {
+  const { topRowOffset } = await app.bars.state();
+  expect(Math.abs(topRowOffset)).toBeLessThanOrEqual(1);
+});
+
 test(`the page fills the window between the top row and the tab bar, also after the window is resized`, async () => {
   const before = await pageMisfit(app, page);
   expect(Math.max(before.width, before.height), JSON.stringify(before)).toBeLessThanOrEqual(1);

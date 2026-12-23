@@ -557,10 +557,11 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
     }
 }
 
-/// Whether the window can be seen: on macOS the test window is on screen
-/// but fully transparent, so it never can.
+/// Whether the window can be seen: on macOS a test window that stays
+/// hidden is on screen but fully transparent, so it never can; a shown
+/// test window, as the real-input tests have, can when it is on screen.
 fn is_seen(window: &tauri::WebviewWindow) -> bool {
-    !cfg!(target_os = "macos") && window.is_visible().unwrap_or(false)
+    (!cfg!(target_os = "macos") || !crate::stays_hidden()) && window.is_visible().unwrap_or(false)
 }
 
 /// The state of the window with a label, or with none the main window's, or

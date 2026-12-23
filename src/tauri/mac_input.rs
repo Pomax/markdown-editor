@@ -23,6 +23,7 @@
 //! not active drops key commands and takes a click only to come forward, so
 //! each event goes straight to the view the window would send it to.
 
+use crate::mac_keys::{Key, Modifier, parse_combo};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, NSObjectProtocol, Sel};
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
@@ -51,217 +52,6 @@ static EVENT_NUMBER: AtomicIsize = AtomicIsize::new(0);
 
 /// Whether the left button is held, which makes a move a drag.
 static LEFT_HELD: AtomicBool = AtomicBool::new(false);
-
-/// Each key of a US keyboard that types a character: the character, the
-/// character it types with Shift, and its virtual key code.
-const TYPING_KEYS: &[(char, char, u16)] = &[
-    ('a', 'A', 0),
-    ('s', 'S', 1),
-    ('d', 'D', 2),
-    ('f', 'F', 3),
-    ('h', 'H', 4),
-    ('g', 'G', 5),
-    ('z', 'Z', 6),
-    ('x', 'X', 7),
-    ('c', 'C', 8),
-    ('v', 'V', 9),
-    ('b', 'B', 11),
-    ('q', 'Q', 12),
-    ('w', 'W', 13),
-    ('e', 'E', 14),
-    ('r', 'R', 15),
-    ('y', 'Y', 16),
-    ('t', 'T', 17),
-    ('1', '!', 18),
-    ('2', '@', 19),
-    ('3', '#', 20),
-    ('4', '$', 21),
-    ('6', '^', 22),
-    ('5', '%', 23),
-    ('=', '+', 24),
-    ('9', '(', 25),
-    ('7', '&', 26),
-    ('-', '_', 27),
-    ('8', '*', 28),
-    ('0', ')', 29),
-    (']', '}', 30),
-    ('o', 'O', 31),
-    ('u', 'U', 32),
-    ('[', '{', 33),
-    ('i', 'I', 34),
-    ('p', 'P', 35),
-    ('l', 'L', 37),
-    ('j', 'J', 38),
-    ('\'', '"', 39),
-    ('k', 'K', 40),
-    (';', ':', 41),
-    ('\\', '|', 42),
-    (',', '<', 43),
-    ('/', '?', 44),
-    ('n', 'N', 45),
-    ('m', 'M', 46),
-    ('.', '>', 47),
-    (' ', ' ', 49),
-    ('`', '~', 50),
-];
-
-/// A modifier key.
-#[derive(Clone, Copy, PartialEq)]
-enum Modifier {
-    Control,
-    Shift,
-    Option,
-    Command,
-}
-
-impl Modifier {
-    /// The modifier a Playwright key name means.
-    fn named(name: &str) -> Option<Modifier> {
-        match name.to_ascii_lowercase().as_str() {
-            "control" | "ctrl" => Some(Modifier::Control),
-            "shift" => Some(Modifier::Shift),
-            "alt" => Some(Modifier::Option),
-            "meta" | "controlormeta" => Some(Modifier::Command),
-            _ => None,
-        }
-    }
-
-    /// The modifier's virtual key code.
-    fn code(self) -> u16 {
-        match self {
-            Modifier::Command => 55,
-            Modifier::Shift => 56,
-            Modifier::Option => 58,
-            Modifier::Control => 59,
-        }
-    }
-
-    /// The modifier's flag on an event.
-    fn flag(self) -> NSEventModifierFlags {
-        match self {
-            Modifier::Command => NSEventModifierFlags::Command,
-            Modifier::Shift => NSEventModifierFlags::Shift,
-            Modifier::Option => NSEventModifierFlags::Option,
-            Modifier::Control => NSEventModifierFlags::Control,
-        }
-    }
-}
-
-/// A key that is not a modifier.
-struct Key {
-    code: u16,
-    plain: String,
-    shifted: String,
-    needs_shift: bool,
-    function: bool,
-}
-
-impl Key {
-    /// A key whose character does not change with Shift.
-    fn fixed(code: u16, character: char, function: bool) -> Key {
-        Key {
-            code,
-            plain: character.to_string(),
-            shifted: character.to_string(),
-            needs_shift: false,
-            function,
-        }
-    }
-
-    /// The key that types a character, with Shift when the character needs
-    /// it; a character no key types is sent as text.
-    fn typing(character: char) -> Key {
-        match character {
-            '\n' => return Key::fixed(36, '\r', false),
-            '\t' => return Key::fixed(48, '\t', false),
-            _ => {}
-        }
-        for (plain, shifted, code) in TYPING_KEYS {
-            if character == *plain || character == *shifted {
-                return Key {
-                    code: *code,
-                    plain: plain.to_string(),
-                    shifted: shifted.to_string(),
-                    needs_shift: character == *shifted && plain != shifted,
-                    function: false,
-                };
-            }
-        }
-        Key::fixed(0, character, false)
-    }
-
-    /// The key a Playwright key name means. A single letter names its key
-    /// whatever its case, so Shift is held only when the combination names
-    /// it; any other character is typed as it is written.
-    fn named(name: &str) -> Option<Key> {
-        let mut characters = name.chars();
-        if let (Some(single), None) = (characters.next(), characters.next()) {
-            let mut key = Key::typing(single);
-            key.needs_shift = key.needs_shift && !single.is_ascii_alphabetic();
-            return Some(key);
-        }
-        if let Some(number) = name.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()) {
-            const CODES: [u16; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111];
-            let code = *CODES.get(usize::try_from(number).ok()?.checked_sub(1)?)?;
-            let character = char::from_u32(0xf703 + number)?;
-            return Some(Key::fixed(code, character, true));
-        }
-        let typed = match name {
-            "Comma" => Some(','),
-            "Minus" => Some('-'),
-            "Period" => Some('.'),
-            "Equal" => Some('='),
-            "Slash" => Some('/'),
-            "Semicolon" => Some(';'),
-            "Backquote" => Some('`'),
-            "BracketLeft" => Some('['),
-            "BracketRight" => Some(']'),
-            "Backslash" => Some('\\'),
-            "Quote" => Some('\''),
-            "Space" => Some(' '),
-            _ => None,
-        };
-        if let Some(character) = typed {
-            return Some(Key::typing(character));
-        }
-        Some(match name {
-            "Backspace" => Key::fixed(51, '\u{7f}', false),
-            "Tab" => Key::fixed(48, '\t', false),
-            "Enter" => Key::fixed(36, '\r', false),
-            "Escape" => Key::fixed(53, '\u{1b}', false),
-            "Insert" => Key::fixed(114, '\u{f727}', true),
-            "Delete" => Key::fixed(117, '\u{f728}', true),
-            "Home" => Key::fixed(115, '\u{f729}', true),
-            "End" => Key::fixed(119, '\u{f72b}', true),
-            "PageUp" => Key::fixed(116, '\u{f72c}', true),
-            "PageDown" => Key::fixed(121, '\u{f72d}', true),
-            "ArrowUp" => Key::fixed(126, '\u{f700}', true),
-            "ArrowDown" => Key::fixed(125, '\u{f701}', true),
-            "ArrowLeft" => Key::fixed(123, '\u{f702}', true),
-            "ArrowRight" => Key::fixed(124, '\u{f703}', true),
-            _ => return None,
-        })
-    }
-}
-
-/// A combination written as `Modifier+...+Key`: the modifiers to hold, and
-/// the key to press, which a modifier on its own (`Alt`) does not have.
-fn parse_combo(combo: &str) -> Result<(Vec<Modifier>, Option<Key>), String> {
-    let parts: Vec<&str> = combo.split('+').collect();
-    let (last, held) = parts
-        .split_last()
-        .ok_or_else(|| format!("no key in {combo:?}"))?;
-    let mut modifiers = held
-        .iter()
-        .map(|name| Modifier::named(name).ok_or_else(|| format!("unknown modifier {name:?}")))
-        .collect::<Result<Vec<Modifier>, String>>()?;
-    if let Some(modifier) = Modifier::named(last) {
-        modifiers.push(modifier);
-        return Ok((modifiers, None));
-    }
-    let key = Key::named(last).ok_or_else(|| format!("unknown key {last:?} in {combo:?}"))?;
-    Ok((modifiers, Some(key)))
-}
 
 /// The seconds since startup that events are stamped with.
 fn timestamp() -> f64 {
@@ -686,6 +476,338 @@ pub fn open_documents_at_launch() {
     }
 }
 
+/// Where a window is, as AppKit has it, and the part of its screen that
+/// the menu bar and the Dock leave free, AppKit's visible frame: both in
+/// points, from the bottom left of the screens, as AppKit counts.
+fn placement(window: &NSWindow) -> Value {
+    let rect = |rect: NSRect| {
+        json!({
+            "x": rect.origin.x,
+            "y": rect.origin.y,
+            "width": rect.size.width,
+            "height": rect.size.height,
+        })
+    };
+    // Safe: reads the frame of a live window and of its screen, on the
+    // main thread.
+    let visible = unsafe {
+        let screen: *const objc2::runtime::AnyObject = objc2::msg_send![window, screen];
+        screen.as_ref().map(|screen| {
+            let visible: NSRect = objc2::msg_send![screen, visibleFrame];
+            rect(visible)
+        })
+    };
+    // Safe: reads the frame of the first screen, the one AppKit counts
+    // from, on the main thread.
+    let primary = unsafe {
+        let screens: *const objc2::runtime::AnyObject =
+            objc2::msg_send![objc2::class!(NSScreen), screens];
+        let first: *const objc2::runtime::AnyObject = objc2::msg_send![screens, firstObject];
+        first.as_ref().map(|screen| {
+            let frame: NSRect = objc2::msg_send![screen, frame];
+            rect(frame)
+        })
+    };
+    json!({ "frame": rect(window.frame()), "visible": visible, "primary": primary })
+}
+
+/// The title of a window and its window number, which tells windows of the
+/// same title apart, or "none".
+fn window_title(window: *const AnyObject) -> String {
+    // Safe: reads the title and number of a live window, on the main thread.
+    unsafe {
+        window
+            .as_ref()
+            .map(|window| {
+                let title: *const objc2_foundation::NSString = msg_send![window, title];
+                let number: isize = msg_send![window, windowNumber];
+                format!(
+                    "{} #{number}",
+                    title.as_ref().map(ToString::to_string).unwrap_or_default()
+                )
+            })
+            .unwrap_or_else(|| "none".to_string())
+    }
+}
+
+/// A mouse button event: whether it is a press or a release, the window it
+/// is for, where in that window in points, and the view of the window under
+/// that point, which the click goes to.
+fn mouse_detail(event: &AnyObject, kind: usize) -> String {
+    // Safe: reads a live event, its window and that window's views, on the
+    // main thread.
+    unsafe {
+        let window: *const AnyObject = msg_send![event, window];
+        let at: NSPoint = msg_send![event, locationInWindow];
+        let hit = window
+            .as_ref()
+            .and_then(|window| {
+                let content: *const AnyObject = msg_send![window, contentView];
+                let content = content.as_ref()?;
+                let frame_view: *const AnyObject = msg_send![content, superview];
+                let base = frame_view.as_ref().unwrap_or(content);
+                let view: *const AnyObject = msg_send![base, hitTest: at];
+                view.as_ref()
+                    .map(|view| view.class().name().to_string_lossy().into_owned())
+            })
+            .unwrap_or_else(|| "none".to_string());
+        format!(
+            "mouse {} at ({}, {}) for window {:?}, onto view {hit}",
+            if kind == 1 { "down" } else { "up" },
+            at.x,
+            at.y,
+            window_title(window)
+        )
+    }
+}
+
+/// The menu items of a menu and its submenus whose key equivalent is a
+/// key's characters, each with its title, modifier mask, whether it is
+/// enabled and the action it sends.
+fn items_for_key(menu: *const AnyObject, characters: &str, found: &mut Vec<String>) {
+    // Safe: walks a live menu's items, on the main thread.
+    unsafe {
+        let Some(menu) = menu.as_ref() else {
+            return;
+        };
+        let count: isize = msg_send![menu, numberOfItems];
+        for index in 0..count {
+            let item: *const AnyObject = msg_send![menu, itemAtIndex: index];
+            let Some(item) = item.as_ref() else {
+                continue;
+            };
+            let equivalent: *const objc2_foundation::NSString = msg_send![item, keyEquivalent];
+            let equivalent = equivalent
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            if !equivalent.is_empty() && equivalent.eq_ignore_ascii_case(characters) {
+                let title: *const objc2_foundation::NSString = msg_send![item, title];
+                let mask: usize = msg_send![item, keyEquivalentModifierMask];
+                let enabled: bool = msg_send![item, isEnabled];
+                let action: Option<Sel> = msg_send![item, action];
+                let target: *const AnyObject = msg_send![item, target];
+                found.push(format!(
+                    "{:?} key {equivalent:?} mask {mask:#x} enabled {enabled} action {:?} target {}",
+                    title.as_ref().map(ToString::to_string).unwrap_or_default(),
+                    action.map(|action| action.name().to_string_lossy().into_owned()),
+                    target
+                        .as_ref()
+                        .map(|target| target.class().name().to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "none".to_string())
+                ));
+            }
+            let submenu: *const AnyObject = msg_send![item, submenu];
+            items_for_key(submenu, characters, found);
+        }
+    }
+}
+
+/// Prints, when the key path is traced, what happens to the window with a
+/// label: its label with the title and number AppKit knows it by, so the
+/// key path's windows can be told apart by label. Call it on the main
+/// thread.
+pub fn trace_window(window: &tauri::WebviewWindow, what: &str) {
+    if !tracing_key_path() {
+        return;
+    }
+    let ns_window = window
+        .ns_window()
+        .map_or(std::ptr::null(), |pointer| pointer as *const AnyObject);
+    // Safe: reads whether a live window is visible and its parent window,
+    // on the main thread.
+    let (visible, parent) = unsafe {
+        ns_window
+            .as_ref()
+            .map_or((false, std::ptr::null()), |ns_window| {
+                let visible: bool = msg_send![ns_window, isVisible];
+                let parent: *const AnyObject = msg_send![ns_window, parentWindow];
+                (visible, parent)
+            })
+    };
+    eprintln!(
+        "[key path] window {} {what}: {:?}, visible {visible}, parent {:?}",
+        window.label(),
+        window_title(ns_window),
+        window_title(parent)
+    );
+}
+
+/// Whether the test app prints the key path, which `TRACE_KEY_PATH` in its
+/// environment asks for.
+pub fn tracing_key_path() -> bool {
+    std::env::var_os("TRACE_KEY_PATH").is_some()
+}
+
+/// What a window or menu notification is about: the window's title, or
+/// the title of the menu item that sends an action.
+fn notification_detail(name: &str, notification: *mut AnyObject) -> String {
+    // Safe: the notification is live while its observer runs, on the main
+    // thread.
+    unsafe {
+        let object: *const AnyObject = msg_send![notification, object];
+        if !name.starts_with("NSMenu") {
+            return format!("window {:?}", window_title(object));
+        }
+        let user_info: *const AnyObject = msg_send![notification, userInfo];
+        let item = user_info.as_ref().map(|info| {
+            let key = objc2_foundation::NSString::from_str("MenuItem");
+            let item: *const AnyObject = msg_send![info, objectForKey: &*key];
+            item.as_ref()
+                .map(|item| {
+                    let title: *const objc2_foundation::NSString = msg_send![item, title];
+                    title.as_ref().map(ToString::to_string).unwrap_or_default()
+                })
+                .unwrap_or_default()
+        });
+        format!("menu item {item:?}")
+    }
+}
+
+/// Prints to standard error, prefixed `[key path]`, everything AppKit does
+/// with a key press in the test app: each key event that reaches the app,
+/// with the window it is for, the key window, the main window and the
+/// first responder, and for a press with Command the menu items whose key
+/// equivalent it is; each change of key and main window; and each action a
+/// menu sends. It traces only when `TRACE_KEY_PATH` is set, as for a run of
+/// `TRACE_KEY_PATH=1 npm run test:real-input`. Call it once, on the main
+/// thread, once the app has started.
+pub fn trace_key_path() {
+    if !tracing_key_path() {
+        return;
+    }
+    let monitor = block2::RcBlock::new(|event: *mut AnyObject| -> *mut AnyObject {
+        // Safe: the event is live while the monitor runs, on the main
+        // thread, and so are the app and its windows.
+        unsafe {
+            let Some(seen) = event.as_ref() else {
+                return event;
+            };
+            let kind: usize = msg_send![seen, type];
+            if kind == 1 || kind == 2 {
+                eprintln!("[key path] {}", mouse_detail(seen, kind));
+                return event;
+            }
+            let code: u16 = msg_send![seen, keyCode];
+            let flags: usize = msg_send![seen, modifierFlags];
+            let characters = if kind == 12 {
+                String::new()
+            } else {
+                let text: *const objc2_foundation::NSString =
+                    msg_send![seen, charactersIgnoringModifiers];
+                text.as_ref().map(ToString::to_string).unwrap_or_default()
+            };
+            let window: *const AnyObject = msg_send![seen, window];
+            let app: *const AnyObject = msg_send![objc2::class!(NSApplication), sharedApplication];
+            let key: *const AnyObject = msg_send![app, keyWindow];
+            let main: *const AnyObject = msg_send![app, mainWindow];
+            let active: bool = msg_send![app, isActive];
+            let responder = key
+                .as_ref()
+                .map(|key| {
+                    let responder: *const AnyObject = msg_send![key, firstResponder];
+                    responder
+                        .as_ref()
+                        .map(|responder| responder.class().name().to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "none".to_string())
+                })
+                .unwrap_or_else(|| "none".to_string());
+            let at: f64 = msg_send![seen, timestamp];
+            eprintln!(
+                "[key path] at {:.0}ms event type {kind} key code {code} characters {characters:?} flags {flags:#x} for window {:?}; app active {active}, key window {:?}, main window {:?}, first responder {responder}",
+                at * 1000.0,
+                window_title(window),
+                window_title(key),
+                window_title(main)
+            );
+            if kind == 10 {
+                let menu: *const AnyObject = msg_send![app, mainMenu];
+                let mut found = Vec::new();
+                items_for_key(menu, &characters, &mut found);
+                eprintln!("[key path] menu items for {characters:?}: {found:?}");
+            }
+        }
+        event
+    });
+    // Safe: installs an event monitor and notification observers, on the
+    // main thread; AppKit and the notification centre keep the blocks for
+    // as long as they are installed.
+    unsafe {
+        let mask: u64 = (1 << 1) | (1 << 2) | (1 << 10) | (1 << 11) | (1 << 12);
+        let _: *const AnyObject = msg_send![
+            objc2::class!(NSEvent),
+            addLocalMonitorForEventsMatchingMask: mask,
+            handler: &*monitor
+        ];
+        let center: *const AnyObject =
+            msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
+        for name in [
+            "NSWindowDidBecomeKeyNotification",
+            "NSWindowDidResignKeyNotification",
+            "NSWindowDidBecomeMainNotification",
+            "NSWindowDidResignMainNotification",
+            "NSMenuWillSendActionNotification",
+            "NSMenuDidSendActionNotification",
+        ] {
+            let observer = block2::RcBlock::new(move |notification: *mut AnyObject| {
+                eprintln!(
+                    "[key path] {name}: {}",
+                    notification_detail(name, notification)
+                );
+            });
+            let name_string = objc2_foundation::NSString::from_str(name);
+            let _: *const AnyObject = msg_send![
+                center,
+                addObserverForName: &*name_string,
+                object: std::ptr::null::<AnyObject>(),
+                queue: std::ptr::null::<AnyObject>(),
+                usingBlock: &*observer
+            ];
+        }
+    }
+}
+
+/// Which windows AppKit has as the key window, which a key press goes to,
+/// and as the main window, and whether the app is the active one, each
+/// window by its title and its class.
+fn key_state() -> Value {
+    let named = |window: *const AnyObject| {
+        // Safe: reads the title and class of a live window, on the main
+        // thread.
+        unsafe {
+            window.as_ref().map(|window| {
+                let title: *const objc2_foundation::NSString = msg_send![window, title];
+                json!({
+                    "title": title.as_ref().map(ToString::to_string),
+                    "class": window.class().name().to_string_lossy(),
+                })
+            })
+        }
+    };
+    // Safe: reads the shared application's state, on the main thread.
+    unsafe {
+        let app: *const AnyObject = msg_send![objc2::class!(NSApplication), sharedApplication];
+        let active: bool = msg_send![app, isActive];
+        let key: *const AnyObject = msg_send![app, keyWindow];
+        let main: *const AnyObject = msg_send![app, mainWindow];
+        let menu: *const AnyObject = msg_send![app, mainMenu];
+        let menus: Vec<String> = menu
+            .as_ref()
+            .map(|menu| {
+                let count: isize = msg_send![menu, numberOfItems];
+                (0..count)
+                    .map(|index| {
+                        let item: *const AnyObject = msg_send![menu, itemAtIndex: index];
+                        let title: *const objc2_foundation::NSString = msg_send![item, title];
+                        title.as_ref().map(ToString::to_string).unwrap_or_default()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        json!({ "active": active, "key": named(key), "main": named(main), "menus": menus })
+    }
+}
+
 /// Runs one command on the main thread. Key input, as a key press only
 /// reaches the window the user is in, first makes the window the key window,
 /// as a press of a mouse button does.
@@ -700,6 +822,8 @@ fn run_command(
     }
     match command {
         "window" => describe(window),
+        "placement" => Ok(placement(window)),
+        "keyState" => Ok(key_state()),
         "inlinePredictions" => inline_predictions(),
         "openDocuments" => open_documents(arguments, marker),
         "edit" => run_edit_command(arguments.first().map_or("", String::as_str), marker),
@@ -710,8 +834,13 @@ fn run_command(
                     .and_then(|value| value.parse::<f64>().ok())
                     .ok_or_else(|| "a width and a height are needed".to_string())
             };
+            // The size is the client area's, as on Windows: below the title
+            // bar, which the content view reaches under.
             let scale = window.backingScaleFactor();
-            window.setContentSize(NSSize::new(number(0)? / scale, number(1)? / scale));
+            window.setContentSize(NSSize::new(
+                number(0)? / scale,
+                number(1)? / scale + crate::app_bars::title_bar_inset(),
+            ));
             announce_screen(window);
             Ok(json!(true))
         }
@@ -868,9 +997,10 @@ extern "C-unwind" fn ignored_plain_activation(_application: *mut AnyObject, _sel
 /// Keeps the app from becoming the active app under TESTING, so a test run
 /// never takes the keyboard from the app the user is in: the calls that
 /// activate an app do nothing. It runs before the app starts, as the window
-/// library activates the app while it launches.
+/// library activates the app while it launches. A test build asked to show
+/// its windows, for the real-input tests, is activated as an app is.
 pub fn stay_in_background() {
-    if std::env::var("TESTING").is_err() {
+    if !crate::stays_hidden() {
         return;
     }
     let class: *const AnyClass = NSApplication::class();
@@ -1040,9 +1170,11 @@ fn add_user_script(window: &tauri::WebviewWindow, source: String) -> Result<(), 
 /// unless it is a document window, makes its page the first responder,
 /// without making it the key window: a window that stays hidden under
 /// TESTING takes no focus, and of the document windows only the visible one
-/// is to have the focus. Input sent to a window makes it the key window.
+/// is to have the focus. Input sent to a window makes it the key window. A
+/// test build asked to show its windows, for the real-input tests, shows
+/// them as the app does.
 pub fn show_unseen(app: &AppHandle, label: &str) {
-    if std::env::var("TESTING").is_err() {
+    if !crate::stays_hidden() {
         return;
     }
     keep_page_awake(app, label);
@@ -1098,7 +1230,9 @@ pub fn run(app: &AppHandle, params: &Value) -> Result<Value, String> {
     }
     let label = match params.get("window").and_then(Value::as_str) {
         Some(label) => label.to_string(),
-        None if command == "resize" => "main".to_string(),
+        None if matches!(command.as_str(), "resize" | "placement" | "keyState") => {
+            "main".to_string()
+        }
         None => crate::active_document_window(app)
             .map(|window| window.label().to_string())
             .ok_or_else(|| "the app has no document window".to_string())?,

@@ -597,9 +597,14 @@ async function waitForPageInput(app, page) {
  * @param {LaunchAttempt} attempt
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
-async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
+async function startOnMac({ extraArgs, visible, keepWindowSize, settingsDir, cleanup }) {
   const child = spawn(TEST_APP_BINARY, extraArgs, {
-    env: { ...process.env, TESTING: `1`, TESTING_SETTINGS_DIR: settingsDir },
+    env: {
+      ...process.env,
+      TESTING: `1`,
+      TESTING_SETTINGS_DIR: settingsDir,
+      ...(visible ? { TESTING_VISIBLE: `1` } : {}),
+    },
     stdio: [`pipe`, `pipe`, `inherit`],
   });
   started.add(child);

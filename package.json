@@ -24,7 +24,7 @@
     "start": "tauri dev",
     "test:cleanup": "rm -rf test-results",
     "test:integration": "node scripts/build-test-app.js && node scripts/test-integration.js",
-    "test:real-input": "node scripts/build-test-app.js && node scripts/build-win-runner.js && playwright test --config playwright.real-input.config.js",
+    "test:real-input": "node scripts/build-test-app.js && node scripts/build-input-runner.js && playwright test --config playwright.real-input.config.js",
     "test:rust": "node scripts/test-rust.js",
     "test:unit": "node --test \"test/unit/**/*.test.js\"",
     "test": "npm run lint && npm run test:unit && npm run test:rust && npm run test:integration && npm run test:cleanup",
