@@ -11,11 +11,25 @@ import {
   applyPageWidth,
 } from './utility/preferences/preferences-modal.js';
 import { SearchBar } from './utility/search/search-bar.js';
+import { isMac } from './utility/toolbar/toolbar-button.js';
 import { AppData } from './editor/types.js';
 
 /** @typedef {import('./editor/index.js').Editor} Editor */
 
 const { pageToBackendBridge } = window;
+
+/**
+ * How long, in milliseconds, the notice that the document's file was changed
+ * outside the app shows when it is not dismissed.
+ */
+const CHANGED_NOTICE_TIME = 10_000;
+
+/**
+ * The text of the notice that the document's file was changed outside the
+ * app, with the keys of Help > Reload written as the platform writes
+ * shortcuts: Shift-Command-R on macOS, and Ctrl+Shift+R elsewhere.
+ */
+const CHANGED_NOTICE_TEXT = `This file was changed, press ${isMac ? `Shift-Command-R` : `Ctrl+Shift+R`} to reload it`;
 
 /**
  * Main application class.
@@ -149,6 +163,20 @@ class App extends AppData {
         this.answerDocumentAction(action, /** @type {CustomEvent} */ (e).detail);
       });
     }
+
+    // The backend's `file:changed`: the document's file was changed outside
+    // the app. The notice shows at once when the page is on screen, and
+    // otherwise once the page is shown
+    document.addEventListener(`file:changed`, () => {
+      if (this.shown) this.showChangedNotice();
+      else this.changedWhileHidden = true;
+    });
+
+    const changedNotice = document.getElementById(`file-changed-notice`);
+    changedNotice?.querySelector(`span`)?.replaceChildren(CHANGED_NOTICE_TEXT);
+    changedNotice
+      ?.querySelector(`button`)
+      ?.addEventListener(`click`, () => this.hideChangedNotice());
 
     // Handle File → Save: save the active document
     document.addEventListener(`file:save`, () => {
@@ -403,20 +431,46 @@ class App extends AppData {
         /** @type {HTMLDialogElement} */ (dialog).close();
       }
     }
+    this.shown = false;
     this.reportDocument();
     return this.searchBar?.state();
   }
 
   /**
    * `document:shown`: the page has been shown. It takes the search bar's
-   * state of the document shown before, and puts the keyboard focus and the
-   * selection back in the editor once the page has been drawn.
+   * state of the document shown before, puts the keyboard focus and the
+   * selection back in the editor once the page has been drawn, and shows
+   * the notice that the document's file was changed outside the app when it
+   * was while the page was not on screen.
    * @param {DocumentRequest} detail
    */
   shownDocument({ search }) {
+    this.shown = true;
     this.searchBar?.applyState(search);
     this.shownLayer?.show();
+    if (this.changedWhileHidden) {
+      this.changedWhileHidden = false;
+      this.showChangedNotice();
+    }
     this.scheduleReport();
+  }
+
+  /**
+   * Shows the notice that the document's file was changed outside the app,
+   * until it is dismissed or CHANGED_NOTICE_TIME has passed.
+   */
+  showChangedNotice() {
+    clearTimeout(this.changedNoticeTimer);
+    document.getElementById(`file-changed-notice`)?.classList.remove(`hidden`);
+    this.changedNoticeTimer = setTimeout(() => this.hideChangedNotice(), CHANGED_NOTICE_TIME);
+  }
+
+  /**
+   * Hides the notice that the document's file was changed outside the app.
+   */
+  hideChangedNotice() {
+    clearTimeout(this.changedNoticeTimer);
+    document.getElementById(`file-changed-notice`)?.classList.add(`hidden`);
   }
 
   /**

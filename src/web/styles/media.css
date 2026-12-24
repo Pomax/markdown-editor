@@ -181,6 +181,17 @@
     }
 }
 
+:is(.image-btn--delete, .video-btn--delete, .audio-btn--delete) {
+    margin-right: auto;
+    background: var(--icon-red);
+    color: var(--color-on-primary);
+    border-color: var(--icon-red);
+
+    &:hover {
+        background: var(--icon-red);
+    }
+}
+
 :root[data-audio-play-button] .editor audio {
     pointer-events: none;
 }

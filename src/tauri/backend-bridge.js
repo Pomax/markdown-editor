@@ -273,8 +273,18 @@
     browseForImage: () => invoke(`image_browse`),
     browseForMedia: (/** @type {'video' | 'audio'} */ kind) => invoke(`media_browse`, { kind }),
     getPathForFile: (/** @type {File} */ file) => droppedPaths.get(file) ?? ``,
-    renameImage: (/** @type {string} */ oldPath, /** @type {string} */ newName) =>
-      invoke(`image_rename`, { oldPath, newName }),
+    renameImage: (
+      /** @type {string} */ src,
+      /** @type {string} */ newName,
+      /** @type {string} */ documentPath,
+    ) => invoke(`image_rename`, { src, newName, documentPath }),
+    pasteImage: (
+      /** @type {string} */ documentPath,
+      /** @type {string} */ fileName,
+      /** @type {number[]} */ bytes,
+    ) => invoke(`image_paste`, { documentPath, fileName, bytes }),
+    deleteImage: (/** @type {string} */ src, /** @type {string} */ documentPath) =>
+      invoke(`image_delete`, { src, documentPath }),
     toRelativeImagePath: (/** @type {string} */ imagePath, /** @type {string} */ documentPath) =>
       invoke(`path_to_relative`, { imagePath, documentPath }),
     setWindowMinimum: (

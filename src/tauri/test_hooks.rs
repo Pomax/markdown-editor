@@ -493,6 +493,23 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
             let text = params.get("text").and_then(Value::as_str).unwrap_or("");
             json!(app.clipboard().write_text(text.to_string()).is_ok())
         }
+        "clipboard.writeImage" => {
+            use tauri_plugin_clipboard_manager::ClipboardExt;
+            let size = |key: &str| params.get(key).and_then(Value::as_u64).unwrap_or(0) as u32;
+            let rgba: Vec<u8> = params
+                .get("rgba")
+                .and_then(Value::as_array)
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(Value::as_u64)
+                        .map(|value| value as u8)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let image = tauri::image::Image::new_owned(rgba, size("width"), size("height"));
+            json!(app.clipboard().write_image(&image).is_ok())
+        }
         "clipboard.readText" => {
             use tauri_plugin_clipboard_manager::ClipboardExt;
             app.clipboard()

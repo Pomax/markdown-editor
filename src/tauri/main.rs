@@ -153,6 +153,8 @@ fn main() {
             ipc_handler::image_browse,
             ipc_handler::media_browse,
             ipc_handler::image_rename,
+            ipc_handler::image_paste,
+            ipc_handler::image_delete,
             ipc_handler::path_to_relative,
             ipc_handler::window_minimum,
             ipc_handler::dialog_confirm,
@@ -179,6 +181,7 @@ fn main() {
             }
             app.manage(std::sync::Mutex::new(web_contents::WebContents::new()));
             app.manage(documents::DocumentsState::default());
+            file_manager::start_watcher(app.handle());
             documents::start(app.handle());
             app.manage(std::sync::Mutex::new(menu_builder::MenuBuilder::default()));
             app.manage(WindowTrackerState::default());
@@ -618,13 +621,14 @@ static DOCUMENT_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 
 /// Handles a document window's page loads. When a page starts loading, its
 /// window is not ready for the bridge's messages until its bridge says it
-/// is, and a reload that restores the session marks this load as the one
-/// that does. When the first document's page has loaded for the first
-/// time, and when a reloaded page has, the app does what it does once its
-/// page is there: it exits after writing the time under `STARTUP_TIMING`,
-/// or else shows the main window, restores the saved session and opens the
-/// files waiting for the page, which join the session's tabs, as the
-/// operations run in this order.
+/// is, and a load that was asked to restore the session is marked as the
+/// one that does. When a page has loaded, the reload operation is told, in
+/// case it is waiting for that page. When the first document's page has
+/// loaded for the first time, and when a page that restores the session
+/// has, the app does what it does once its page is there: it exits after
+/// writing the time under `STARTUP_TIMING`, or else shows the main window,
+/// restores the saved session and opens the files waiting for the page,
+/// which join the session's tabs, as the operations run in this order.
 pub(crate) fn document_page_load(
     window: &tauri::WebviewWindow,
     event: tauri::webview::PageLoadEvent,
@@ -646,10 +650,10 @@ pub(crate) fn document_page_load(
             }
         }
         tauri::webview::PageLoadEvent::Finished => {
+            documents::reloaded(window.label());
             if documents::is_spare(window.label()) {
                 return;
             }
-            documents::reloaded(window.label());
             let first = !DOCUMENT_LOADED.swap(true, Ordering::SeqCst);
             let restore = RESTORE_THIS_LOAD.swap(false, Ordering::SeqCst);
             if !first && !restore {
@@ -754,7 +758,7 @@ fn testing_devtools_port(testing: bool) -> Option<String> {
 }
 
 /// Whether the next page load restores the open files saved in the
-/// settings: the first page load, and the one after a reload.
+/// settings: the first page load.
 static RESTORE_ON_LOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether the page load under way restores the open files saved in the

@@ -95,7 +95,7 @@
     }
 }
 
-.search-close-btn {
+:is(.search-close-btn, #file-changed-notice button) {
     flex-shrink: 0;
     width: var(--button-size-sm);
     height: var(--button-size-sm);

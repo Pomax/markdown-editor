@@ -31,6 +31,8 @@
     "allow-image-browse",
     "allow-media-browse",
     "allow-image-rename",
+    "allow-image-paste",
+    "allow-image-delete",
     "allow-path-to-relative",
     "allow-window-minimum",
     "allow-dialog-confirm",

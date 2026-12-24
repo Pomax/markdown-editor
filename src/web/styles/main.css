@@ -175,6 +175,25 @@ html, body {
     }
 }
 
+/* The notice that the document's file was changed outside the app. */
+#file-changed-notice {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-md);
+    font-size: var(--font-size-md);
+    white-space: nowrap;
+    background-color: var(--color-bg-secondary);
+    border: var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-dialog);
+}
+
 .editor-resize-handle {
     position: fixed;
     width: 6px;
