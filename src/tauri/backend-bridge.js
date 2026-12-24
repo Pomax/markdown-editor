@@ -283,6 +283,8 @@
       /** @type {string} */ fileName,
       /** @type {number[]} */ bytes,
     ) => invoke(`image_paste`, { documentPath, fileName, bytes }),
+    pasteClipboardImage: (/** @type {string} */ documentPath, /** @type {string} */ fileName) =>
+      invoke(`image_paste_clipboard`, { documentPath, fileName }),
     deleteImage: (/** @type {string} */ src, /** @type {string} */ documentPath) =>
       invoke(`image_delete`, { src, documentPath }),
     toRelativeImagePath: (/** @type {string} */ imagePath, /** @type {string} */ documentPath) =>

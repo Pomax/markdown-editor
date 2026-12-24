@@ -722,6 +722,44 @@ pub fn image_paste(document_path: String, file_name: String, bytes: Vec<u8>) -> 
     }
 }
 
+/// `image:pasteClipboard`: writes the image data the system clipboard
+/// holds as a PNG file named `file_name` in the document's folder, for the
+/// webviews whose paste event does not carry image data. Says whether the
+/// clipboard holds image data, and writes nothing for a document that has
+/// no path. Runs off the main thread, as reading the clipboard waits for
+/// the clipboard's owner, which can be this app's own webview.
+#[tauri::command(async)]
+pub fn image_paste_clipboard(document_path: String, file_name: String, app: AppHandle) -> Value {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    let Ok(image) = app.clipboard().read_image() else {
+        return json!({ "image": false, "success": false });
+    };
+    if document_path.is_empty() {
+        return json!({ "image": true, "success": false });
+    }
+    let folder = std::path::Path::new(&document_path)
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new(""));
+    match write_png(&folder.join(file_name), &image) {
+        Ok(()) => json!({ "image": true, "success": true }),
+        Err(message) => json!({ "image": true, "success": false, "message": message }),
+    }
+}
+
+/// Writes an image to a file as PNG data.
+fn write_png(path: &std::path::Path, image: &tauri::image::Image) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+    let mut encoder =
+        png::Encoder::new(std::io::BufWriter::new(file), image.width(), image.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
+    writer
+        .write_image_data(image.rgba())
+        .map_err(|error| error.to_string())?;
+    writer.finish().map_err(|error| error.to_string())
+}
+
 /// `image:delete`: moves the file an image, video or audio source names to
 /// the recycle bin, the source resolved as `resolve_source` resolves it.
 #[tauri::command]

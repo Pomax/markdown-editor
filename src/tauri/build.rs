@@ -30,6 +30,7 @@ fn main() {
             "image_browse",
             "image_rename",
             "image_paste",
+            "image_paste_clipboard",
             "image_delete",
             "media_browse",
             "path_to_relative",

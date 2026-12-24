@@ -67,6 +67,7 @@ const EXPECTED_MEMBERS = [
   `getPathForFile`,
   `renameImage`,
   `pasteImage`,
+  `pasteClipboardImage`,
   `deleteImage`,
   `toRelativeImagePath`,
   `setWindowMinimum`,

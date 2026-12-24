@@ -358,27 +358,41 @@ export class ClipboardHandler extends ClipboardHandlerData {
    * image at the cursor, with its alt text selected in the source view, and
    * with the image button clicked on it in the writing view.  Clipboard
    * data that also holds text pastes nothing, and a document that is not
-   * on disk gets a line of text in place of the image.
+   * on disk gets a line of text in place of the image. A paste event that
+   * carries no files and no text, which is what WebKitGTK sends for image
+   * data, has the backend write the clipboard's image instead. WebKitGTK
+   * lists no types for any paste, so the text is what tells the two apart.
    * @param {ClipboardEvent} event
    */
   async handlePaste(event) {
     const data = event.clipboardData;
-    const image = Array.from(data?.files ?? []).find((file) => file.type.startsWith(`image/`));
-    if (!data || !image) return;
+    if (!data) return;
+    const image = Array.from(data.files).find((file) => file.type.startsWith(`image/`));
+    const text = data.getData(`text/plain`);
+    if (!image && (data.types.length > 0 || text || data.getData(`text/html`))) return;
     event.preventDefault();
-    if (data.getData(`text/plain`)) return;
+    if (text) return;
 
     const documentPath = this.editor.currentFilePath;
-    if (!documentPath) {
-      await this.insertPasted(NOT_ON_DISK, NOT_ON_DISK.length, NOT_ON_DISK.length);
-      return;
-    }
-
-    const png = image.type === `image/png` ? image : await ClipboardHandler.toPng(image);
     const name = `${crypto.randomUUID()}.png`;
-    const bytes = Array.from(new Uint8Array(await png.arrayBuffer()));
-    const result = await pageToBackendBridge.pasteImage(documentPath, name, bytes);
-    if (!result.success) return;
+    if (!image) {
+      const result = await pageToBackendBridge.pasteClipboardImage(documentPath ?? ``, name);
+      if (!result.image) return;
+      if (!documentPath) {
+        await this.insertPasted(NOT_ON_DISK, NOT_ON_DISK.length, NOT_ON_DISK.length);
+        return;
+      }
+      if (!result.success) return;
+    } else {
+      if (!documentPath) {
+        await this.insertPasted(NOT_ON_DISK, NOT_ON_DISK.length, NOT_ON_DISK.length);
+        return;
+      }
+      const png = image.type === `image/png` ? image : await ClipboardHandler.toPng(image);
+      const bytes = Array.from(new Uint8Array(await png.arrayBuffer()));
+      const result = await pageToBackendBridge.pasteImage(documentPath, name, bytes);
+      if (!result.success) return;
+    }
 
     await this.insertPasted(`![${PASTED_ALT}](./${name})`, 2, 2 + PASTED_ALT.length);
     if (this.editor.viewMode === `writing`) {

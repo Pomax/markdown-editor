@@ -177,6 +177,7 @@ interface PageToBackendBridge {
     browseForMedia(kind: 'video' | 'audio'): Promise<{ success: boolean; filePath?: string }>;
     renameImage(src: string, newName: string, documentPath: string): Promise<{ success: boolean; newPath?: string; message?: string }>;
     pasteImage(documentPath: string, fileName: string, bytes: number[]): Promise<{ success: boolean; message?: string }>;
+    pasteClipboardImage(documentPath: string, fileName: string): Promise<{ image: boolean; success: boolean; message?: string }>;
     deleteImage(src: string, documentPath: string): Promise<{ success: boolean; message?: string }>;
     toRelativeImagePath(imagePath: string, documentPath: string): Promise<string>;
     setWindowMinimum(width: number, height: number, viewportWidth: number, viewportHeight: number): Promise<void>;

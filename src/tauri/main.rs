@@ -154,6 +154,7 @@ fn main() {
             ipc_handler::media_browse,
             ipc_handler::image_rename,
             ipc_handler::image_paste,
+            ipc_handler::image_paste_clipboard,
             ipc_handler::image_delete,
             ipc_handler::path_to_relative,
             ipc_handler::window_minimum,
