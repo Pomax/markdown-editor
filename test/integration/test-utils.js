@@ -31,7 +31,7 @@ import { chromium, expect, test } from '@playwright/test';
 import { TEST_APP_BINARY } from '../../scripts/build-test-app.js';
 import { startServer, stopServer } from './test-http-server.js';
 import { WebviewPage } from './webview-page.js';
-import { MacInput, MacInspector } from './mac-webview.js';
+import { MacInput, MacInspector, passErrors } from './mac-webview.js';
 import { TauriApp } from './tauri-app.js';
 import { WebKitInspector } from './webkit-inspector.js';
 import {
@@ -739,8 +739,9 @@ async function startOnMac({ extraArgs, visible, keepWindowSize, settingsDir, cle
       TESTING_SETTINGS_DIR: settingsDir,
       ...(visible ? { TESTING_VISIBLE: `1` } : {}),
     },
-    stdio: [`pipe`, `pipe`, `inherit`],
+    stdio: [`pipe`, `pipe`, `pipe`],
   });
+  passErrors(child.stderr, (text) => process.stderr.write(text));
   started.add(child);
   cleanup.push(() => child.kill());
   const exited = new Promise((resolve) => child.once(`exit`, resolve));

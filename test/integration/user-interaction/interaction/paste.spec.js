@@ -219,6 +219,90 @@ test.describe(`Paste in writing view`, () => {
     expect(md).toContain(`second`);
     expect(md).toContain(`third`);
   });
+
+  /**
+   * The text of each paragraph, heading and list item the writing view
+   * draws, in the order they are drawn in.
+   * @returns {Promise<string[]>}
+   */
+  function drawnBlocks() {
+    return page.evaluate(() =>
+      [
+        ...document.querySelectorAll(`.editor :is(p, li, h1, h2, h3, h4, h5, h6)[data-node-id]`),
+      ].map((element) => (element.textContent ?? ``).trim()),
+    );
+  }
+
+  for (const [what, pasted, blocks] of /** @type {[string, string, string[]][]} */ ([
+    [`paragraphs`, `\n\none\n\ntwo\n\nthree\n\nfour`, [`one`, `two`, `three`, `four`]],
+    [
+      `a list item followed by paragraphs`,
+      `\n\n- item\n\none\n\ntwo\n\nthree`,
+      [`item`, `one`, `two`, `three`],
+    ],
+    [
+      `paragraphs with a list item among them`,
+      `\n\none\n\n- item\n\ntwo\n\nthree\n\nfour`,
+      [`one`, `item`, `two`, `three`, `four`],
+    ],
+  ])) {
+    test(`every block of pasted ${what} is drawn, in order, where it was pasted`, async () => {
+      await loadContent(page, `start\n\nmiddle\n\nend`);
+      await setWritingView(page);
+      await clickInEditor(page, page.locator(`.editor [data-node-id]`).nth(1));
+      await page.keyboard.press(END);
+
+      await writeClipboard(pasted);
+      await page.keyboard.press(`${MOD}+v`);
+
+      await expect.poll(getMarkdown).toContain(blocks[blocks.length - 1]);
+      await expect.poll(drawnBlocks).toEqual([`start`, `middle`, ...blocks, `end`]);
+    });
+  }
+
+  /**
+   * Two sections of a document: a heading, a paragraph, a list of six
+   * items, three paragraphs, a heading and two paragraphs.
+   * @type {string}
+   */
+  const TWO_SECTIONS = [
+    `### Small`,
+    `Remember when text editors were a few hundred KB, maybe a single digit number of MB for the really fancy ones? I miss those days.`,
+    [
+      `- MarkdownPage2 takes up 60+ MB`,
+      `- MarkText takes up 200+ MB`,
+      `- Typora takes up 300+ MB`,
+      `- Obsidian takes up 300+ MB`,
+      `- Zettlr takes up 500+ MB`,
+      `- Joplin can take up 800+ MB`,
+    ].join(`\n`),
+    `Electron is one hell of a drug. It'd have been fine if it were a shared lib that was "install once, everything dynamically links to it", but it can't be that because V8 constantly changes, and no one bothered to write properly tooling against it to allow linking against a "minimum API version" so if you have electron v143, your electron v81 app goes "obviously I can use this". Nope: every electron app is basically an independent Chrome install. Fun times!`,
+    `And look, no one who ever wanted to "just edit a markdown document" went "Sure they're big but it's an entire desktop publishing suite, which is exactly what I want to edit this near-plain-text document". So this editor is small. It takes up 4ish MB. And that's _still_ at least twice what I think an editor like this should be.`,
+    `And yes, of course, if you're on Linux you may need to install the GTK Webview component which means the "total footprint" is more than a few MB, but that's at least a normal, shared library. Heck, more likely than not you already have it installed because other applications rely on it, too.`,
+    `### Standalone.`,
+    `If you don't want to install hundreds of megabytes just to open a bloody text file, you _definitely_ don't want to have to install that editor *as admin/superuser*, and then trust that its auto-update task—which it also installed with admin/superuser rights—won't get abused at some point.`,
+    `So we're keeping this simple: it's a boring old standalone application. Download the release (or compile it yourself), put it somewhere convenient (or shortcut/symlink to it), and then just... run that. The end.`,
+  ].join(`\n\n`);
+
+  test(`two sections with a list in the first, pasted into an empty document, are drawn in the order they were pasted in`, async () => {
+    await loadContent(page, `\n`);
+    await setWritingView(page);
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
+
+    await writeClipboard(TWO_SECTIONS);
+    await page.keyboard.press(`${MOD}+v`);
+
+    await expect.poll(getMarkdown).toContain(`The end.`);
+    const drawn = await drawnBlocks();
+    expect(drawn).toHaveLength(14);
+    expect(drawn[0]).toBe(`Small`);
+    expect(drawn[8]).toMatch(/^Electron is one hell of a drug\./);
+    expect(drawn[9]).toMatch(/^And look, /);
+    expect(drawn[11]).toBe(`Standalone.`);
+    expect(drawn[13]).toMatch(/The end\.$/);
+    await page.evaluate(() => /** @type {any} */ (window).__editor.fullRender());
+    expect(await drawnBlocks()).toEqual(drawn);
+  });
 });
 
 test.describe(`Paste image data`, () => {
