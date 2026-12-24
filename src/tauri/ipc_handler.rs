@@ -183,7 +183,7 @@ fn reveal_item(_app: &AppHandle, path: &str) {
 #[cfg(feature = "test-hooks")]
 pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
     crate::test_hooks::record_file_dialog(options.clone());
-    if crate::stays_hidden() {
+    if crate::file_dialogs_are_stubbed() {
         return crate::test_hooks::take_file_dialog_result();
     }
     real_open_dialog(window, options)
@@ -218,7 +218,7 @@ fn real_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
 #[cfg(feature = "test-hooks")]
 fn show_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
     crate::test_hooks::record_file_dialog(options.clone());
-    if crate::stays_hidden() {
+    if crate::file_dialogs_are_stubbed() {
         return crate::test_hooks::take_file_dialog_result();
     }
     real_save_dialog(window, options)

@@ -34,6 +34,19 @@ import { WebviewPage } from './webview-page.js';
 import { MacInput, MacInspector } from './mac-webview.js';
 import { TauriApp } from './tauri-app.js';
 import { WebKitInspector } from './webkit-inspector.js';
+import {
+  DesktopInput,
+  endLaunchRecording,
+  followPageSizes,
+  launchTraceEnvironment,
+  pageSizes,
+  removeAppSocket,
+  reportDocumentsInTheMainWindow,
+  startLaunchRecording,
+  startLaunchTrace,
+  traceLaunch,
+  tracePageLoad,
+} from './desktop-runner.js';
 import { X11Input, displayEnvironment, startVirtualDisplay } from './x11-display.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -58,7 +71,7 @@ export const TOP_ROW_HEIGHT = 49;
  * The height of the app's tab bar, in CSS pixels, which the window's
  * content has below the page.
  */
-const TAB_BAR_HEIGHT = 32;
+export const TAB_BAR_HEIGHT = 32;
 
 /**
  * Standard viewport: the page of a 1920×1280 window (typical desktop),
@@ -237,10 +250,26 @@ export const ON_DESKTOP = process.platform === `linux` && !!process.env.TEST_ON_
  * `documentPages`, which gives the pages of the open documents that the
  * harness can reach: all of them over CDP, and on Linux and macOS only the
  * page it is attached to, and over CDP `follow`, which finds the pages of
- * new document windows and says whether the one of a window is found.
- * @type {WeakMap<TauriApp, { detach: () => Promise<unknown>, release: () => Promise<void>, openStyleEditor: () => Promise<import('@playwright/test').Page>, documentPages: () => Promise<import('@playwright/test').Page[]>, follow?: (label: string | undefined) => Promise<boolean> }>}
+ * new document windows and says whether the one of a window is found. For
+ * a launch that was recorded, on Linux, `launch` has the video of the
+ * screen and `sizes`, which gives the sizes the first document's page had.
+ * @type {WeakMap<TauriApp, { detach: () => Promise<unknown>, release: () => Promise<void>, openStyleEditor: () => Promise<import('@playwright/test').Page>, documentPages: () => Promise<import('@playwright/test').Page[]>, follow?: (label: string | undefined) => Promise<boolean>, launch?: { video: string, sizes: () => Promise<import('./desktop-runner.js').PageSize[]> } }>}
  */
 const attachments = new WeakMap();
+
+/**
+ * The recording of the app's launch: the video of the screen from before
+ * the app was started until five seconds after, and `sizes`, which gives
+ * the sizes the first document's page had since the harness attached to
+ * it. Only a launch with `recordLaunch` has one, on Linux.
+ * @param {TauriApp} app
+ * @returns {{ video: string, sizes: () => Promise<import('./desktop-runner.js').PageSize[]> }}
+ */
+export function launchRecording(app) {
+  const launch = attachments.get(app)?.launch;
+  if (!launch) throw new Error(`the app's launch was not recorded`);
+  return launch;
+}
 
 /**
  * The pages of the app's open documents that the harness can reach, without
@@ -275,13 +304,15 @@ process.on(`exit`, () => {
 
 /**
  * What one attempt at a launch gets: the app's arguments, whether its
- * window shows, whether the page keeps the window's own size, its webview
+ * window shows, whether the page keeps the window's own size, whether the
+ * screen is recorded while the app starts, its webview
  * and settings directories, and a list to push what undoes each step
  * onto, for a failed attempt.
  * @typedef {object} LaunchAttempt
  * @property {string[]} extraArgs
  * @property {boolean} visible
  * @property {boolean} keepWindowSize
+ * @property {boolean} recordLaunch
  * @property {string} webviewDir
  * @property {string} settingsDir
  * @property {(() => void)[]} cleanup
@@ -506,51 +537,153 @@ async function startOverDevtools({
  * window the input focus. The window is mapped on that display, since
  * WebKitGTK stops rendering the page of a hidden window, so the standard
  * viewport is set by resizing the window.
+ *
+ * With `visible`, for the real-input specs, the app starts on the desktop
+ * the user sits at instead, in the environment a user starts it in, and
+ * answers the serving runner, which sends its input through the desktop.
  * @param {LaunchAttempt} attempt
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
-async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir, cleanup }) {
-  const display = ON_DESKTOP
-    ? { name: process.env.DISPLAY ?? ``, stop: () => {} }
-    : await startVirtualDisplay();
+async function startOnLinux({
+  extraArgs,
+  visible,
+  keepWindowSize,
+  recordLaunch,
+  webviewDir,
+  settingsDir,
+  cleanup,
+}) {
+  const display =
+    visible || ON_DESKTOP
+      ? { name: process.env.DISPLAY ?? ``, stop: () => {} }
+      : await startVirtualDisplay();
   started.add({ kill: display.stop });
   cleanup.push(() => display.stop());
   const port = await freePort();
+  const recording = visible ? await startLaunchRecording(webviewDir, recordLaunch) : undefined;
+  startLaunchTrace();
+  const spawned = performance.now();
+  const appStarted = Date.now();
   const child = spawn(TEST_APP_BINARY, extraArgs, {
     env: {
-      ...displayEnvironment(display),
+      ...(visible ? { ...process.env, TESTING_ON_DESKTOP: `1` } : displayEnvironment(display)),
       XDG_DATA_HOME: webviewDir,
       XDG_CACHE_HOME: webviewDir,
       WEBKIT_INSPECTOR_HTTP_SERVER: `127.0.0.1:${port}`,
       TESTING: `1`,
       TESTING_VISIBLE: `1`,
       TESTING_SETTINGS_DIR: settingsDir,
+      ...launchTraceEnvironment(appStarted),
     },
     stdio: [`pipe`, `pipe`, `inherit`],
   });
   started.add(child);
   cleanup.push(() => child.kill());
+  if (visible) cleanup.push(() => removeAppSocket(child.pid ?? 0));
   const exited = new Promise((resolve) => child.once(`exit`, resolve));
   const inspector = await WebKitInspector.connect(port, `web/index.html`, 15000);
+  traceLaunch(`the app starts and its inspector lists the document's page`, spawned);
   cleanup.push(() => inspector.close());
   const app = new TauriApp(/** @type {any} */ (child));
-  const input = new X11Input(display.name, child.pid ?? 0, { desktop: ON_DESKTOP });
+  const input = visible
+    ? /** @type {any} */ (new DesktopInput(child.pid ?? 0))
+    : new X11Input(display.name, child.pid ?? 0, { desktop: ON_DESKTOP });
   cleanup.push(() => input.close());
-  const page = new WebviewPage(inspector, input, {
-    url: inspector.url,
-    resizeWindow: (bounds) => app.setWindowBounds(bounds),
-    below: TAB_BAR_HEIGHT,
+  if (visible) reportDocumentsInTheMainWindow(app, input);
+  /**
+   * The page object of a document window's page.
+   * @param {WebKitInspector} connection
+   * @returns {WebviewPage}
+   */
+  const documentPage = (connection) =>
+    new WebviewPage(connection, input, {
+      url: connection.url,
+      resizeWindow: (bounds) => app.setWindowBounds(bounds),
+      below: TAB_BAR_HEIGHT,
+      checksClickTarget: true,
+    });
+  const first = documentPage(inspector);
+  await followPageSizes(first, !!recording);
+  const loading = performance.now();
+  await first.waitForFunction(() => document.readyState === `complete`);
+  traceLaunch(`the document's page finishes loading`, loading);
+  if (recording) await endLaunchRecording(recording, appStarted);
+  await tracePageLoad(first, appStarted);
+  // On the desktop the launch sends no input: a spec brings the app to the
+  // front itself, once the runner knows where the app is.
+  if (!visible) await first.focusWindow();
+  if (!keepWindowSize && !ON_DESKTOP) await first.setViewportSize(VIEWPORT);
+  /**
+   * The page of each document window, by the window's label.
+   * @type {Map<string, WebviewPage>}
+   */
+  const byLabel = new Map();
+  /**
+   * The inspector's paths of the pages that are in `byLabel`: a page takes
+   * one inspector connection.
+   * @type {Set<string>}
+   */
+  const attached = new Set();
+  /**
+   * Keeps a document window's page by its window's label, and returns
+   * whether the page has said which window it is in.
+   * @param {WebviewPage} candidate
+   * @param {string} listedPath
+   * @returns {Promise<boolean>}
+   */
+  const register = async (candidate, listedPath) => {
+    const label = await candidate
+      .evaluate(
+        () => /** @type {any} */ (window).__TAURI_INTERNALS__?.metadata?.currentWebview?.label,
+      )
+      .catch(() => undefined);
+    if (typeof label !== `string`) return false;
+    byLabel.set(label, candidate);
+    attached.add(listedPath);
+    return true;
+  };
+  await register(first, inspector.path);
+  /**
+   * Attaches to the pages of document windows not attached to yet, and
+   * returns whether a window's page is attached to now.
+   * @param {string | undefined} label
+   * @returns {Promise<boolean>}
+   */
+  const follow = async (label) => {
+    for (const listed of await WebKitInspector.listed(port, `web/index.html`)) {
+      if (attached.has(listed.path) || listed.path === inspector.path) continue;
+      const connection = await WebKitInspector.open(port, listed, 4000).catch(() => undefined);
+      if (!connection) continue;
+      if (!(await register(documentPage(connection), listed.path))) connection.close();
+    }
+    return !!label && byLabel.has(label);
+  };
+  // The page the tests use is the active document's: each use of it goes
+  // to the page of the window of the document the app last showed.
+  const page = new Proxy(first, {
+    get: (_first, property) => {
+      const current = byLabel.get(app.activeWindow ?? ``) ?? first;
+      const value = Reflect.get(current, property, current);
+      return typeof value === `function` ? value.bind(current) : value;
+    },
   });
-  await page.waitForFunction(() => document.readyState === `complete`);
-  await page.focusWindow();
-  if (!keepWindowSize && !ON_DESKTOP) await page.setViewportSize(VIEWPORT);
   const styleInput = new X11Input(display.name, child.pid ?? 0, {
     desktop: ON_DESKTOP,
     title: `Edit Style`,
   });
   attachments.set(app, {
-    documentPages: async () => [/** @type {any} */ (page)],
-    detach: async () => page.disconnect(),
+    follow,
+    launch: recording && { video: recording.video, sizes: () => pageSizes(first) },
+    documentPages: async () => {
+      await follow(undefined);
+      const windows = await documentWindows(app);
+      return /** @type {any[]} */ (
+        windows.map((label) => byLabel.get(label)).filter((known) => known !== undefined)
+      );
+    },
+    detach: async () => {
+      for (const known of new Set([first, ...byLabel.values()])) known.disconnect();
+    },
     release: async () => {
       await Promise.race([exited, delay(1000)]);
       child.kill();
@@ -558,6 +691,7 @@ async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir
       input.close();
       styleInput.close();
       display.stop();
+      if (visible) removeAppSocket(child.pid ?? 0);
     },
     openStyleEditor: async () => {
       const styleInspector = await WebKitInspector.connect(port, STYLE_EDITOR_PAGE, 4000);
@@ -703,15 +837,17 @@ const startApp =
  * specs, and the page keeps the window's own size, so a point on the page
  * is the same point in the window. With `keepWindowSize`, the page keeps
  * the window's own size without the window showing, for specs that
- * measure the window itself.
+ * measure the window itself. With `recordLaunch`, on Linux with `visible`,
+ * the screen is recorded from before the app is started until five seconds
+ * after, for `launchRecording`.
  *
  * @param {string[]} [extraArgs]  Additional CLI arguments (e.g. a file path).
- * @param {{ visible?: boolean, keepWindowSize?: boolean }} [options]
+ * @param {{ visible?: boolean, keepWindowSize?: boolean, recordLaunch?: boolean }} [options]
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
 export async function launchApp(
   extraArgs = [],
-  { visible = false, keepWindowSize = visible } = {},
+  { visible = false, keepWindowSize = visible, recordLaunch = false } = {},
 ) {
   const resultsDir = path.join(projectRoot, `test-results`);
   const settingsDir = path.join(resultsDir, `settings`, path.basename(test.info().file));
@@ -731,6 +867,7 @@ export async function launchApp(
         extraArgs,
         visible,
         keepWindowSize,
+        recordLaunch,
         webviewDir,
         settingsDir,
         cleanup,

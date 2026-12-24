@@ -1,7 +1,8 @@
 /**
  * @fileoverview Helpers for the real-input specs: the input runner of the
- * platform, the Windows runner or the macOS runner, which sends real
- * keyboard and mouse input to the app and reads back its window and menu,
+ * platform, the Windows runner, the macOS runner or the Linux runner, which
+ * sends real keyboard and mouse input to the app and reads back its window
+ * and menu,
  * the point of an element in the window's client area, and a drag that
  * must show no black field.
  */
@@ -11,14 +12,15 @@ import { writeFileSync } from 'node:fs';
 import process from 'node:process';
 import { expect } from '@playwright/test';
 import { INPUT_RUNNER_BINARY } from '../../scripts/build-input-runner.js';
+import { startDesktopRunner } from '../integration/desktop-runner.js';
 import { LINE_KEYS } from '../integration/mac-webview.js';
 import { TOP_ROW_HEIGHT } from '../integration/test-utils.js';
 
-/** Whether this platform has an input runner: Windows and macOS. */
-export const HAS_RUNNER = process.platform === `win32` || process.platform === `darwin`;
+/** Whether this platform has an input runner: Windows, macOS and Linux. */
+export const HAS_RUNNER = [`win32`, `darwin`, `linux`].includes(process.platform);
 
 /** Why a real-input spec does not run on this platform. */
-export const NO_RUNNER = `real input is sent on Windows and macOS only`;
+export const NO_RUNNER = `real input is sent on Windows, macOS and Linux only`;
 
 /**
  * A key combination the specs write as Windows has it, as macOS has it:
@@ -132,7 +134,9 @@ function pause(ms) {
  * Runs one runner command for the app's process and returns its answer.
  * Input comes at the speed of a person: a pause before the first input to
  * the app, the time to point the mouse before every click and drag, and
- * the time of one key press before every key and typed character.
+ * the time of one key press before every key and typed character. On Linux
+ * the runner's mouse takes the pointing time itself, travelling to the
+ * point.
  * @param {string} command
  * @param {number} pid
  * @param {...(string | number)} args
@@ -145,7 +149,7 @@ export function runner(command, pid, ...args) {
     hadInput.add(pid);
   }
   if (POINTING_COMMANDS.has(command)) {
-    pause(POINTING_PAUSE);
+    if (process.platform !== `linux`) pause(POINTING_PAUSE);
     return send(command, pid, ...args);
   }
   // A text is typed by one runner, which takes a key press's time between
@@ -161,6 +165,20 @@ export function runner(command, pid, ...args) {
     answer = send(command, pid, press);
   }
   return answer;
+}
+
+/**
+ * Whether the app says its main window is on the screen, on Linux, or
+ * false while the app does not answer yet.
+ * @param {number} pid
+ * @returns {boolean}
+ */
+export function onScreen(pid) {
+  try {
+    return send(`state`, pid).mapped === true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -210,12 +228,15 @@ const RUNNER_LIMIT = 20_000;
 
 /**
  * Sends one runner command for the app's process and returns its answer.
+ * On Linux the runner hands the command to the one that serves the
+ * desktop, started with the first command.
  * @param {string} command
  * @param {number} pid
  * @param {...(string | number)} args
  * @returns {any}
  */
 function send(command, pid, ...args) {
+  if (process.platform === `linux`) startDesktopRunner();
   const started = Date.now();
   const result = spawnSync(INPUT_RUNNER_BINARY, [command, String(pid), ...args.map(String)], {
     encoding: `utf-8`,
@@ -239,17 +260,20 @@ function send(command, pid, ...args) {
 }
 
 /**
- * The middle of an element in the window's client area, in physical
- * pixels. The page the element is on is below the app's top row.
+ * A point of an element in the window's client area, in physical pixels:
+ * its middle, or, with `across`, the point that part of the way across it,
+ * from 0 at its left edge to 1 at its right edge, at half its height. The
+ * page the element is on is below the app's top row.
  * @param {import('@playwright/test').Locator} locator
+ * @param {number} [across]
  * @returns {Promise<{ x: number, y: number }>}
  */
-export async function clientPoint(locator) {
+export async function clientPoint(locator, across = 0.5) {
   const box = await locator.boundingBox();
   if (!box) throw new Error(`element not laid out`);
   const ratio = await locator.page().evaluate(() => window.devicePixelRatio);
   return {
-    x: Math.round((box.x + box.width / 2) * ratio),
+    x: Math.round((box.x + box.width * across) * ratio),
     y: Math.round((box.y + box.height / 2) * ratio) + Math.round(TOP_ROW_HEIGHT * ratio),
   };
 }

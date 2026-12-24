@@ -4,7 +4,7 @@ The real-input tests prove the app works the way a person uses it: the real mous
 
 Every check in them answers one question: would a person looking at the screen see this? A check that reads app state through the test hooks ("the markdown has two fences", "the stub recorded a dialog") is not enough on its own. It has to be backed by what is drawn ("a code block is on screen, in a fixed-width font, on a background of its own", "a file dialog is on screen").
 
-This document describes how the framework is built on Windows and macOS, what was learned making it work on macOS, and what a Linux version needs to match them.
+This document describes how the framework is built on Windows, macOS and Linux, and what was learned making it work on macOS and on Linux.
 
 ## How it fits together
 
@@ -18,10 +18,10 @@ spec (test/real-input/*.spec.js)
        └─ spawns the platform runner binary, one process per command
             win-runner  src/tauri/bin/win-runner.rs   (SendInput)
             mac-runner  src/tauri/bin/mac-runner.rs   (Core Graphics events + Accessibility)
-            x11-runner  src/tauri/bin/x11-runner.rs   (XTEST, or the desktop portal; not wired to these specs yet)
+            x11-runner  src/tauri/bin/x11-runner.rs   (the desktop portal and a /dev/uinput mouse; XTEST for the hidden integration tests)
 ```
 
-`scripts/build-input-runner.js` builds the platform's runner into the test build's target directory with the `test-hooks` feature, so it shares that build's compiled dependencies. On macOS it then checks the Accessibility and Screen Recording permissions, opens the System Settings pane of any that is missing, and waits for a Start/Cancel dialog before any test takes the mouse.
+`scripts/build-input-runner.js` builds the platform's runner into the test build's target directory with the `test-hooks` feature, so it shares that build's compiled dependencies. On macOS it then checks the Accessibility and Screen Recording permissions, opens the System Settings pane of any that is missing, and waits for a Start/Cancel dialog before any test takes the mouse. On Linux it then runs the runner's `portal` command, so the desktop asks for the keyboard, the pointer and the screen, when it has not allowed them before, before any test starts.
 
 ### The runner binaries
 
@@ -29,38 +29,40 @@ A runner is a small program that takes one command on its command line and print
 
 The commands the specs use, and which runner has them:
 
-| Command | What it does | Windows | macOS | X11 |
+| Command | What it does | Windows | macOS | Linux |
 |---|---|---|---|---|
 | `window <pid>` | title, visible, in front, client area on screen in physical pixels | yes | yes | yes |
 | `focus <pid>` | brings the app's window to the front | yes | yes | yes |
 | `keys <pid> <combo>…` | presses key combinations written as Playwright writes them | yes | yes | yes |
 | `type <pid> <text>` | types text, one key at a time | yes | yes | yes |
 | `click <pid> <x> <y>` | clicks at a point of the client area, physical pixels | yes | yes | yes |
-| `drag <pid> <x1> <y1> <x2> <y2>` | presses, moves in steps, releases | yes | yes | no (has `move`, `down`, `up`) |
-| `watch <pid> <x1> <y1> <x2> <y2>` | drags while recording the screen, counts black pixels per frame | yes | yes | no |
-| `windows <pid>` | the process's windows: own window in the system, framed | yes | yes | no |
-| `at <pid> <x> <y>` | the windows under a point, front first | yes | yes | no |
-| `screenshot <pid> <path>` | the client area to a PNG | yes | yes | `shot`, desktop mode only |
-| `dialogs <pid>` | the app's dialogs on screen: sheets and dialog windows, with title and frame | no | yes | no |
+| `drag <pid> <x1> <y1> <x2> <y2>` | presses, moves in steps, releases | yes | yes | yes |
+| `watch <pid> <x1> <y1> <x2> <y2>` | drags while recording the screen, counts black pixels per frame | yes | yes | yes |
+| `windows <pid>` | the process's windows: own window in the system, framed | yes | yes | yes |
+| `at <pid> <x> <y>` | the windows under a point, front first | yes | yes | yes |
+| `screenshot <pid> <path>` | the client area to a PNG | yes | yes | yes |
+| `dialogs <pid>` | the app's dialogs on screen: sheets and dialog windows, with title and frame | no | yes | yes |
 | `menu <pid>` | whether the menu bar is in menu mode, and the open menu's items | yes | refused (no menu mode) | no |
-| `permissions [ask]` | Accessibility and Screen Recording | n/a | yes | n/a |
+| `permissions [ask]` | Accessibility and Screen Recording | n/a | yes | n/a (`portal` has the desktop ask) |
 
 Every runner refuses to send input anywhere but the app:
 
 - keys go only while the app's window is in front;
 - a click or the start of a drag goes only where one of the app's windows is the window under the point. If another window covers it, the runner moves nothing and its error lists every window at that point, front first, with its owner, layer and bounds, so the failure says exactly what was in the way.
 
+On Linux the runner cannot ask the desktop what is in front or what is under a point, so it asks the app: keys go only while the app says one of its windows has the keyboard, and a button is pressed only once the app itself sees the pointer at the point the runner put it at.
+
 ### The JavaScript side
 
 `test/real-input/runner.js` wraps the runner for the specs:
 
-- **`runner(command, pid, …args)`** paces input like a person: a pause before the first input to a freshly opened app (`FIRST_INPUT_PAUSE`, 500 ms), the time to point the mouse before every click and drag (`POINTING_PAUSE`, 400 ms), and one key press's time between keys (`KEY_PAUSE`, 60 ms). Key pacing counts from the start of the previous key, so the runner's own start-up time is part of the key press, not added to it. A whole text goes to one runner process, which takes the key time between its keys itself.
+- **`runner(command, pid, …args)`** paces input like a person: a pause before the first input to a freshly opened app (`FIRST_INPUT_PAUSE`, 500 ms), the time to point the mouse before every click and drag (`POINTING_PAUSE`, 400 ms), and one key press's time between keys (`KEY_PAUSE`, 60 ms). Key pacing counts from the start of the previous key, so the runner's own start-up time is part of the key press, not added to it. A whole text goes to one runner process, which takes the key time between its keys itself. On Linux the runner's mouse takes the pointing time itself, travelling to the point.
 - **`platformCombo`** turns the Windows-style combinations the specs are written in into what a Mac user presses: Control is Command; Ctrl+Home and Ctrl+End are Command+Up and Command+Down. A plain Home or End becomes `LineStart` / `LineEnd`, which the macOS runner turns into Command+Left / Command+Right. If text is selected, it first presses the arrow key to drop the caret at that end of the selection, as a person who sees the selection does.
 - **`clientPoint(locator)`** gives the middle of an element in the window's client area in physical pixels, adding the app's own top row above the page.
 - **`clickElement(app, locator)`** focuses the app and clicks that point.
 - **`pickInFileDialog(app, path)`** picks a file in the real file dialog. It puts the path on the clipboard, then:
   - on macOS: Cmd+Shift+G, Cmd+V, Return;
-  - on Windows: Ctrl+V into the file name box.
+  - on Windows and Linux: Ctrl+V, which Windows takes in the file name box and GTK's dialog takes as the path to go to.
   Then it presses Return, only while the dialog is still on screen, until the dialog is gone, and puts the clipboard back as it was.
 - **`expectNoBlackFieldWhileDragging(app, from, to)`** runs `watch` and fails if any frame has 1000 or more black pixels more than before the drag.
 - **`screenshotTheResult(() => app)`**, used as a `test.afterEach`, writes a screenshot of every test's result to `screen.png` in the test's output folder and attaches it. After a failure it also attaches the documents as the backend has them. Look at these screenshots before saying anything about a result.
@@ -70,7 +72,7 @@ Every runner refuses to send input anywhere but the app:
 
 With the `test-hooks` feature and `TESTING_VISIBLE` set, the app shows its windows as it normally does. A few things differ from the hidden integration tests:
 
-- **File dialogs are real.** `show_open_dialog` and `show_save_dialog` in `src/tauri/ipc_handler.rs` still record each dialog for the test hooks, but when the windows are on screen they show the real dialog. Only the hidden integration tests answer from the stub.
+- **File dialogs are real.** `show_open_dialog` and `show_save_dialog` in `src/tauri/ipc_handler.rs` still record each dialog for the test hooks, but when the windows are on screen they show the real dialog. Only the hidden integration tests answer from the stub. On Linux the integration tests' windows are shown too, on a virtual display nobody sees, so there the stub answers unless the app runs on the user's desktop, which `TESTING_ON_DESKTOP` marks (`file_dialogs_are_stubbed` in `src/tauri/main.rs`).
 - **Window placement.** With no saved bounds, the test build's window starts centred across the work area, 10 points below its top when there is room, so its edges are clear of the Dock and the screen's edges for drags (`centered_at_top` in `src/tauri/main.rs`). Saved bounds are restored as they are.
 - **Key tracing.** With `TRACE_KEY_PATH=1` in the environment, the macOS test app prints a `[key path]` line for every key and mouse event (window, key window, main window, first responder, menu items for that key, timestamp), every window that is made, shown or hidden (by label and window number), and every menu event. The runner prints its own timings. One traced run shows where a key or click went:
 
@@ -108,59 +110,69 @@ Each spec loads a document whose text says what the test does, so a person watch
 | `toolbar.spec.js` | Bold with the toolbar on each side; corner drags stop where the toolbar fits; the table of contents edge drag; no black while dragging the corner out and back |
 | `typing.spec.js` | a click and typing reach the editor; arrow and End/Enter around a link |
 | `alt-f4.spec.js` | Alt+F4 closes the window and the app (Windows only) |
+| `mouse.spec.js` | the mouse on its own: dragging over a line selects its text, and clicks on the Bold and Italic buttons format it |
+| `placement.spec.js` | Linux only, sends no input: the screen shows the title bar, the menu bar, the top row, the document's page and the tab bar where the app's own drawing of its window has them, with the bars at their heights |
+| `launch.spec.js` | Linux only, sends no input: in a recording of the app starting, the top row and the tab bar come in the same picture, nothing in the window moves or changes size afterwards, and the document's page is not resized |
 
-## Making it work on Linux
+## How it works on Linux
 
-The goal is the same specs, unchanged in what they check, passing on Linux with real input on a screen a person can watch. Work through it in this order, one failing test at a time.
+The specs are the same ones, unchanged in what they check. They run on the desktop the user sits at, where a person can watch them: `launchApp([], { visible: true })` starts the test build there as a user starts it, with `TESTING_ON_DESKTOP` set as well as `TESTING_VISIBLE`. All of this was built and measured on GNOME on Wayland.
 
-### 1. Wire the runner into the specs
+On a Wayland desktop nothing outside an app can ask where the app's windows are, which of them has the keyboard, or what is under a point, and input reaches an app only through the desktop itself. So the runner has a mode of its own for these specs, `serve native` in `src/tauri/bin/x11-runner/native.rs`, built of four parts:
 
-- In `test/real-input/runner.js`, make `HAS_RUNNER` include `linux`, and keep `platformCombo` returning the Windows combinations there: Linux uses Control, Home and End as Windows does.
-- In `scripts/build-input-runner.js`, build `x11-runner` on Linux and point `INPUT_RUNNER_BINARY` at it.
-- The X11 runner is already used by the integration harness (`test/integration/x11-display.js`), with an Xvfb display per launch. The real-input tests should **not** run on Xvfb: a person cannot watch them there. Run them on the desktop the user is at:
-  - on an X11 session, with `DISPLAY` set to it, through XTEST;
-  - on Wayland, through the runner's `serve desktop` mode, which uses the desktop portal's RemoteDesktop session for input and its ScreenCast stream for pictures. The desktop asks once and the token is kept next to the runner.
-- `runner.js` spawns one process per command. The X11 runner also has a `serve` mode, one process taking a JSON line per command. Prefer that, as it removes the per-command start-up that caused the key spacing trouble on macOS.
+- **Keys** go through the desktop portal's RemoteDesktop session (`x11-runner/portal.rs`). The desktop delivers them to whatever has its keyboard focus, as it delivers a keyboard's. A key press takes 60 ms.
+- **The pointer** is a mouse the kernel makes for the runner through `/dev/uinput` (`x11-runner/mouse.rs`), which the desktop takes up as it takes up a mouse that is plugged in. It says where the pointer is on the desktop, as a tablet does, and it never jumps: it travels to a point in 200 ms along a straight line, a step every 8 ms, slower at the start and at the end. The README says how to give a user account access to `/dev/uinput`.
+- **Pictures** of the screen come from the same portal session's ScreenCast stream of the monitor (`x11-runner/screen.rs`), with the pointer left out of them. `gst-launch-1.0` reads the stream with `pipewiresrc`, one picture at a time or as a recording of ten pictures a second, and `ffmpeg` reads a recording's pictures back. Both programs have to be installed.
+- **The app answers for itself.** With `TESTING_ON_DESKTOP` set, the test build listens on a socket named after its process id (`src/tauri/linux_input.rs`) and tells the runner what GTK knows: `state` (the main window's title and scale, whether the app has the keyboard, which window has it, how many dialogs are on screen, where the client area is in the main window, and which window and which part of it the pointer is over), `windows`, `dialogs`, `document <label>` (where a document's webview is in the main window and whether it is the one shown) and `picture <path>` (the main window as the app draws it, with the rectangle of the title bar, the menu bar, the top row, the document area and the tab bar).
 
-### 2. Give the X11 runner the missing commands
+The desktop asks the person at the machine once to allow the keyboard, the pointer and the screen. The token it answers with is kept in a `portal` directory next to the runner, so later runs are not asked. The portal session is opened once for a run: `startDesktopRunner` in `test/integration/desktop-runner.js` starts one serving runner per test process, and every `runner(…)` call starts a runner that finds the serving one's socket in `REAL_INPUT_RUNNER`, hands it the command and prints its answer.
 
-It has `window`, `focus`, `keys`, `type`, `click`, `move`, `down`, `up` and `shot`. The specs also need:
+The client area on Linux is the part of the main window from the top of the top row to the bottom of the tab bar. The GTK window has its menu bar, and on Wayland the title bar GTK draws, inside it, above the top row. A document's own window is never on the screen: its webview is placed in the main window's page area between the bars, and `windowState` for a document's window is answered from where that webview is (`reportDocumentsInTheMainWindow` in `test/integration/desktop-runner.js`).
 
-- **`drag`**: `down`, `move` in 20 even steps with a short pause, `up`. The first point may be on the window manager's frame, for edge and corner drags, so the under-the-point check must accept the frame around the app's window, as `click` already does.
-- **`watch`**: the drag while recording, and the black-pixel count of the client area in ten frames a second, the first from before the drag, in the same JSON shape as the other runners (`{ before, during: [{ count, top, bottom, right, … }] }`). On X11, `ffmpeg -f x11grab -framerate 10 -video_size WxH -i :0+X,Y` records the client area directly. In desktop mode use the ScreenCast stream. Leave the pointer out: x11grab has `-draw_mouse 0`.
-- **`windows`**: the process's toplevel windows, with whether each has a taskbar entry (`_NET_WM_STATE_SKIP_TASKBAR` absent) and a frame (`_NET_FRAME_EXTENTS` non-zero).
-- **`at`**: the windows under a point, front first, from the stacking order (`_NET_CLIENT_LIST_STACKING`) and each window's geometry.
-- **`screenshot`**: the client area to a PNG on X11 too, not only in desktop mode (`XGetImage` on the root window, cropped).
-- **`dialogs`**: the app's dialogs on screen. A GTK file chooser is a toplevel of the app's process with `_NET_WM_WINDOW_TYPE_DIALOG`, transient for the main window. List those with title and frame.
-- **`menu`**: GTK's menu bar has Alt access keys and F10 like Windows, so the Alt/F10 tests may apply on Linux. Report whether a menu is open and its items; through AT-SPI is the reliable way to read a GTK menu's items.
+### Where the app is, and what gets input
 
-Keep the safety rules of the other runners:
+The runner never trusts a place it has not seen:
 
-- keys only while the app's window has the input focus;
-- pointer input only where the app's window, or the frame around it, is under the point;
-- errors that list what was under the point.
+- **The window is found on the screen.** The app draws its main window to a picture, and a picture of the screen has to show the top row of that drawing at exactly one place (`x11-runner/picture.rs`). A window that is covered there, off the screen, or not drawn as the app draws it has no place, and no input is sent.
+- **A button is pressed only where the app sees the pointer.** After the mouse has travelled to a point, the app has to see the pointer at that point of its main window, or over another window of its own. If it sees it elsewhere, the window is looked for on the screen again, and if it still does, the command fails without a press.
+- **Keys go only while the app has the keyboard:** a dialog of the app while one is on the screen, and otherwise any window of the app.
+- **`focus`** brings the app to the front as a person does, with a click on a part of the menu bar that opens nothing.
+- **`at`** moves the pointer to the point to ask, as the desktop tells an app what is under the pointer and nothing else.
 
-### 3. Fill in `pickInFileDialog` for GTK
+### Waiting as a person does
 
-A person with a path on the clipboard opens the location bar with Ctrl+L, pastes, and presses Return. Add a `linux` branch doing exactly that, keeping the "Return only while the dialog is still on screen" loop.
+A person looks at what their input did before they point at the next thing. The serving runner does the same, and no spec has a wait added for it:
 
-### 4. Fix the app where the tests show it is wrong
+- Before an input it keeps what the app's part of the screen shows. Before the next click, drag or `focus`, it waits until that part shows something else, or a second has passed with nothing to see, and then until two pictures in a row are the same but for a blinking caret. Keys wait this way only after a click or a drag.
+- When another window of the app has taken the keyboard since the last input, such as a dialog that has just come up, it waits until the screen there has stopped changing before it types or points.
+- `screenshot` is taken once the app's part of the screen has stayed the same for a second, so it shows what a person ends up looking at.
 
-`docs/linux-deficiencies.md` lists what is known to be unbuilt or untested on Linux: document window placement, focus, the menu's shortcuts from a document window, and pages that stop rendering in hidden windows. Expect the macOS lessons above to show up again in GTK form:
+### Commands only the Linux runner has
 
-- **A hidden window on screen.** Check that the spare document window is not mapped until it is shown. Use the runner's `at` on a point in the document area: the only app window there should be the visible document's.
-- **Keyboard focus.** After `focus` and a click, check that typing reaches the document's editor and that the caret is drawn. A GTK document window is a toplevel of its own, so the main window may show as inactive.
-- **Menu shortcuts and function keys.** Check that Ctrl+N and F12 reach the menu while a document window has the focus. Measure where the key goes before changing anything.
-- **Edge drags and black.** A document window moved after the main window lags behind it. `watch` will show whether that leaves a gap or black.
+- `state`, `document <label>` and `picture <path>` pass the app's own answers on.
+- `monitor <path>` writes a picture of the whole screen. `find`, `shown` and `crop` compare saved pictures: where a part of one is shown in another, how much of it is the same at a place, and a rectangle cut out.
+- `record <path>` and `stop` record the screen, and `launch` reads what a recording shows of the window while the app starts. `launchApp([], { visible: true, recordLaunch: true })` records from before the app is started until five seconds after.
 
-### 5. Run it like the other platforms
+### Looking at a run
 
-- Build warnings stop the run (`deny(warnings)`). Write no code that warns.
-- Run the single failing test, then its spec file, then the whole real-input suite.
-- Run every command in a terminal the user can see.
-- Look at each `screen.png` before calling a test passed.
-- A real-input test that passes only because it read app state, with nothing on screen to back it, has not passed.
+- `REAL_INPUT_LOOK=<folder>` writes a picture of the whole screen to that folder after every command that sends input, numbered in order.
+- `REAL_INPUT_TRACE=1` has the serving runner print every command with its arguments and how long it took, and how long after an input the screen showed a change.
+- `TRACE_LAUNCH=1` prints the steps of a launch with their times and the app's own trace of its windows, webviews and bars as they are made, placed, shown and painted, and writes the pictures of the launch's recording next to its video.
 
-### Known breakage
+## What making it work on Linux taught
 
-The X11 runner's `portal.rs` does not compile against `ashpd` 0.14.3, which the dependency update brought in: `DeviceType::Keyboard` and `DeviceType::Pointer` are gone, `streams()` returns a slice, and some calls changed arity. That has to be fixed before any of the above can be built.
+Each of these was measured on GNOME on Wayland, on a machine that draws without a graphics card.
+
+1. **A place that is not verified sends input outside the app.** The first runner worked out where the window was without looking, and clicked and typed on the desktop next to the app. Hence the top row found on the screen, and the pointer seen by the app, before anything is pressed.
+2. **A test that reads only app state passes on a broken window.** `placement.spec.js` compares the screen with the app's own drawing, part by part. Run it first on a machine the tests have not run on.
+3. **The desktop takes up a new mouse a moment after it is made,** and what the mouse says before then is lost. The runner says the place again until the app sees the pointer there. The kernel passes on only a place that differs from the last one, so each place is come to from one step of the axes further on.
+4. **What an input does takes 290 to 480 ms to show** on that machine. A click sent 163 ms after the click that scrolled the preferences dialog landed where its target had been before the scroll. Waiting for the screen to show a change, and then to be still, fixed it in the runner, with the spec unchanged.
+5. **GTK draws an overlay's children in the order they are in its list, whatever the stacking of their GDK windows,** and on every layout it shows every child's GDK window again. With every document's webview in the page area, one that was not the document shown could be drawn over it, and could take the clicks meant for it. Now only the shown document's webview is drawn, and the others' GDK windows are hidden so the pointer reaches the shown one, which is redone after each layout (`stack_documents` in `src/tauri/app_bars.rs`). Reordering the list instead queues a layout, which a tab switch must not cause.
+6. **WebKitGTK holds the app's main thread up to half a second when a webview whose page has a new size is drawn before the page has a picture of that size.** DevTools docking into a document that is not shown resized its page, and each drawing of that webview stopped the app for 500 ms. Not drawing the webviews of documents that are not shown removed it.
+7. **A webview taken off the screen while its page loads shows its first picture about two seconds late,** and one taken off and put back in the same turn of the main loop stays blank until its page next changes. So a document that is not shown keeps its place and size in the page area and is only not drawn.
+8. **GTK draws its own title bar and its shadow on the window's surface,** and GDK counts the whole surface as the window's frame. The window's bounds come from where the title bar and the content are laid out on the surface (`drawn_frame` in `src/tauri/linux_window.rs`).
+9. **On Wayland, GTK 3 gives the whole monitor as the work area.** The part the desktop leaves free of its own bars is read from the X server the desktop runs for X11 programs (`free_area` in `src/tauri/linux_window.rs`).
+10. **A dialog covers the top row the window is found by.** While one of the app's dialogs is on the screen, commands that send no input use the place the window last had.
+11. **A dialog takes the keyboard a moment after it comes up.** Keys wait until the dialog has it.
+12. **GTK draws the menu bar's labels lighter until the desktop has made the window the active one,** which is after the window's first picture. `launch.spec.js` allows that one change.
+13. **A hidden integration run shows its windows too.** On Linux they are shown on a virtual display nobody sees, so whether a file dialog is answered from the stub goes by whether the app runs on the user's desktop, not by whether its windows are hidden.

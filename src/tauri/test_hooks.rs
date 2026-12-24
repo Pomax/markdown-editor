@@ -631,6 +631,12 @@ fn set_window_bounds(window: &tauri::WebviewWindow, bounds: &Value) {
     let inner = crate::client_size(inner, scale);
     let frame_width = f64::from(outer.width.saturating_sub(inner.width)) / scale;
     let frame_height = f64::from(outer.height.saturating_sub(inner.height)) / scale;
+    #[cfg(target_os = "linux")]
+    let frame_height = frame_height.max(
+        f64::from(crate::linux_window::title_bar_height_from_any_thread(
+            window,
+        )) / scale,
+    );
     if let (Some(width), Some(height)) = (number("width"), number("height")) {
         let _ = window.set_size(tauri::LogicalSize::new(
             (width - frame_width).max(0.0),

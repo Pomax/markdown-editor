@@ -567,9 +567,66 @@ export function pageHarness() {
       check();
     });
 
+  /**
+   * The element the click being sent is meant for, and whether the click
+   * reached something else.
+   * @type {{ element: Element, decided: boolean, missed: boolean } | undefined}
+   */
+  let clickTarget;
+
+  for (const type of [
+    `pointerdown`,
+    `mousedown`,
+    `pointerup`,
+    `mouseup`,
+    `click`,
+    `dblclick`,
+    `auxclick`,
+    `contextmenu`,
+  ]) {
+    window.addEventListener(
+      type,
+      (event) => {
+        if (!clickTarget) return;
+        if (!clickTarget.decided) {
+          clickTarget.decided = true;
+          const target = event.target;
+          clickTarget.missed = !(target instanceof Node && clickTarget.element.contains(target));
+        }
+        if (!clickTarget.missed) return;
+        event.stopImmediatePropagation();
+        if (!type.startsWith(`pointer`)) event.preventDefault();
+      },
+      true,
+    );
+  }
+
+  /**
+   * Has the page drop the events of the next click when they reach
+   * something other than the locator's element or what it holds, as
+   * Playwright's check of the hit target does while it clicks.
+   * @param {any[]} steps
+   */
+  const expectClickOn = (steps) => {
+    const element = single(steps);
+    clickTarget = element ? { element, decided: false, missed: false } : undefined;
+  };
+
+  /**
+   * Ends the check `expectClickOn` started.
+   * @returns {boolean} Whether the click reached something else, and was dropped.
+   */
+  const clickMissed = () => {
+    const missed = clickTarget?.missed ?? false;
+    clickTarget = undefined;
+    return missed;
+  };
+
   page.__linuxHarness = {
     seen,
     countFrameEvents,
+    expectClickOn,
+    clickMissed,
     boxScale,
     query,
     single,
@@ -1011,15 +1068,38 @@ export class WebviewLocator {
   }
 
   /**
-   * Clicks the element with the real mouse.
+   * Clicks the element with the real mouse. On a page that checks click
+   * targets, a click that reaches something else, as when the layout
+   * changed between finding the point and the click arriving, is dropped
+   * by the page and made again, unless `force` is set.
    * @param {{ force?: boolean, position?: { x: number, y: number }, clickCount?: number, button?: string }} [options]
    */
   async click(options = {}) {
-    const point = await this.#actionPoint(options);
-    await this.#page.mouse.click(point.x, point.y, {
-      clickCount: options.clickCount,
-      button: options.button,
-    });
+    const checked = this.#page.checksClickTarget && !options.force;
+    const deadline = Date.now() + ACTION_TIMEOUT_MS;
+    while (true) {
+      const point = await this.#actionPoint(options);
+      if (checked) {
+        await this.#page.evaluateWithHarness(`harness.expectClickOn(${source(this.#steps)});`);
+      }
+      await this.#page.mouse.click(point.x, point.y, {
+        clickCount: options.clickCount,
+        button: options.button,
+      });
+      if (!checked) return;
+      const missed = await this.#page
+        .evaluateWithHarness(`return harness.clickMissed();`)
+        .catch((error) => {
+          if (isNavigationError(error)) return false;
+          throw error;
+        });
+      if (!missed) return;
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `timed out clicking ${this.#description}: another element received the click`,
+        );
+      }
+    }
   }
 
   /**
@@ -1169,7 +1249,7 @@ export class WebviewPage {
   /**
    * @param {import('./webkit-inspector.js').WebKitInspector} inspector
    * @param {import('./x11-display.js').X11Input} input
-   * @param {{ url: string, resizeWindow: (bounds: { width: number, height: number }) => Promise<unknown>, inputWaitMs?: number, below?: number }} options
+   * @param {{ url: string, resizeWindow: (bounds: { width: number, height: number }) => Promise<unknown>, inputWaitMs?: number, below?: number, checksClickTarget?: boolean }} options
    */
   constructor(inspector, input, options) {
     this.#inspector = inspector;
@@ -1178,6 +1258,7 @@ export class WebviewPage {
     this.#resizeWindow = options.resizeWindow;
     this.#below = options.below ?? 0;
     this.#inputWaitMs = options.inputWaitMs ?? INPUT_WAIT_MS;
+    this.checksClickTarget = options.checksClickTarget ?? false;
     this.keyboard = new WebviewKeyboard(this);
     this.mouse = new WebviewMouse(this);
   }

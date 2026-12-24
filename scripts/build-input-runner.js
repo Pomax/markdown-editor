@@ -1,7 +1,8 @@
 /**
  * @fileoverview Builds the input runner for the real-input tests of the
- * platform it runs on, the crate's `win-runner` binary on Windows and its
- * `mac-runner` binary on macOS, into the test build's target directory
+ * platform it runs on, the crate's `win-runner` binary on Windows, its
+ * `mac-runner` binary on macOS and its `x11-runner` binary on Linux, into
+ * the test build's target directory
  * with the test build's features, so it shares that build's compiled
  * dependencies and neither build undoes the other. What the build leaves
  * behind is deleted once it is done.
@@ -21,7 +22,12 @@ const root = join(dirname(thisFile), `..`);
  * The name of the platform's runner binary.
  * @type {string}
  */
-const RUNNER_NAME = process.platform === `darwin` ? `mac-runner` : `win-runner`;
+const RUNNER_NAME =
+  process.platform === `darwin`
+    ? `mac-runner`
+    : process.platform === `linux`
+      ? `x11-runner`
+      : `win-runner`;
 
 /**
  * The built runner's path.
@@ -76,6 +82,21 @@ function startWhenTold() {
 }
 
 /**
+ * On Linux, has the desktop ask, when it has not allowed it before, for
+ * the keyboard, the pointer and the screen the runner sends input and
+ * takes pictures through. Ends the run when the desktop does not allow it.
+ */
+function waitForDesktop() {
+  const asked = spawnSync(INPUT_RUNNER_BINARY, [`portal`], {
+    stdio: [`ignore`, `ignore`, `inherit`],
+  });
+  if (asked.status !== 0) {
+    console.log(`The real-input tests were not started.`);
+    process.exit(1);
+  }
+}
+
+/**
  * On macOS, has the system ask for the Accessibility and Screen Recording
  * permissions the runner lacks, opens the System Settings pane of each one
  * still missing, one at a time, and waits, however long it takes, until the
@@ -86,6 +107,10 @@ function startWhenTold() {
  * permission given after it started only when it starts again.
  */
 export function waitForPermissions() {
+  if (process.platform === `linux`) {
+    waitForDesktop();
+    return;
+  }
   if (process.platform !== `darwin`) return;
   let asked = false;
   /** @type {string | undefined} */

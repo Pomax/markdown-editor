@@ -383,12 +383,28 @@ fn perform(app: &AppHandle, operation: Operation) {
                 documents.clear();
                 documents.new_document(None)
             });
+            #[cfg(target_os = "linux")]
+            show_main_window(app);
             create(app, &tab_id);
             load(app, &tab_id, None, "", &Value::Null, &Value::Null, None);
             show(app, &tab_id);
         }
         Operation::Reload => reload(app),
     }
+}
+
+/// Puts the main window on the screen on Linux, with the documents' tabs in
+/// its tab bar, before the first document's window is created: the window,
+/// its bars and the tab are there at once, and the page area has its size
+/// when the document's webview is placed in it.
+#[cfg(target_os = "linux")]
+fn show_main_window(app: &AppHandle) {
+    refresh(app);
+    on_main(app, |app| {
+        if let Some(main) = crate::application_window(app) {
+            crate::show_on_first_load(&main);
+        }
+    });
 }
 
 /// Starts over after Help > Reload: every document window but the active
@@ -1220,8 +1236,13 @@ pub fn show_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
     if crate::stays_hidden() {
         return Ok(());
     }
-    window.show()?;
-    crate::app_bars::attach(&window);
+    #[cfg(target_os = "linux")]
+    crate::app_bars::show_document(&window);
+    #[cfg(not(target_os = "linux"))]
+    {
+        window.show()?;
+        crate::app_bars::attach(&window);
+    }
     crate::app_bars::focus_document(&window);
     #[cfg(all(feature = "test-hooks", target_os = "macos"))]
     crate::mac_input::trace_window(&window, "shown");

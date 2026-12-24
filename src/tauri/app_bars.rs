@@ -19,9 +19,10 @@
 //! window is held to that area, laid out again whenever the main window's
 //! size or position changes. On macOS it is made a child window of the main
 //! window, which AppKit moves with it, and its frame is set to that area
-//! whenever the main window's content is resized. On Linux it is a window
-//! of its own above the main window, moved and sized to where that area is
-//! on screen whenever the main window moves or is resized.
+//! whenever the main window's content is resized. On Linux the document
+//! window's webview is positioned inside the main window: it goes in the
+//! page area between the bars, where GTK gives it that area's place and
+//! size, and the visible document's webview is the one on top there.
 
 #[cfg(feature = "test-hooks")]
 use serde_json::{Value, json};
@@ -1788,6 +1789,14 @@ pub fn focus_document(window: &tauri::WebviewWindow) {
     host::focus_document(window);
 }
 
+/// Shows a document on Linux, where its webview is positioned inside the
+/// main window's page area: puts it on top there. Call it on the main
+/// thread.
+#[cfg(target_os = "linux")]
+pub fn show_document(window: &tauri::WebviewWindow) {
+    host::show_document(window);
+}
+
 /// How many times the main window's bars, webview and document windows
 /// have been laid out.
 static LAYOUTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1800,7 +1809,6 @@ pub fn layout_count() -> usize {
 }
 
 /// Counts a layout of the main window's bars, webview and document windows.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn count_layout() {
     LAYOUTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
@@ -1820,6 +1828,22 @@ pub fn describe() -> Value {
             "topRowOffset": top_row_offset(),
         })
     })
+}
+
+/// The drawing areas of the top row and the tab bar in the GTK window, for
+/// the input runner's questions about where they are. Call it on the main
+/// thread.
+#[cfg(all(feature = "test-hooks", target_os = "linux"))]
+pub fn bar_areas() -> Option<(gtk::DrawingArea, gtk::DrawingArea)> {
+    host::areas()
+}
+
+/// The webview of a document window in the GTK main window's page area, and
+/// whether it is the document shown there, for the input runner's questions
+/// about where a document is. Call it on the main thread.
+#[cfg(all(feature = "test-hooks", target_os = "linux"))]
+pub fn document_place(window: &tauri::WebviewWindow) -> Option<(gtk::Widget, bool)> {
+    host::document_place(window)
 }
 
 /// The bars in a Win32 window: each bar is a child window of the main
@@ -2915,11 +2939,16 @@ mod host {
             const { RefCell::new(None) };
         static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
         static TICKING: Cell<bool> = const { Cell::new(false) };
-        /// The attached document windows.
-        static DOCUMENTS: RefCell<Vec<gtk::ApplicationWindow>> = const { RefCell::new(Vec::new()) };
-        /// Whether the main window's moves and resizes place the document
-        /// windows.
-        static FOLLOWING: Cell<bool> = const { Cell::new(false) };
+        /// What the page area between the bars holds: the main window's own
+        /// webview, and over it the webview of every attached document
+        /// window that has been placed there, each as large as that area.
+        static PAGES: RefCell<Option<gtk::Overlay>> = const { RefCell::new(None) };
+        /// The attached document windows, each with its webview.
+        static DOCUMENTS: RefCell<Vec<(gtk::ApplicationWindow, gtk::Widget)>> =
+            const { RefCell::new(Vec::new()) };
+        /// The webview of the document that is shown, which is on top of
+        /// the others in the page area.
+        static SHOWN: RefCell<Option<gtk::Widget>> = const { RefCell::new(None) };
     }
 
     /// A Pango layout of text in a font, for a drawing area.
@@ -3101,6 +3130,11 @@ mod host {
             gtk::glib::Propagation::Proceed
         });
         let handle = app.clone();
+        area.connect_grab_broken_event(move |_, _| {
+            super::pointer(&handle, which, Pointer::Cancel);
+            gtk::glib::Propagation::Proceed
+        });
+        let handle = app.clone();
         area.connect_scroll_event(move |_, event| {
             let shift = event.state().contains(gtk::gdk::ModifierType::SHIFT_MASK);
             let dx = match event.direction() {
@@ -3132,6 +3166,12 @@ mod host {
         area
     }
 
+    /// The bars' drawing areas: the top row's and the tab bar's.
+    #[cfg(feature = "test-hooks")]
+    pub fn areas() -> Option<(gtk::DrawingArea, gtk::DrawingArea)> {
+        AREAS.with(|areas| areas.borrow().clone())
+    }
+
     /// Lays the bars out at a bar's width, and records how far below the
     /// top of the top row the tab bar is.
     fn layout(area: &gtk::DrawingArea, which: Which) {
@@ -3144,44 +3184,28 @@ mod host {
             if let Some((_, y)) = below_top {
                 super::set_tab_bar_top(f64::from(y));
             }
-            place_documents();
         }
         let width = f64::from(area.allocated_width());
         super::with(|bars| bars.layout(width, &PangoMeasure { area }));
     }
 
-    /// Moves and sizes the visible document windows to where the area
-    /// between the top row and the tab bar is on screen. A document window
-    /// is a window of its own in GTK, so it is placed on screen rather than
-    /// in the main window, and on Wayland, where a program cannot place its
-    /// windows, the compositor decides where it goes.
-    fn place_documents() {
-        let Some((top, tabs)) = AREAS.with(|areas| areas.borrow().clone()) else {
-            return;
-        };
-        let Some(main) = top.toplevel() else {
-            return;
-        };
-        let Some((_, left, above)) = main.window().map(|window| window.origin()) else {
-            return;
-        };
-        let (Some((x, top_y)), Some((_, tabs_y))) = (
-            top.translate_coordinates(&main, 0, 0),
-            tabs.translate_coordinates(&main, 0, 0),
-        ) else {
-            return;
-        };
-        let y = top_y + top.allocated_height();
-        let width = top.allocated_width().max(1);
-        let height = (tabs_y - y).max(1);
+    /// The webview in a window's box.
+    fn webview_in(vbox: &gtk::Box) -> Option<gtk::Widget> {
+        vbox.children()
+            .into_iter()
+            .find(|child| child.is::<webkit2gtk::WebView>())
+    }
+
+    /// The webview of an attached document window.
+    fn document_webview(window: &tauri::WebviewWindow) -> Option<gtk::Widget> {
+        let document = window.gtk_window().ok()?;
         DOCUMENTS.with(|documents| {
-            for document in documents.borrow().iter() {
-                if document.is_visible() {
-                    document.move_(left + x, above + y);
-                    document.resize(width, height);
-                }
-            }
-        });
+            documents
+                .borrow()
+                .iter()
+                .find(|(known, _)| *known == document)
+                .map(|(_, webview)| webview.clone())
+        })
     }
 
     /// Sets the pointer shape for where the pointer is over a bar.
@@ -3202,51 +3226,184 @@ mod host {
         }
     }
 
-    /// Gives a document window the keyboard focus: it is a toplevel of its
-    /// own.
+    /// Gives a document the keyboard focus within the app: its webview, in
+    /// the main window's page area, takes it.
     pub fn focus_document(window: &tauri::WebviewWindow) {
-        let _ = window.set_focus();
+        if let Some(webview) = document_webview(window) {
+            webview.grab_focus();
+        }
     }
 
-    /// Keeps a document window over the area between the top row and the
-    /// tab bar while it is visible: it is kept above the main window, out
-    /// of the taskbar and the pager, and placed again whenever it is shown,
-    /// the main window moves or is resized, or the bars are laid out.
-    pub fn attach(window: &tauri::WebviewWindow) {
-        let Ok(document) = window.gtk_window() else {
+    /// The webview of an attached document window, and whether it is the
+    /// document shown: on the screen, on top of the others in the page
+    /// area.
+    #[cfg(feature = "test-hooks")]
+    pub fn document_place(window: &tauri::WebviewWindow) -> Option<(gtk::Widget, bool)> {
+        let webview = document_webview(window)?;
+        let on_top = SHOWN.with(|shown| shown.borrow().as_ref() == Some(&webview));
+        let shown = on_top && webview.is_mapped();
+        Some((webview, shown))
+    }
+
+    /// The attached documents' webviews that are in no widget: the ones
+    /// that wait for the page area to have its size.
+    fn waiting_documents() -> Vec<gtk::Widget> {
+        DOCUMENTS.with(|documents| {
+            documents
+                .borrow()
+                .iter()
+                .map(|(_, webview)| webview.clone())
+                .filter(|webview| webview.parent().is_none())
+                .collect()
+        })
+    }
+
+    /// Puts the waiting documents' webviews into the page area, under the
+    /// webview that is shown there, once the page area has its place and
+    /// size in the main window, where GTK gives each that area's place and
+    /// size, the hidden ones too. A webview that is put on the screen
+    /// without a size of its own gives its page the size of the first
+    /// widget above it that has one. Before the page area has its size
+    /// that is the whole main window, and the page is laid out and drawn
+    /// for that size first.
+    fn place_documents() {
+        let Some(pages) = PAGES.with(|pages| pages.borrow().clone()) else {
             return;
         };
-        let Some((top, _)) = AREAS.with(|areas| areas.borrow().clone()) else {
+        if pages.allocated_width() <= 1 && pages.allocated_height() <= 1 {
             return;
-        };
-        let Some(main) = top
-            .toplevel()
-            .and_then(|widget| widget.downcast::<gtk::Window>().ok())
-        else {
-            return;
-        };
-        let known = DOCUMENTS.with(|documents| documents.borrow().contains(&document));
-        if !known {
-            document.set_transient_for(Some(&main));
-            document.set_skip_taskbar_hint(true);
-            document.set_skip_pager_hint(true);
-            document.connect_destroy(|gone| {
-                DOCUMENTS.with(|documents| documents.borrow_mut().retain(|kept| kept != gone));
-            });
-            document.connect_map(|_| place_documents());
-            DOCUMENTS.with(|documents| documents.borrow_mut().push(document));
-            if !FOLLOWING.with(|following| following.replace(true)) {
-                main.connect_configure_event(|_, _| {
-                    place_documents();
-                    gtk::glib::Propagation::Proceed
-                });
-            }
         }
+        let shown = SHOWN.with(|shown| shown.borrow().clone());
+        for webview in waiting_documents() {
+            pages.add_overlay(&webview);
+            if shown.as_ref() == Some(&webview) {
+                webview.show();
+                webview.grab_focus();
+            } else {
+                pages.reorder_overlay(&webview, 0);
+                webview.show();
+            }
+            webview.connect_draw(|webview, _| {
+                if is_shown(webview) {
+                    gtk::glib::Propagation::Proceed
+                } else {
+                    gtk::glib::Propagation::Stop
+                }
+            });
+        }
+        stack_documents();
+    }
+
+    /// Positions a document window's webview inside the main window: it
+    /// leaves its own window for the page area between the bars, which
+    /// `place_documents` puts it in. When the document window is destroyed
+    /// its webview leaves the page area.
+    pub fn attach(window: &tauri::WebviewWindow) {
+        take_webview(window);
         place_documents();
     }
 
+    /// Takes a document window's webview out of its own window, to wait for
+    /// `place_documents` to put it in the page area, unless it was taken
+    /// before.
+    fn take_webview(window: &tauri::WebviewWindow) {
+        if document_webview(window).is_some() || PAGES.with(|pages| pages.borrow().is_none()) {
+            return;
+        }
+        let Ok(document) = window.gtk_window() else {
+            return;
+        };
+        let Some(webview) = window.default_vbox().ok().and_then(|vbox| {
+            let webview = webview_in(&vbox)?;
+            vbox.remove(&webview);
+            Some(webview)
+        }) else {
+            return;
+        };
+        let kept = webview.clone();
+        document.connect_destroy(move |gone| {
+            DOCUMENTS.with(|documents| documents.borrow_mut().retain(|(known, _)| known != gone));
+            SHOWN.with(|shown| {
+                let mut shown = shown.borrow_mut();
+                if shown.as_ref() == Some(&kept) {
+                    *shown = None;
+                }
+            });
+            let holder = kept
+                .parent()
+                .and_then(|parent| parent.downcast::<gtk::Container>().ok());
+            if let Some(holder) = holder {
+                holder.remove(&kept);
+            }
+        });
+        DOCUMENTS.with(|documents| documents.borrow_mut().push((document, webview)));
+    }
+
+    /// Shows a document: its webview goes on top of the others in the main
+    /// window's page area, at once when it is there, and else when
+    /// `place_documents` puts it there.
+    pub fn show_document(window: &tauri::WebviewWindow) {
+        take_webview(window);
+        let Some(webview) = document_webview(window) else {
+            return;
+        };
+        SHOWN.with(|shown| *shown.borrow_mut() = Some(webview));
+        place_documents();
+        stack_documents();
+    }
+
+    /// Has the page area show the webview of the document shown and none of
+    /// the others, with every webview kept in the page area at its place
+    /// and size, which lays nothing out, where moving a webview among the
+    /// area's widgets, or hiding it, would have GTK lay the whole area out
+    /// again. GTK draws the webviews in the order they were put into the
+    /// page area, whichever is on top, so only the one shown is drawn: the
+    /// drawing of every other one is stopped where `place_documents` puts
+    /// it in. One that is not shown would otherwise be drawn over the one
+    /// shown, and the web engine holds the app up for half a second at
+    /// every drawing of a webview whose page has a new size to draw at and
+    /// does not draw, as the page of a document that is not shown does not
+    /// when its DevTools dock into it. The part of the page area each
+    /// webview has to itself takes the pointer, so the shown one's part is
+    /// on the screen, on top, and the others' parts are taken off it. Each
+    /// time GTK lays the page area out it puts every part back on the
+    /// screen, so this is done again after each layout.
+    fn stack_documents() {
+        let shown = SHOWN.with(|shown| shown.borrow().clone());
+        let webviews: Vec<gtk::Widget> = DOCUMENTS.with(|documents| {
+            documents
+                .borrow()
+                .iter()
+                .map(|(_, webview)| webview.clone())
+                .collect()
+        });
+        for webview in webviews {
+            if webview.parent().is_none() {
+                continue;
+            }
+            let Some(part) = webview.parent_window() else {
+                continue;
+            };
+            if shown.as_ref() == Some(&webview) {
+                part.show();
+                webview.queue_draw();
+            } else {
+                part.hide();
+            }
+        }
+    }
+
+    /// Whether a webview is the one of the document shown.
+    fn is_shown(webview: &gtk::Widget) -> bool {
+        SHOWN.with(|shown| shown.borrow().as_ref() == Some(webview))
+    }
+
     /// Packs the bars' drawing areas into the main window's box, the top
-    /// row above the webview and the tab bar below it.
+    /// row above the page area and the tab bar below it, and makes the page
+    /// area: the main window's own webview, with room over it for the
+    /// documents' webviews. The documents' webviews that wait for the page
+    /// area's size are placed when it has been given one, after GTK is done
+    /// giving the window's widgets theirs.
     pub fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
         let app = window.app_handle().clone();
         let vbox = window.default_vbox()?;
@@ -3257,6 +3414,21 @@ mod host {
         vbox.pack_end(&tabs, false, false, 0);
         top.show();
         tabs.show();
+        if let Some(webview) = webview_in(&vbox) {
+            let pages = gtk::Overlay::new();
+            vbox.remove(&webview);
+            pages.add(&webview);
+            vbox.pack_start(&pages, true, true, 0);
+            pages.connect_size_allocate(|_, _| {
+                super::count_layout();
+                stack_documents();
+                if !waiting_documents().is_empty() {
+                    gtk::glib::idle_add_local_once(place_documents);
+                }
+            });
+            pages.show();
+            PAGES.with(|kept| *kept.borrow_mut() = Some(pages));
+        }
         AREAS.with(|areas| *areas.borrow_mut() = Some((top, tabs)));
         APP.with(|handle| *handle.borrow_mut() = Some(app));
         Ok(())

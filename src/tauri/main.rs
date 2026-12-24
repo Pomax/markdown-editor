@@ -12,6 +12,10 @@ mod documents;
 mod file_manager;
 mod image_path;
 mod ipc_handler;
+#[cfg(all(feature = "test-hooks", target_os = "linux"))]
+mod linux_input;
+#[cfg(target_os = "linux")]
+mod linux_window;
 #[cfg(all(feature = "test-hooks", target_os = "macos"))]
 mod mac_input;
 #[cfg(all(feature = "test-hooks", target_os = "macos"))]
@@ -56,6 +60,18 @@ pub(crate) fn media_origin() -> std::io::Result<String> {
     }
     let origin = media_protocol::serve_loopback()?;
     Ok(ORIGIN.get_or_init(|| origin).clone())
+}
+
+/// Whether a file dialog is answered from the tests' stub, as nobody sees
+/// the app's windows to answer it themselves. On Linux the windows are
+/// shown on a display of the tests' own, which nobody sees, unless the app
+/// runs on the desktop the user sits at; elsewhere they stay hidden.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn file_dialogs_are_stubbed() -> bool {
+    if cfg!(target_os = "linux") {
+        return std::env::var_os("TESTING_ON_DESKTOP").is_none();
+    }
+    stays_hidden()
 }
 
 /// Keeps the page's own `alert` and `confirm`, run before the plugins'
@@ -190,6 +206,8 @@ fn main() {
             mac_input::trace_key_path();
             #[cfg(feature = "test-hooks")]
             test_hooks::start(app.handle().clone());
+            #[cfg(all(feature = "test-hooks", target_os = "linux"))]
+            linux_input::start(app.handle().clone());
             Ok(())
         })
         .build(context)
@@ -873,11 +891,22 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let inner = client_size(window.inner_size()?, scale);
     let frame_width = outer.width.saturating_sub(inner.width);
     let frame_height = outer.height.saturating_sub(inner.height);
+    #[cfg(target_os = "linux")]
+    let frame_height = frame_height.max(linux_window::title_bar_height(&window));
     let monitor = match window.primary_monitor()? {
         Some(monitor) => Some(monitor),
         None => window.current_monitor()?,
     };
     let work_area = monitor.map(|monitor| screen_rect(monitor.work_area()));
+    #[cfg(target_os = "linux")]
+    let work_area = linux_window::free_area(&window)
+        .map(|(x, y, width, height)| ScreenRect {
+            x,
+            y,
+            width,
+            height,
+        })
+        .or(work_area);
     let saved = app
         .state::<ipc_handler::Settings>()
         .lock()
@@ -909,6 +938,13 @@ fn fit_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     #[cfg(all(target_os = "macos", feature = "test-hooks"))]
     let placed = match (saved.as_ref(), work_area) {
         (None, Some(area)) => centered_at_top(placed, area, physical(10.0)),
+        _ => placed,
+    };
+    // The Linux test build's window, with no bounds saved, keeps its right
+    // and bottom edges inside the work area, so that they can be dragged.
+    #[cfg(all(target_os = "linux", feature = "test-hooks"))]
+    let placed = match (saved.as_ref(), work_area) {
+        (None, Some(area)) => clear_of_edges(placed, area, physical(24.0)),
         _ => placed,
     };
     let minimum = (
@@ -1044,8 +1080,14 @@ fn logical_bounds(rect: ScreenRect, scale: f64) -> LogicalBounds {
 /// thread, they are read from GDK at the time of asking: tao keeps the
 /// frame bounds GDK gave on the window's last configure event, and on the
 /// one that first shows the window those are GDK's 1×1 fallback. Bounds
-/// smaller than the window's inner size give way to its inner bounds.
+/// smaller than the window's inner size give way to its inner bounds. A
+/// Linux window whose title bar GTK draws has the bounds
+/// `linux_window::drawn_frame` gives, which leave out its shadow.
 fn outer_rect<R: tauri::Runtime>(window: &tauri::Window<R>) -> Option<ScreenRect> {
+    #[cfg(target_os = "linux")]
+    if let Some(frame) = linux_window::drawn_frame(window) {
+        return Some(frame);
+    }
     let inner = window.inner_size().ok()?;
     let position = window.outer_position().ok()?;
     let size = window.outer_size().ok()?;
@@ -1324,8 +1366,10 @@ fn save_window_bounds(app: &tauri::AppHandle) {
 
 /// Shows the window on the first page load, maximized if it was, and
 /// gives it the focus; under
-/// TESTING only when the test build is asked to with `TESTING_VISIBLE`.
-fn show_on_first_load(window: &tauri::WebviewWindow) {
+/// TESTING only when the test build is asked to with `TESTING_VISIBLE`. On
+/// Linux `documents` shows it with this before the first document's window
+/// is created, and the first page load finds it shown.
+pub(crate) fn show_on_first_load(window: &tauri::WebviewWindow) {
     use tauri::Manager;
     let Some(tracker) = window.try_state::<WindowTrackerState>() else {
         return;
@@ -1370,6 +1414,21 @@ fn centered_at_top(window: ScreenRect, work_area: ScreenRect, top: u32) -> Scree
         y: work_area.y + top as i32,
         width,
         height,
+    }
+}
+
+/// The size the whole window of the test build starts at on Linux: no
+/// wider and no taller than the work area less `room`, as the desktop, not
+/// the app, decides where a window goes there.
+#[cfg_attr(
+    not(all(target_os = "linux", feature = "test-hooks")),
+    allow(dead_code)
+)]
+fn clear_of_edges(window: ScreenRect, work_area: ScreenRect, room: u32) -> ScreenRect {
+    ScreenRect {
+        width: window.width.min(work_area.width.saturating_sub(room)),
+        height: window.height.min(work_area.height.saturating_sub(room)),
+        ..window
     }
 }
 
@@ -1626,6 +1685,23 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn the_linux_test_window_is_no_larger_than_the_work_area_less_its_room() {
+        let area = rect(67, 32, 1853, 1048);
+        assert_eq!(
+            clear_of_edges(rect(67, 32, 1216, 1048), area, 24),
+            rect(67, 32, 1216, 1024)
+        );
+        assert_eq!(
+            clear_of_edges(rect(67, 32, 1900, 600), area, 24),
+            rect(67, 32, 1829, 600)
+        );
+        assert_eq!(
+            clear_of_edges(rect(100, 100, 800, 600), area, 24),
+            rect(100, 100, 800, 600)
+        );
     }
 
     #[test]
