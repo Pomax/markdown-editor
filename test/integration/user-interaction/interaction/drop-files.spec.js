@@ -10,7 +10,14 @@
 
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { clickInEditor, closeApp, launchApp, loadContent, projectRoot } from '../../test-utils.js';
+import {
+  activeTabLabel,
+  clickInEditor,
+  closeApp,
+  launchApp,
+  loadContent,
+  projectRoot,
+} from '../../test-utils.js';
 
 const imagePath = path.join(projectRoot, `test`, `fixtures`, `image.png`);
 const loremPath = path.join(projectRoot, `test`, `fixtures`, `lorem.md`);
@@ -34,7 +41,7 @@ test.afterAll(async () => {
  * @returns {Promise<{ x: number, y: number }>}
  */
 async function dropPoint() {
-  const box = await page.locator(`#editor [data-node-id]`).first().boundingBox();
+  const box = await page.locator(`.editor [data-node-id]`).first().boundingBox();
   if (!box) throw new Error(`editor not laid out`);
   const ratio = await page.evaluate(() => window.devicePixelRatio);
   return { x: (box.x + box.width / 2) * ratio, y: (box.y + box.height / 2) * ratio };
@@ -42,7 +49,7 @@ async function dropPoint() {
 
 test(`a dropped image is inserted into the document`, async () => {
   await loadContent(page, `A paragraph to drop an image after.`);
-  await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
   await app.dropFiles([imagePath], await dropPoint());
   await expect
     .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
@@ -51,5 +58,5 @@ test(`a dropped image is inserted into the document`, async () => {
 
 test(`a dropped markdown file opens in a tab`, async () => {
   await app.dropFiles([loremPath], await dropPoint());
-  await expect(page.locator(`#tab-bar .tab-button.active .tab-label`)).toHaveText(`lorem.md`);
+  await expect.poll(() => activeTabLabel(app)).toBe(`lorem.md`);
 });

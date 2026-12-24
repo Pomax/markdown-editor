@@ -33,7 +33,7 @@ test.afterAll(async () => {
 
 test(`toolbar flags heading inside HTML block as h2`, async () => {
   // Click on the heading inside the <div>.
-  const nestedHeading = page.locator(`#editor .md-heading2`, {
+  const nestedHeading = page.locator(`.editor .md-heading2`, {
     hasText: `and this an h2`,
   });
   await clickInEditor(page, nestedHeading);
@@ -47,7 +47,7 @@ test(`toolbar flags heading inside HTML block as h2`, async () => {
 
 test(`toolbar flags heading after HTML block as h2`, async () => {
   // Click on the heading that comes after the </div>.
-  const trailingHeading = page.locator(`#editor .md-heading2`, {
+  const trailingHeading = page.locator(`.editor .md-heading2`, {
     hasText: `with another heading`,
   });
   await clickInEditor(page, trailingHeading);

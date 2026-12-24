@@ -93,6 +93,16 @@ To run only the backend's Rust tests, pass `rust` as the first argument, followe
 
 To also run the "real app" user interaction tests, run `npm run test:real-input`. This will either hijack your real keyboard and mouse to drive the app, or it'll try to use virtual input devices and you're probably going to be told by your OS that you need to do one or more things to allow these tests to actually run correctly.
 
+On Linux, those tests move and click the pointer with a virtual mouse tied to `/dev/uinput`, so your user account needs to be allowed to open that device. You can check whether it is with `test -w /dev/uinput && echo yes`. If that prints nothing, add the device to the `input` group and then add your user account to that group:
+
+```sh
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/70-uinput.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger /dev/uinput
+sudo usermod -aG input "$USER"
+```
+
+Then log out and back in, as this changes user session properties.
+
 ### Building
 
 For Windows users, run `scripts\build.bat`, for MacOS and Linux, run `./scripts/build.sh`

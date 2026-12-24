@@ -18,6 +18,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
+  newDocument,
   setSourceView,
   setWritingView,
   treeCursorTextAround,
@@ -62,10 +63,10 @@ async function setTextColor(color) {
 test.describe(`Math blocks in the writing view`, () => {
   test(`typing \\[ + Enter creates an empty math block`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\\[`);
@@ -79,10 +80,10 @@ test.describe(`Math blocks in the writing view`, () => {
 
   test(`\\[ is not converted until Enter`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\\[`);
@@ -93,10 +94,10 @@ test.describe(`Math blocks in the writing view`, () => {
 
   test(`Enter inside a math block inserts a newline, and the block shows its source`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\\[`);
@@ -116,7 +117,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `x^2`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     const button = page.locator(`[data-button-id="math-block"]`);
     await clickInEditor(page, editor.locator(`.md-paragraph`));
     await expect(button).not.toHaveClass(/active/);
@@ -132,7 +133,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `x^2`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`));
     await page.keyboard.press(`${MOD}+Shift+M`);
 
@@ -146,7 +147,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await loadContent(page, `x^2`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     const button = page.locator(`[data-button-id="math-block"]`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(1, 1));
@@ -164,7 +165,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\\[\n\\frac{\\pi}{2}\n\\]\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
     const rendered = editor.locator(`.md-math-block .katex`);
     await expect(rendered).toBeVisible();
@@ -189,7 +190,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `before\n\n\\[\n\\frac{\\pi}{2}\n\\]\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: start }));
     await expect(editor.locator(`.md-math-block .katex`)).toBeVisible();
 
@@ -221,13 +222,13 @@ test.describe(`Math blocks in the writing view`, () => {
   test(`math is drawn in the page text colour, in every tab, after that colour changes`, async () => {
     await setWritingView(page);
     await loadContent(page, `\\[\nx\n\\]\n\nafter`);
-    const first = page.locator(`#editor`);
+    const first = page.locator(`.editor`).first();
     await clickInEditor(page, first.locator(`.md-paragraph`, { hasText: `after` }));
     const firstMath = first.locator(`.md-math-block .katex`);
     await expect(firstMath).toBeVisible();
 
-    await app.sendMenuAction(`file:new`);
-    const second = page.locator(`.editor:not(#editor)`);
+    await newDocument(app);
+    const second = page.locator(`.editor`).first();
     await expect(second).toBeVisible();
     await page.evaluate((content) => window.editorAPI?.setContent(content), `\\[\ny\n\\]\n\nafter`);
     await clickInEditor(page, second.locator(`.md-paragraph`, { hasText: `after` }));

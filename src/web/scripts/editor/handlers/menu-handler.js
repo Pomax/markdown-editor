@@ -13,12 +13,12 @@ const { pageToBackendBridge } = window;
 export class MenuHandler extends MenuHandlerData {
   /**
    * @param {Editor} editor - The editor instance
-   * @param {Toolbar} toolbar - The toolbar instance
+   * @param {MenuHandlerData['app']} app - The app, for its Edit Style window and its view mode
    */
-  constructor(editor, toolbar) {
+  constructor(editor, app) {
     super();
     this.editor = editor;
-    this.toolbar = toolbar;
+    this.app = app;
   }
 
   /**
@@ -51,11 +51,11 @@ export class MenuHandler extends MenuHandlerData {
    */
   async handleMenuAction(action, ...args) {
     switch (action) {
-      case `file:new`:
-        this.handleNew();
-        break;
-      case `file:loaded`:
-        this.handleLoaded(args[0]);
+      case `document:open`:
+      case `document:hiding`:
+      case `document:shown`:
+      case `document:closing`:
+        document.dispatchEvent(new CustomEvent(action, { detail: args[0] }));
         break;
       case `file:save`:
         this.handleSave();
@@ -65,9 +65,6 @@ export class MenuHandler extends MenuHandlerData {
         break;
       case `file:exportHtml`:
         await this.handleExportHtml();
-        break;
-      case `file:close`:
-        this.handleClose();
         break;
       case `file:wordCount`:
         this.handleWordCount();
@@ -87,15 +84,11 @@ export class MenuHandler extends MenuHandlerData {
       case `edit:preferences`:
         this.handlePreferences();
         break;
-      case `view:switchFile`:
-        this.handleSwitchFile(args[0]);
-        break;
-      case `view:toggleTocNumbering`:
-      case `view:toggleSectionNumbering`:
+      case `view:toggle`:
         document.dispatchEvent(new CustomEvent(action));
         break;
-      case `session:restore`:
-        document.dispatchEvent(new CustomEvent(`session:restore`, { detail: args[0] }));
+      case `view:numbering`:
+        document.dispatchEvent(new CustomEvent(action, { detail: args[0] }));
         break;
       case `file:restructureHeadings`:
         this.editor.restructureHeadings();
@@ -106,41 +99,13 @@ export class MenuHandler extends MenuHandlerData {
       case `element:format`:
         this.handleFormat(args[0]);
         break;
+      case `style:show`:
       case `style:changed`:
-        this.toolbar.styleEditor.changed(args[0], args[1]);
-        break;
       case `style:closed`:
-        this.toolbar.styleEditor.closed();
+        document.dispatchEvent(new CustomEvent(action, { detail: args[0] }));
         break;
       default:
         console.warn(`Unknown menu action: ${action}`);
-    }
-  }
-
-  /**
-   * Handles the New action.
-   * Dispatches a 'file:new' event so the app can create a new tab.
-   */
-  handleNew() {
-    document.dispatchEvent(new CustomEvent(`file:new`));
-  }
-
-  /**
-   * Handles the Close action.
-   * Dispatches a 'file:close' event so the app can close the active tab.
-   */
-  handleClose() {
-    document.dispatchEvent(new CustomEvent(`file:close`));
-  }
-
-  /**
-   * Handles the Loaded action.
-   * Dispatches a 'file:loaded' event so the app can create or switch tabs.
-   * @param {{success: boolean, content?: string, filePath?: string}} result
-   */
-  handleLoaded(result) {
-    if (result.success && result.content !== undefined) {
-      document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
     }
   }
 
@@ -215,7 +180,7 @@ export class MenuHandler extends MenuHandlerData {
    */
   async handleViewWriting() {
     await this.editor.setViewMode(`writing`);
-    this.toolbar.setViewMode(`writing`);
+    this.app.setViewMode();
   }
 
   /**
@@ -223,7 +188,7 @@ export class MenuHandler extends MenuHandlerData {
    */
   async handleViewSource() {
     await this.editor.setViewMode(`source`);
-    this.toolbar.setViewMode(`source`);
+    this.app.setViewMode();
   }
 
   /**
@@ -250,22 +215,6 @@ export class MenuHandler extends MenuHandlerData {
       this.preferencesModal = new PreferencesModal(this.editor.settings);
     }
     this.preferencesModal.open();
-  }
-
-  /**
-   * Handles switching to a different open file tab.
-   * @param {string | {filePath: string}} arg - Tab ID or object with filePath
-   */
-  handleSwitchFile(arg) {
-    // arg may be a tabId string (from menu clicks) or an object
-    // with { filePath } (from session restore).
-    if (typeof arg === `object` && arg?.filePath) {
-      document.dispatchEvent(
-        new CustomEvent(`view:switchFile`, { detail: { filePath: arg.filePath } }),
-      );
-    } else {
-      document.dispatchEvent(new CustomEvent(`view:switchFile`, { detail: { tabId: arg } }));
-    }
   }
 
   /**

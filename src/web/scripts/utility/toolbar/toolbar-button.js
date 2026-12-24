@@ -19,7 +19,7 @@ function formatShortcut(shortcut) {
 export class ToolbarButton extends ToolbarButtonData {
   /**
    * @param {ButtonConfig} config - The button configuration
-   * @param {function(ButtonConfig): void} onClick - Click handler
+   * @param {(config: ButtonConfig) => void} onClick - Click handler
    */
   constructor(config, onClick) {
     super();

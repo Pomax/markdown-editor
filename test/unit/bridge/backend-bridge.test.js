@@ -42,7 +42,6 @@ const EXPECTED_MEMBERS = [
   `toFolderUrl`,
   `version`,
   `newDocument`,
-  `loadFile`,
   `loadFilePath`,
   `loadRelativeDocument`,
   `openUrl`,
@@ -50,13 +49,13 @@ const EXPECTED_MEMBERS = [
   `saveFileAs`,
   `exportHtml`,
   `setUnsavedChanges`,
-  `confirmClose`,
+  `reportDocument`,
+  `answerDocumentRequest`,
+  `reportTitle`,
   `undo`,
   `redo`,
   `setWritingView`,
   `setSourceView`,
-  `notifyOpenFiles`,
-  `notifyNumbering`,
   `confirmDialog`,
   `reload`,
   `getRecentFiles`,
@@ -72,7 +71,6 @@ const EXPECTED_MEMBERS = [
   `changeElementType`,
   `applyFormat`,
   `onMenuAction`,
-  `showTabContextMenu`,
   `openStyleEditor`,
   `loadStyleEditor`,
   `closeStyleEditor`,
@@ -368,14 +366,32 @@ describe(`Tauri bridge`, () => {
     assert.strictEqual(window.pageToBackendBridge.getPathForFile(notes), `/notes/todo.md`);
   });
 
-  it(`shows a tab's context menu through tab_context_menu with its file path and point`, async () => {
+  it(`reports a document through document_changed`, async () => {
     const { window, invokeCalls } = runBridge(APP_ORIGIN);
-    await window.pageToBackendBridge.showTabContextMenu(`/notes/todo.md`, 12, 34);
+    const document = {
+      tabId: `tab-1`,
+      filePath: `/notes/todo.md`,
+      unsaved: false,
+      viewMode: `source`,
+      position: null,
+    };
+    await window.pageToBackendBridge.reportDocument(document);
     // The bridge runs in its own context, so its objects are compared as
     // plain copies.
     assert.deepStrictEqual(JSON.parse(JSON.stringify(invokeCalls.at(-1))), {
-      command: `tab_context_menu`,
-      args: { filePath: `/notes/todo.md`, x: 12, y: 34 },
+      command: `document_changed`,
+      args: { document },
+    });
+  });
+
+  it(`answers a document request through document_answer`, async () => {
+    const { window, invokeCalls } = runBridge(APP_ORIGIN);
+    await window.pageToBackendBridge.answerDocumentRequest(7, { open: true, text: `cake` });
+    // The bridge runs in its own context, so its objects are compared as
+    // plain copies.
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(invokeCalls.at(-1))), {
+      command: `document_answer`,
+      args: { request: 7, answer: { open: true, text: `cake` } },
     });
   });
 

@@ -60,7 +60,7 @@ async function recordedCount() {
  * @returns {Promise<{ x: number, y: number }>}
  */
 async function paragraphPoint() {
-  const paragraph = page.locator(`#editor [data-node-id]`).nth(1);
+  const paragraph = page.locator(`.editor [data-node-id]`).nth(1);
   let box = await paragraph.boundingBox();
   while (!box) box = await paragraph.boundingBox();
   return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
@@ -118,35 +118,46 @@ async function rightClickAt({ x, y }) {
   };
 }
 
+/**
+ * Right-clicks a point of one of the app's own bars, in CSS pixels of the
+ * bar, and reports how many menus that recorded.
+ * @param {'top' | 'tabs'} bar
+ * @param {{ x: number, y: number }} point
+ * @returns {Promise<number>}
+ */
+async function rightClickInBar(bar, point) {
+  const count = await recordedCount();
+  await app.bars.pointer(bar, `menu`, point);
+  await page.waitForTimeout(300);
+  return (await recordedCount()) - count;
+}
+
 test(`no menu shows for a right-click on the toolbar`, async () => {
-  expect(await rightClickAt(await middleOf(`#toolbar-container`))).toEqual({
-    recorded: 0,
-    prevented: true,
-  });
+  const { top } = await app.bars.state();
+  expect(await rightClickInBar(`top`, { x: top.width / 2, y: top.height / 2 })).toBe(0);
 });
 
 test(`no menu shows for a right-click on the table of contents`, async () => {
-  expect(await rightClickAt(await middleOf(`#toc-sidebar`))).toEqual({
+  expect(await rightClickAt(await middleOf(`.toc-sidebar`))).toEqual({
     recorded: 0,
     prevented: true,
   });
 });
 
 test(`no menu shows for a right-click on the tab bar beside the tabs`, async () => {
-  const box = await page.locator(`#tab-bar`).boundingBox();
-  if (!box) throw new Error(`#tab-bar not laid out`);
-  const point = { x: Math.round(box.x + box.width - 10), y: Math.round(box.y + box.height / 2) };
-  const onTab = await page.evaluate(
-    ({ x, y }) => document.elementFromPoint(x, y)?.closest(`.tab-button`) !== null,
-    point,
+  const { tabBar } = await app.bars.state();
+  const point = { x: tabBar.width - 10, y: tabBar.height / 2 };
+  const onTab = tabBar.tabs.some(
+    (/** @type {import('../../test-utils.js').DrawnTab} */ { rect }) =>
+      point.x >= rect.x && point.x < rect.x + rect.width,
   );
   expect(onTab).toBe(false);
-  expect(await rightClickAt(point)).toEqual({ recorded: 0, prevented: true });
+  expect(await rightClickInBar(`tabs`, point)).toBe(0);
 });
 
 test(`no menu shows for a right-click in the margin beside the page`, async () => {
-  const box = await page.locator(`#editor-container`).boundingBox();
-  if (!box) throw new Error(`#editor-container not laid out`);
+  const box = await page.locator(`.editor-container`).boundingBox();
+  if (!box) throw new Error(`.editor-container not laid out`);
   const point = { x: Math.round(box.x + 10), y: Math.round(box.y + box.height / 2) };
   const inDocument = await page.evaluate(
     ({ x, y }) => document.elementFromPoint(x, y)?.closest(`.editor`) !== null,
@@ -204,7 +215,7 @@ test(`Inspect Element opens DevTools on the image under the pointer`, async () =
   test.skip(process.platform === `linux`, `the app inspects a point on Windows and macOS only`);
   expect(await app.isDevtoolsOpen()).toBe(false);
   const count = await recordedCount();
-  const image = await middleOf(`#editor img`);
+  const image = await middleOf(`.editor img`);
   await page.mouse.click(image.x, image.y, { button: `right` });
   await expect.poll(recordedCount).toBe(count + 1);
   const { x, y } = (await app.contextMenus()).at(-1);

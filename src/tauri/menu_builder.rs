@@ -3,7 +3,9 @@
 //! can be compared in tests, and then turned into Tauri menus. After the
 //! first build, the native menu is brought in line with each new template
 //! by changing only the items that differ. Choosing an item runs its
-//! action. The Gather Images scan
+//! action. The View menu's heading number items are remembered here, and
+//! the page is told what the heading numbers display with the
+//! `view:numbering` menu action. The Gather Images scan
 //! is a pure function with the file-system operations passed in, and the
 //! texts of the menu's message boxes are built by plain functions.
 
@@ -47,7 +49,7 @@ const PAGE_HANDLED: [&str; 7] = [
     "CmdOrCtrl+A",
 ];
 
-/// An open file as the renderer reports it for the View menu.
+/// An open document as the View menu lists it.
 pub struct OpenFile {
     pub id: String,
     pub label: String,
@@ -55,11 +57,44 @@ pub struct OpenFile {
 }
 
 /// Whether the table of contents and the headings show their section
-/// numbers, as the renderer reports it for the View menu.
-#[derive(Clone, Copy, Default)]
+/// numbers.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Numbering {
     pub toc: bool,
     pub sections: bool,
+}
+
+/// What a heading number item of the View menu chose: nothing yet, or to
+/// show or to hide the numbers.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub enum Toggle {
+    #[default]
+    Unused,
+    Show,
+    Hide,
+}
+
+/// What the View menu's two heading number items chose.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct NumberingToggles {
+    pub toc: Toggle,
+    pub sections: Toggle,
+}
+
+impl NumberingToggles {
+    /// What to display: for each item, what it chose, or the setting when it
+    /// chose nothing yet. A setting counts as on unless it is switched off.
+    pub fn shown(&self, toc_setting: Option<bool>, sections_setting: Option<bool>) -> Numbering {
+        let displayed = |toggle: Toggle, setting: Option<bool>| match toggle {
+            Toggle::Show => true,
+            Toggle::Hide => false,
+            Toggle::Unused => setting != Some(false),
+        };
+        Numbering {
+            toc: displayed(self.toc, toc_setting),
+            sections: displayed(self.sections, sections_setting),
+        }
+    }
 }
 
 /// What a built menu item does, kept beside the Tauri menu (whose items
@@ -76,17 +111,15 @@ struct ItemInfo {
     registered: bool,
 }
 
-/// The menu builder's state: the open files the renderer reported, for the
-/// View menu and as reported, for saving the session; the numbering the
-/// renderer reported, for the View menu; what each item of
-/// the current menu does; and the template the native menu was last
-/// brought in line with. Item ids are derived from what the item does, so
-/// a click on an item that has just been replaced still runs.
+/// The menu builder's state: the open documents, for the View menu; what
+/// the View menu's heading number items chose; what each item of the
+/// current menu does; and the template the native menu was last brought in
+/// line with. Item ids are derived from what the item does, so a click on
+/// an item that has just been replaced still runs.
 #[derive(Default)]
 pub struct MenuBuilder {
     pub open_files: Vec<OpenFile>,
-    pub reported_files: Vec<Value>,
-    pub numbering: Numbering,
+    pub numbering_toggles: NumberingToggles,
     items: HashMap<String, ItemInfo>,
     template: Value,
 }
@@ -455,22 +488,38 @@ pub fn install_menu(app: &AppHandle) {
     apply_menu(app);
 }
 
+/// What the heading numbers display: what the View menu's items chose, or
+/// else the `tocNumbering` and `sectionNumbering` settings.
+pub fn numbering_shown(app: &AppHandle) -> Numbering {
+    let toggles = app
+        .state::<MenuState>()
+        .lock()
+        .expect("menu lock")
+        .numbering_toggles;
+    let settings = app.state::<crate::ipc_handler::Settings>();
+    let manager = settings.lock().expect("settings lock");
+    let setting = |key: &str| manager.get(key).and_then(|value| value.as_bool());
+    toggles.shown(setting("tocNumbering"), setting("sectionNumbering"))
+}
+
 /// Builds the template for the current state and brings the native menu
 /// in line with it: by changing only the items that differ from the last
 /// template, or, when there is no menu yet or the menu does not match the
 /// last template, by building and setting a new one.
 fn apply_menu(app: &AppHandle) {
     let redo_with_shift_z = crate::ipc_handler::redo_with_shift_z(app);
+    let numbering = numbering_shown(app);
+    let active_file = crate::documents::active_file_path(app);
     let (old, new) = {
         let file_manager = app.state::<FileManagerState>();
         let file_manager = file_manager.lock().expect("file manager lock");
         let menu_state = app.state::<MenuState>();
         let mut menu_state = menu_state.lock().expect("menu lock");
         let new = build_menu(
-            file_manager.current_file_path.as_deref(),
+            active_file.as_deref(),
             &file_manager.recent_files,
             &menu_state.open_files,
-            menu_state.numbering,
+            numbering,
             redo_with_shift_z,
         );
         menu_state.items.clear();
@@ -912,6 +961,13 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
         .get(id)
         .cloned()
         .or_else(|| context_item(id));
+    #[cfg(all(feature = "test-hooks", target_os = "macos"))]
+    if crate::mac_input::tracing_key_path() {
+        eprintln!(
+            "[key path] menu event {id:?}, item known: {}",
+            info.is_some()
+        );
+    }
     if let Some(info) = info {
         run_item(app, &info);
     }
@@ -935,27 +991,30 @@ static POPUP_ITEMS: std::sync::Mutex<Option<HashMap<String, ItemInfo>>> =
 static CONTEXT_POINT: std::sync::Mutex<Option<(f64, f64)>> = std::sync::Mutex::new(None);
 
 /// Shows the document's context menu at a point of the page, in CSS
-/// pixels.
+/// pixels. The page is below the app's top row.
 pub fn show_context_menu(window: &tauri::WebviewWindow, x: f64, y: f64) {
     *CONTEXT_POINT.lock().expect("context point lock") = Some((x, y));
-    show_popup(window, x, y, &build_context_menu());
+    let below = crate::app_bars::TOP_ROW_HEIGHT;
+    show_popup(window, x, y, below, &build_context_menu());
 }
 
-/// Shows a tab's context menu at a point of the page, in CSS pixels, for
-/// the tab's file, or for a tab that has no file.
+/// Shows a tab's context menu at a point of the tab bar, in CSS pixels,
+/// for the tab's file, or for a tab that has no file.
 pub fn show_tab_context_menu(
     window: &tauri::WebviewWindow,
     x: f64,
     y: f64,
     file_path: Option<&str>,
 ) {
-    show_popup(window, x, y, &build_tab_context_menu(file_path));
+    let below = crate::app_bars::tab_bar_top();
+    show_popup(window, x, y, below, &build_tab_context_menu(file_path));
 }
 
-/// Pops up a menu built from a template at a point of the page, in CSS
-/// pixels, keeping what its items do. The test build records the menu and
-/// the point instead of popping it up.
-fn show_popup(window: &tauri::WebviewWindow, x: f64, y: f64, template: &Value) {
+/// Pops up a menu built from a template at a point, in CSS pixels, of the
+/// page or of the tab bar, whichever is `below` CSS pixels below the top of
+/// the top row, keeping what its items do. The test build records the menu
+/// and the point instead of popping it up.
+fn show_popup(window: &tauri::WebviewWindow, x: f64, y: f64, below: f64, template: &Value) {
     let mut items = HashMap::new();
     record_items(template, &mut items);
     *POPUP_ITEMS.lock().expect("popup items lock") = Some(items);
@@ -963,9 +1022,12 @@ fn show_popup(window: &tauri::WebviewWindow, x: f64, y: f64, template: &Value) {
         return;
     };
     #[cfg(feature = "test-hooks")]
-    crate::test_hooks::record_context_menu(x, y, context_entries(&menu));
+    {
+        let _ = below;
+        crate::test_hooks::record_context_menu(x, y, context_entries(&menu));
+    }
     #[cfg(not(feature = "test-hooks"))]
-    let _ = window.popup_menu_at(&menu, tauri::LogicalPosition::new(x, y));
+    let _ = window.popup_menu_at(&menu, tauri::LogicalPosition::new(x, y + below));
 }
 
 /// Turns a menu template with no submenus into a Tauri menu to pop up.
@@ -1018,7 +1080,13 @@ fn run_item(app: &AppHandle, info: &ItemInfo) {
         Some("edit:gatherImages") => run_in_background(app, handle_gather_images),
         Some("edit:undo") if crate::style_editor::run_if_focused(app, "undo") => {}
         Some("edit:redo") if crate::style_editor::run_if_focused(app, "redo") => {}
-        Some("view:switchFile") => send_menu_action(app, "view:switchFile", vec![json!(arg)]),
+        Some("file:new") => crate::documents::run(app, crate::documents::Operation::New),
+        Some("file:close") => crate::documents::run(app, crate::documents::Operation::Close(None)),
+        Some("view:switchFile") => {
+            crate::documents::run(app, crate::documents::Operation::Switch(arg))
+        }
+        Some("view:toggleTocNumbering") => toggle_numbering(app, true),
+        Some("view:toggleSectionNumbering") => toggle_numbering(app, false),
         Some(action) => send_menu_action(app, action, Vec::new()),
         None => {}
     }
@@ -1032,29 +1100,64 @@ fn run_in_background(app: &AppHandle, handler: fn(&AppHandle)) {
 
 /// Sends a menu action to the renderer.
 fn send_menu_action(app: &AppHandle, action: &str, args: Vec<Value>) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = crate::active_document_window(app) {
         let web_contents = app.state::<WebContentsState>();
         crate::ipc_handler::emit_menu_action(&window, web_contents.inner(), action, args);
     }
 }
 
-/// The current file, if any.
-fn current_file_path(app: &AppHandle) -> Option<String> {
-    app.state::<FileManagerState>()
-        .lock()
-        .expect("file manager lock")
-        .current_file_path
-        .clone()
+/// View > Hide or Show ToC numbering, or section numbering: the item
+/// chooses the opposite of what is displayed now, reads Show or Hide to
+/// match, and the page is told what to display.
+fn toggle_numbering(app: &AppHandle, toc: bool) {
+    let shown = numbering_shown(app);
+    {
+        let state = app.state::<MenuState>();
+        let mut state = state.lock().expect("menu lock");
+        let toggles = &mut state.numbering_toggles;
+        let (toggle, displayed) = if toc {
+            (&mut toggles.toc, shown.toc)
+        } else {
+            (&mut toggles.sections, shown.sections)
+        };
+        *toggle = if displayed {
+            Toggle::Hide
+        } else {
+            Toggle::Show
+        };
+    }
+    refresh_menu(app);
+    send_numbering(app);
 }
 
-/// File > Load...: shows the Load dialog and opens the chosen file.
-fn handle_load(app: &AppHandle) {
-    let Some(window) = app.get_webview_window("main") else {
+/// Sends every document's page the `view:numbering` menu action with what
+/// the heading numbers display: `{ toc, sections }`.
+pub fn send_numbering(app: &AppHandle) {
+    let shown = numbering_shown(app);
+    let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
+    for window in crate::documents::all_windows(app) {
+        crate::ipc_handler::emit_menu_action(
+            &window,
+            web_contents.inner(),
+            "view:numbering",
+            vec![json!({ "toc": shown.toc, "sections": shown.sections })],
+        );
+    }
+}
+
+/// The active document's file, if any.
+fn current_file_path(app: &AppHandle) -> Option<String> {
+    crate::documents::active_file_path(app)
+}
+
+/// File > Load... and the top row's Open button: shows the Load dialog and
+/// opens the chosen file.
+pub fn handle_load(app: &AppHandle) {
+    let Some(window) = crate::application_window(app) else {
         return;
     };
     let result = crate::ipc_handler::load_with_dialog(&window, app);
-    if result["success"] == true {
-        send_menu_action(app, "file:loaded", vec![result]);
+    if crate::ipc_handler::open_loaded(app, &result) {
         refresh_menu(app);
     }
 }
@@ -1063,9 +1166,7 @@ fn handle_load(app: &AppHandle) {
 /// since a file that failed to load leaves the recent files list.
 fn handle_load_recent(app: &AppHandle, file_path: &str) {
     let result = crate::ipc_handler::load_path(app, file_path);
-    if result["success"] == true {
-        send_menu_action(app, "file:loaded", vec![result]);
-    }
+    crate::ipc_handler::open_loaded(app, &result);
     refresh_menu(app);
 }
 
@@ -1096,23 +1197,27 @@ fn copy_to_clipboard(app: &AppHandle, text: &str) {
 
 /// File > Exit: closes the window.
 fn handle_exit(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = crate::application_window(app) {
         let _ = window.close();
     }
 }
 
-/// Help > Reload: reloads the page bypassing the cache, then restores the
-/// open files saved in the settings.
+/// Help > Reload: clears what the heading number items chose, and has the
+/// reload operation start over with the active document's window, reloaded
+/// bypassing the cache, and then restore the open files saved in the
+/// settings.
 pub fn handle_reload(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        crate::restore_on_next_load();
-        crate::webview_settings::reload_ignoring_cache(&window);
-    }
+    app.state::<MenuState>()
+        .lock()
+        .expect("menu lock")
+        .numbering_toggles = NumberingToggles::default();
+    refresh_menu(app);
+    crate::documents::run(app, crate::documents::Operation::Reload);
 }
 
 /// Help > Debug: opens DevTools.
 fn handle_debug(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = crate::active_document_window(app) {
         window.open_devtools();
     }
 }
@@ -1121,7 +1226,7 @@ fn handle_debug(app: &AppHandle) {
 /// was asked for; where the webview
 /// cannot inspect a point, it opens DevTools.
 fn handle_inspect(app: &AppHandle) {
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = crate::active_document_window(app) else {
         return;
     };
     let point = *CONTEXT_POINT.lock().expect("context point lock");
@@ -1137,7 +1242,7 @@ fn handle_inspect(app: &AppHandle) {
 /// Help > About: shows the About box; Visit GitHub opens the repository
 /// in the system browser.
 fn handle_about(app: &AppHandle) {
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = crate::application_window(app) else {
         return;
     };
     let version = app.package_info().version.to_string();
@@ -1150,7 +1255,7 @@ fn handle_about(app: &AppHandle) {
 /// folder into it and rewrites the references, asking for the document to
 /// be saved first when it has no file.
 fn handle_gather_images(app: &AppHandle) {
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = crate::active_document_window(app) else {
         return;
     };
     if current_file_path(app).is_none() {
@@ -1242,7 +1347,7 @@ fn run_role(app: &AppHandle, role: &str) {
     match role {
         "selectAll" if crate::style_editor::run_if_focused(app, "selectAll") => {}
         "selectAll" => {
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::active_document_window(app) {
                 let _ = window.eval(
                     "document.dispatchEvent(new CustomEvent(\"edit:selectAll\", { cancelable: true })) && document.execCommand(\"selectAll\")",
                 );
@@ -1331,7 +1436,7 @@ fn send_keystroke(app: &AppHandle, key: char) {
         'C' => "copy",
         _ => "paste",
     };
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = crate::active_document_window(app) {
         let _ = window.eval(format!(
             "(document.activeElement?.contentDocument ?? document).execCommand({command:?})"
         ));
@@ -1846,6 +1951,43 @@ mod tests {
     fn menu_builder_view_menu_without_open_files_has_no_file_separator() {
         let menu = build_view_menu(&[], Numbering::default());
         assert_eq!(menu["submenu"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn numbering_shows_what_the_view_menu_chose_or_else_the_setting() {
+        let unused = NumberingToggles::default();
+        assert_eq!(
+            unused.shown(None, None),
+            Numbering {
+                toc: true,
+                sections: true
+            }
+        );
+        assert_eq!(
+            unused.shown(Some(false), Some(true)),
+            Numbering {
+                toc: false,
+                sections: true
+            }
+        );
+        let chosen = NumberingToggles {
+            toc: Toggle::Show,
+            sections: Toggle::Hide,
+        };
+        assert_eq!(
+            chosen.shown(Some(false), Some(true)),
+            Numbering {
+                toc: true,
+                sections: false
+            }
+        );
+        assert_eq!(
+            chosen.shown(None, None),
+            Numbering {
+                toc: true,
+                sections: false
+            }
+        );
     }
 
     #[test]

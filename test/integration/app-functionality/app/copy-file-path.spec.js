@@ -7,7 +7,8 @@
 
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, projectRoot } from '../../test-utils.js';
+import fs from 'node:fs';
+import { closeApp, launchApp, openDocument, projectRoot } from '../../test-utils.js';
 
 const readmePath = path.join(projectRoot, `README.md`);
 
@@ -32,21 +33,14 @@ test(`Copy File Path is disabled when no file is open`, async () => {
 });
 
 test(`Copy File Path copies the active file path to the clipboard`, async () => {
-  // Tell the main process that a file with a real path is active,
-  // which sets fileManager.currentFilePath via the IPC handler. The
-  // promise is returned so the backend has handled it before the menu
-  // is used.
-  await page.evaluate((fp) => {
-    return window.pageToBackendBridge.notifyOpenFiles([
-      { id: `tab-1`, filePath: fp, label: `README.md`, active: true },
-    ]);
-  }, readmePath);
-
-  // The menu is rebuilt when openFilesChanged fires, so the item
-  // should now be enabled.  Click it via the Menu API.
+  // Open a file with a real path, which makes it the active document's
+  // file, and wait for the menu, which is rebuilt after the open, to
+  // enable the item.  Click it via the Menu API.
+  await openDocument(app, page, readmePath);
+  await expect.poll(() => app.menu.isEnabled([`File`, `Utilities`, `Copy File Path`])).toBe(true);
   await app.menu.click([`File`, `Utilities`, `Copy File Path`]);
 
   const clipboardText = await app.clipboard.readText();
 
-  expect(clipboardText).toBe(readmePath);
+  expect(clipboardText).toBe(path.toNamespacedPath(fs.realpathSync.native(readmePath)));
 });

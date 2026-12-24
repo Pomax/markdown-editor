@@ -135,9 +135,9 @@ async function settledScreenshot(page) {
  */
 async function drawnTooltip(page) {
   const { button, area } = await page.evaluate(() => {
-    const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
+    const scroller = /** @type {HTMLElement} */ (document.querySelector(`.editor-container`));
     const outer = /** @type {HTMLElement} */ (
-      document.getElementById(`document-area`)
+      document.querySelector(`.document-area`)
     ).getBoundingClientRect();
     const box = /** @type {HTMLElement} */ (
       document.querySelector(`[data-button-id="bold"]`)
@@ -192,7 +192,7 @@ for (const position of POSITIONS) {
   }) => {
     await page.setViewportSize(VIEWPORT);
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.evaluate(() => /** @type {HTMLElement | null} */ (document.activeElement)?.blur());
     await setToolbarPosition(page, position);
     const { tooltip, button, area } = await drawnTooltip(page);

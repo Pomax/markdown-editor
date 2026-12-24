@@ -1,10 +1,12 @@
 /// <reference path="../../../../types.d.ts" />
 
 /**
- * @fileoverview The Edit Style window as the document's page knows it: a
+ * @fileoverview The Edit Style window as one document's page knows it: a
  * window of the app's own, opened by the backend, with a CSS editor for the
  * CSS of the document's style element, formatted when the window opens.
- * The backend passes each edit in it on, and the document takes it over.
+ * The backend decides when the window is on this document, numbers the CSS
+ * it is given, and passes each edit made in it back to the document it came
+ * from, which takes it over.
  */
 
 import { formatCss } from './format-css.js';
@@ -12,8 +14,8 @@ import { formatCss } from './format-css.js';
 const { pageToBackendBridge } = window;
 
 /**
- * Opens, fills and closes the Edit Style window, and gives the document the
- * CSS typed in it.
+ * Fills the Edit Style window with one document's CSS, and gives the
+ * document the CSS typed in it.
  */
 export class StyleEditorWindow {
   /**
@@ -25,20 +27,15 @@ export class StyleEditorWindow {
     this.isOpen = false;
 
     /**
-     * The CSS the window shows, as far as this page knows, and the id it
-     * was given with, which the window's edits carry.
+     * The CSS the window shows, as far as this document knows, and the id
+     * this document gave it, which the backend gives back with each edit.
      */
     this.css = ``;
     this.id = 0;
 
-    /**
-     * The document whose CSS the window shows, and the one whose CSS it
-     * showed before that.
-     * @type {{ current?: SyntaxTree | null, before?: SyntaxTree | null }}
-     */
-    this.trees = {};
-
-    document.addEventListener(`editor:renderComplete`, () => this.refresh());
+    document.addEventListener(`editor:renderComplete`, (event) => {
+      if (event.target === this.editor.container) this.refresh();
+    });
   }
 
   /**
@@ -48,12 +45,11 @@ export class StyleEditorWindow {
   take() {
     this.css = formatCss(this.editor.documentStyle()).text;
     this.id += 1;
-    this.trees = { current: this.editor.syntaxTree, before: this.trees.current };
     this.editor.setDocumentStyle(this.css);
   }
 
   /**
-   * Opens the window on the document's CSS.
+   * Opens the window on the document's CSS, or shows that CSS in it.
    */
   show() {
     if (!pageToBackendBridge) return;
@@ -63,8 +59,8 @@ export class StyleEditorWindow {
   }
 
   /**
-   * Shows the CSS of the document the editor holds, when the window is open
-   * and shows other CSS.
+   * Shows the CSS of the document the editor holds, when the window is on
+   * this document and shows other CSS.
    */
   refresh() {
     if (!this.isOpen || this.css === this.editor.documentStyle()) return;
@@ -73,42 +69,29 @@ export class StyleEditorWindow {
   }
 
   /**
-   * Takes over an edit made in the window. One made before the window got
-   * the CSS it shows now belongs to the document it showed before that.
+   * Takes over an edit made in the window, of the CSS this document gave
+   * it under an id. An edit of CSS the document gave before the CSS it
+   * gave last is left out.
    * @param {string} css
-   * @param {number} id - The id of the CSS that was edited.
+   * @param {number} id - The id this document gave the CSS that was edited.
    */
   changed(css, id) {
-    if (id === this.id) {
-      this.css = css;
-      this.editor.setDocumentStyle(css);
-      return;
-    }
-    const { current, before } = this.trees;
-    if (id === this.id - 1 && before && before !== current) {
-      before.style.attributes.rawContent = css;
-    }
+    if (id !== this.id) return;
+    this.css = css;
+    this.editor.setDocumentStyle(css);
   }
 
   /**
-   * Closes the window when it is open.
+   * Closes the window when it is on this document.
    */
   close() {
     if (this.isOpen) pageToBackendBridge.closeStyleEditor();
   }
 
   /**
-   * The window has closed.
+   * The window has closed, or has moved to another document.
    */
   closed() {
     this.isOpen = false;
-  }
-
-  /**
-   * Closes the window when it is open, and opens it when it is closed.
-   */
-  toggle() {
-    if (this.isOpen) this.close();
-    else this.show();
   }
 }

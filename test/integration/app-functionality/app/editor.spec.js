@@ -12,6 +12,7 @@ import {
   loadContent,
   setSourceView,
   setWritingView,
+  windowsBesideDocuments,
 } from '../../test-utils.js';
 
 /**
@@ -50,7 +51,7 @@ async function getEditorContent() {
  */
 async function wordCentre(word) {
   return page.evaluate((target) => {
-    const editor = /** @type {HTMLElement} */ (document.getElementById(`editor`));
+    const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
     const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
       const index = text.textContent?.indexOf(target) ?? -1;
@@ -71,7 +72,7 @@ async function wordCentre(word) {
  */
 async function headingColour() {
   return page.evaluate(
-    () => getComputedStyle(/** @type {Element} */ (document.querySelector(`#editor h1`))).color,
+    () => getComputedStyle(/** @type {Element} */ (document.querySelector(`.editor h1`))).color,
   );
 }
 
@@ -82,7 +83,7 @@ async function headingColour() {
 async function rememberBlocks() {
   await page.evaluate(() => {
     /** @type {any} */ (window).rememberedBlocks = new Set(
-      document.querySelectorAll(`#editor > [data-node-id]`),
+      document.querySelectorAll(`.editor > [data-node-id]`),
     );
   });
 }
@@ -95,7 +96,7 @@ async function rememberBlocks() {
 async function keptBlocks() {
   return page.evaluate(() => {
     const remembered = /** @type {Set<Element>} */ (/** @type {any} */ (window).rememberedBlocks);
-    return [...document.querySelectorAll(`#editor > [data-node-id]`)]
+    return [...document.querySelectorAll(`.editor > [data-node-id]`)]
       .filter((element) => remembered.has(element))
       .map((element) => element.textContent ?? ``);
   });
@@ -103,15 +104,13 @@ async function keptBlocks() {
 
 test.describe(`Application Launch`, () => {
   test(`should create a window`, async () => {
-    const windowCount = await app.windowCount();
-
-    expect(windowCount).toBe(1);
+    expect(await windowsBesideDocuments(app)).toBe(1);
   });
 });
 
 test.describe(`Text Input`, () => {
   test(`should allow typing in the editor`, async () => {
-    const editor = await page.locator(`#editor`);
+    const editor = await page.locator(`.editor`);
     await clickInEditor(page, editor);
     await page.keyboard.type(`Hello, World!`);
 
@@ -122,7 +121,7 @@ test.describe(`Text Input`, () => {
 
 test.describe(`Keyboard Shortcuts`, () => {
   test(`should handle Ctrl+Z for undo`, async () => {
-    const editor = await page.locator(`#editor`);
+    const editor = await page.locator(`.editor`);
     await clickInEditor(page, editor);
     await page.keyboard.type(`Test`);
     await page.keyboard.press(`${MOD}+z`);
@@ -135,7 +134,7 @@ test.describe(`Keyboard Shortcuts`, () => {
 test.describe(`Undo`, () => {
   test(`with the redo setting on, after undo, redo, more typing and undo, the caret stays at the end of the remaining text`, async () => {
     await loadContent(page, `it`);
-    await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
     await page.keyboard.press(END);
     await page.keyboard.type(` blah`);
     await expect.poll(getEditorContent).toBe(`it blah\n`);
@@ -156,7 +155,7 @@ test.describe(`Undo`, () => {
   test(`with the redo setting on, undo and redo draw again only the paragraph they change, and keep the elements of the others`, async () => {
     await loadContent(page, `one\n\ntwo\n\nthree\n\nfour\n\nfive`);
     const before = await getEditorContent();
-    await clickInEditor(page, page.locator(`#editor > [data-node-id]`, { hasText: `three` }));
+    await clickInEditor(page, page.locator(`.editor > [data-node-id]`, { hasText: `three` }));
     await page.keyboard.press(END);
     await page.keyboard.type(` more`);
     await expect.poll(getEditorContent).toContain(`three more`);
@@ -181,7 +180,7 @@ test.describe(`Undo`, () => {
     );
     const before = await getEditorContent();
     await setSourceView(page);
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
       const at = el.value.indexOf(`255, 0, 0`);
@@ -191,7 +190,7 @@ test.describe(`Undo`, () => {
     await setWritingView(page);
     const after = await getEditorContent();
     expect(after).toContain(`0, 0, 255`);
-    await clickInEditor(page, page.locator(`#editor > [data-node-id]`, { hasText: `one` }));
+    await clickInEditor(page, page.locator(`.editor > [data-node-id]`, { hasText: `one` }));
 
     await rememberBlocks();
     await page.keyboard.press(`${MOD}+z`);
@@ -224,7 +223,7 @@ test.describe(`Double-click selection`, () => {
     const { x, y } = await wordCentre(`better`);
     await page.mouse.dblclick(x, y);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await expect
       .poll(() =>
         textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) =>

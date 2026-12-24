@@ -21,7 +21,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, projectRoot } from '../../test-utils.js';
+import {
+  SHOWN_DOCUMENT,
+  closeApp,
+  launchApp,
+  openDocument,
+  projectRoot,
+} from '../../test-utils.js';
 
 const fixturesDir = path.join(projectRoot, `test`, `fixtures`);
 const markdownFile = path.join(fixturesDir, `lorem.md`);
@@ -39,7 +45,9 @@ let page;
 test.beforeAll(async () => {
   await fs.rm(htmlFile, { force: true });
   ({ app, page } = await launchApp([markdownFile]));
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await expect
+    .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
+    .toMatch(/^# Lorem Ipsum/);
 });
 
 test.afterAll(async () => {
@@ -67,15 +75,7 @@ async function exists(file) {
  * @param {string} file
  */
 async function openFile(file) {
-  await page.evaluate(async (filePath) => {
-    const api = window.pageToBackendBridge;
-    if (!api) throw new Error(`pageToBackendBridge missing`);
-    const result = await api.loadFilePath(filePath);
-    if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-  }, file);
-  await expect(page.locator(`#tab-bar .tab-button.active .tab-label`)).toHaveText(
-    path.basename(file),
-  );
+  await openDocument(app, page, file);
 }
 
 /**
@@ -188,7 +188,7 @@ test(`saving leaves the controls of video and audio out of the markdown, and the
   const written = await fs.readFile(path.join(fixturesDir, `media.md`), `utf-8`);
   await fs.writeFile(markdown, written);
   await openFile(markdown);
-  await expect(page.locator(`.editor:not(.tab-hidden)`).locator(`video, audio`)).toHaveCount(5);
+  await expect(page.locator(`${SHOWN_DOCUMENT} .editor`).locator(`video, audio`)).toHaveCount(5);
 
   const before = (await fs.stat(markdown)).mtimeMs;
   await app.sendMenuAction(`file:save`);
@@ -211,7 +211,7 @@ test(`export leaves out the marks on images, video and audio that could not load
   const html = testInfo.outputPath(`missing-files.html`);
   await fs.copyFile(path.join(fixturesDir, `missing-files.md`), markdown);
   await openFile(markdown);
-  await expect(page.locator(`.editor:not(.tab-hidden)`).locator(`[data-load-failed]`)).toHaveCount(
+  await expect(page.locator(`${SHOWN_DOCUMENT} .editor`).locator(`[data-load-failed]`)).toHaveCount(
     5,
   );
 

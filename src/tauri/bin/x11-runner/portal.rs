@@ -16,8 +16,8 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use ashpd::desktop::remote_desktop::{DeviceType, KeyState, RemoteDesktop};
-use ashpd::desktop::screencast::{CursorMode, Screencast, SourceType};
+use ashpd::desktop::remote_desktop::{DeviceType, KeyState, RemoteDesktop, SelectDevicesOptions};
+use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use ashpd::desktop::{PersistMode, Session};
 
 /// How long the desktop is given to answer, which is how long the person at
@@ -36,9 +36,9 @@ fn button_code(number: u8) -> Result<i32, String> {
 }
 
 pub struct Portal {
-    remote: RemoteDesktop<'static>,
-    screencast: Screencast<'static>,
-    session: Session<'static, RemoteDesktop<'static>>,
+    remote: RemoteDesktop,
+    screencast: Screencast,
+    session: Session<RemoteDesktop>,
     /// The PipeWire node the monitor's pictures arrive on.
     node: u32,
     /// Where the monitor is in the desktop, and how big, in the units the
@@ -114,6 +114,7 @@ impl Portal {
                 self.node,
                 x - self.position.0 as f64,
                 y - self.position.1 as f64,
+                Default::default(),
             ),
         )
     }
@@ -123,8 +124,12 @@ impl Portal {
         let button = button_code(number)?;
         self.wait(
             "pressing the mouse button",
-            self.remote
-                .notify_pointer_button(&self.session, button, state(pressed)),
+            self.remote.notify_pointer_button(
+                &self.session,
+                button,
+                state(pressed),
+                Default::default(),
+            ),
         )
     }
 
@@ -132,8 +137,12 @@ impl Portal {
     pub fn key(&self, keysym: u32, pressed: bool) -> Result<(), String> {
         self.wait(
             "pressing a key",
-            self.remote
-                .notify_keyboard_keysym(&self.session, keysym as i32, state(pressed)),
+            self.remote.notify_keyboard_keysym(
+                &self.session,
+                keysym as i32,
+                state(pressed),
+                Default::default(),
+            ),
         )
     }
 
@@ -141,7 +150,8 @@ impl Portal {
     pub fn pipewire(&self) -> Result<OwnedFd, String> {
         self.wait(
             "opening the screen stream",
-            self.screencast.open_pipe_wire_remote(&self.session),
+            self.screencast
+                .open_pipe_wire_remote(&self.session, Default::default()),
         )
     }
 }
@@ -167,41 +177,49 @@ async fn connect(token: Option<String>) -> Result<(Portal, Option<String>), Stri
 
     let remote = RemoteDesktop::new().await.map_err(no_portal)?;
     let screencast = Screencast::new().await.map_err(no_portal)?;
-    let session = remote.create_session().await.map_err(no_portal)?;
+    let session = remote
+        .create_session(Default::default())
+        .await
+        .map_err(no_portal)?;
 
     // The answer is remembered through the devices alone. A session that
     // carries both may not ask for the screen to be remembered as well.
     remote
         .select_devices(
             &session,
-            DeviceType::Keyboard | DeviceType::Pointer,
-            token.as_deref(),
-            PersistMode::ExplicitlyRevoked,
+            SelectDevicesOptions::default()
+                .set_devices(DeviceType::KEYBOARD | DeviceType::POINTER)
+                .set_restore_token(token.as_deref())
+                .set_persist_mode(PersistMode::ExplicitlyRevoked),
         )
         .await
         .and_then(|request| request.response())
         .map_err(refused)?;
+    // The pointer comes beside the pictures, not in them, where it would
+    // cover what they are compared for. A stream that leaves the pointer out
+    // altogether is no choice: on GNOME 50 the apps then do not see the
+    // session's pointer moves.
     screencast
         .select_sources(
             &session,
-            CursorMode::Hidden,
-            SourceType::Monitor.into(),
-            false,
-            None,
-            PersistMode::DoNot,
+            SelectSourcesOptions::default()
+                .set_cursor_mode(CursorMode::METADATA)
+                .set_sources(SourceType::MONITOR)
+                .set_multiple(false)
+                .set_persist_mode(PersistMode::DoNot),
         )
         .await
         .and_then(|request| request.response())
         .map_err(refused)?;
 
     let granted = remote
-        .start(&session, None)
+        .start(&session, None, Default::default())
         .await
         .and_then(|request| request.response())
         .map_err(refused)?;
 
     let devices = granted.devices();
-    if !devices.contains(DeviceType::Keyboard) || !devices.contains(DeviceType::Pointer) {
+    if !devices.contains(DeviceType::KEYBOARD) || !devices.contains(DeviceType::POINTER) {
         return Err(
             "the desktop allowed less than the keyboard and the pointer, so no UI test can run"
                 .to_string(),
@@ -209,7 +227,7 @@ async fn connect(token: Option<String>) -> Result<(Portal, Option<String>), Stri
     }
     let stream = granted
         .streams()
-        .and_then(|streams| streams.first())
+        .first()
         .ok_or("the desktop allowed no monitor to be read, so no UI test can run")?;
     let size = stream
         .size()

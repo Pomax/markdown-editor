@@ -10,7 +10,7 @@
 import path from 'node:path';
 import process from 'node:process';
 import { expect, test } from '@playwright/test';
-import { clickInEditor, closeApp, launchApp, projectRoot } from '../../test-utils.js';
+import { clickInEditor, closeApp, launchApp, openDocument, projectRoot } from '../../test-utils.js';
 import { runCommand } from '../../x11-display.js';
 
 const readmePath = path.join(projectRoot, `README.md`);
@@ -75,15 +75,10 @@ test(`the window title follows document.title`, async () => {
   /** @returns {Promise<string>} */
   const windowTitle = async () => (await app.windowState()).title;
 
-  await page.evaluate(async (file) => {
-    const api = window.pageToBackendBridge;
-    if (!api) throw new Error(`pageToBackendBridge missing`);
-    const result = await api.loadFilePath(file);
-    if (result?.success) document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-  }, readmePath);
+  await openDocument(app, page, readmePath);
   await expect.poll(windowTitle).toBe(`README.md - Markdown Editor`);
 
-  await clickInEditor(page, page.locator(`#editor [data-node-id]:visible`).first());
+  await clickInEditor(page, page.locator(`.editor [data-node-id]:visible`).first());
   await page.keyboard.type(`x`);
   await expect.poll(windowTitle).toBe(`README.md • - Markdown Editor`);
 });

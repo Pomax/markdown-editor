@@ -18,6 +18,9 @@ import { BaseModalData } from '../../editor/types.js';
  * @abstract
  */
 export class BaseModal extends BaseModalData {
+  /** @type {boolean} */
+  built = false;
+
   constructor() {
     super();
   }

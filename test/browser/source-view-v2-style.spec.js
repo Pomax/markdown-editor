@@ -39,14 +39,14 @@ test.afterAll(async () => {
 
 test(`source textarea exists when in source mode`, async () => {
   await setSourceView(page);
-  const textarea = page.locator(`#editor.source-view-v2 textarea`);
+  const textarea = page.locator(`.editor.source-view-v2 textarea`);
   await expect(textarea).toBeAttached();
   await setWritingView(page);
 });
 
 test(`source textarea uses monospace font`, async () => {
   await setSourceView(page);
-  const fontFamily = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const fontFamily = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).fontFamily;
   });
   expect(fontFamily).toMatch(/SFMono|Consolas|Liberation Mono|Menlo|monospace/i);
@@ -55,7 +55,7 @@ test(`source textarea uses monospace font`, async () => {
 
 test(`source textarea has no visible border`, async () => {
   await setSourceView(page);
-  const styles = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const styles = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     const s = getComputedStyle(el);
     return {
       borderTopWidth: s.borderTopWidth,
@@ -73,7 +73,7 @@ test(`source textarea has no visible border`, async () => {
 
 test(`source textarea has no outline when focused`, async () => {
   await setSourceView(page);
-  const textarea = page.locator(`#editor.source-view-v2 textarea`);
+  const textarea = page.locator(`.editor.source-view-v2 textarea`);
   await textarea.focus();
   const outlineStyle = await textarea.evaluate((el) => {
     return getComputedStyle(el).outlineStyle;
@@ -84,7 +84,7 @@ test(`source textarea has no outline when focused`, async () => {
 
 test(`source textarea is not resizable`, async () => {
   await setSourceView(page);
-  const resize = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const resize = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).resize;
   });
   expect(resize).toBe(`none`);
@@ -94,7 +94,7 @@ test(`source textarea is not resizable`, async () => {
 test(`source textarea fills the editor width`, async () => {
   await setSourceView(page);
   const widths = await page.evaluate(() => {
-    const editor = document.querySelector(`#editor`);
+    const editor = document.querySelector(`.editor`);
     const textarea = editor?.querySelector(`textarea`);
     if (!editor || !textarea) return { editor: 0, textarea: 0 };
     const editorStyle = getComputedStyle(editor);
@@ -116,7 +116,7 @@ test(`source textarea fills the editor width`, async () => {
 test(`source textarea fills the editor height`, async () => {
   await setSourceView(page);
   const heights = await page.evaluate(() => {
-    const editor = document.querySelector(`#editor`);
+    const editor = document.querySelector(`.editor`);
     const textarea = editor?.querySelector(`textarea`);
     if (!editor || !textarea) return { editor: 0, textarea: 0 };
     const editorStyle = getComputedStyle(editor);
@@ -136,7 +136,7 @@ test(`source textarea fills the editor height`, async () => {
 
 test(`source textarea uses the editor font size`, async () => {
   await setSourceView(page);
-  const fontSize = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const fontSize = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).fontSize;
   });
   expect(fontSize).toBe(`16px`);
@@ -145,7 +145,7 @@ test(`source textarea uses the editor font size`, async () => {
 
 test(`source textarea uses the editor line height`, async () => {
   await setSourceView(page);
-  const lineHeight = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const lineHeight = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).lineHeight;
   });
   // line-height: 1.6 at 16px = 25.6px
@@ -156,7 +156,7 @@ test(`source textarea uses the editor line height`, async () => {
 
 test(`source textarea uses the page text colour`, async () => {
   await setSourceView(page);
-  const color = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const color = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).color;
   });
   expect(color).toBe(`rgb(33, 37, 41)`);
@@ -165,7 +165,7 @@ test(`source textarea uses the page text colour`, async () => {
 
 test(`source textarea has transparent background`, async () => {
   await setSourceView(page);
-  const bg = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const bg = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).backgroundColor;
   });
   // transparent resolves to rgba(0, 0, 0, 0)
@@ -175,7 +175,7 @@ test(`source textarea has transparent background`, async () => {
 
 test(`source textarea does not have its own scrollbar`, async () => {
   await setSourceView(page);
-  const overflow = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const overflow = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     return getComputedStyle(el).overflow;
   });
   expect(overflow).toBe(`hidden`);
@@ -185,7 +185,7 @@ test(`source textarea does not have its own scrollbar`, async () => {
 test(`source textarea shows all content without clipping`, async () => {
   await loadContent(page, loremContent);
   await setSourceView(page);
-  const heights = await page.locator(`#editor.source-view-v2 textarea`).evaluate((el) => {
+  const heights = await page.locator(`.editor.source-view-v2 textarea`).evaluate((el) => {
     return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
   });
   expect(heights.scrollHeight).toBeLessThanOrEqual(heights.clientHeight);

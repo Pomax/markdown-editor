@@ -60,7 +60,7 @@ test.describe(`Paste in source view`, () => {
     await loadContent(page, `\n`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor textarea`);
+    const textarea = page.locator(`.editor textarea`);
     await textarea.click();
 
     await writeClipboard(`first\r\n\r\nsecond\r\n\r\nthird`);
@@ -78,7 +78,7 @@ test.describe(`Paste in writing view`, () => {
     await loadContent(page, `hello world`);
     await setWritingView(page);
 
-    const line = page.locator(`#editor [data-node-id]`).first();
+    const line = page.locator(`.editor [data-node-id]`).first();
     await clickInEditor(page, line);
     await page.keyboard.press(END);
 
@@ -94,7 +94,7 @@ test.describe(`Paste in writing view`, () => {
     await loadContent(page, `start`);
     await setWritingView(page);
 
-    const line = page.locator(`#editor [data-node-id]`).first();
+    const line = page.locator(`.editor [data-node-id]`).first();
     await clickInEditor(page, line);
     await page.keyboard.press(END);
 
@@ -112,7 +112,7 @@ test.describe(`Paste in writing view`, () => {
     await loadContent(page, `\n`);
     await setWritingView(page);
 
-    const line = page.locator(`#editor [data-node-id]`).first();
+    const line = page.locator(`.editor [data-node-id]`).first();
     await clickInEditor(page, line);
 
     await writeClipboard(`# This is a heading`);
@@ -131,7 +131,7 @@ test.describe(`Paste in writing view`, () => {
     await loadContent(page, `select this text`);
     await setWritingView(page);
 
-    const line = page.locator(`#editor [data-node-id]`).first();
+    const line = page.locator(`.editor [data-node-id]`).first();
     await clickInEditor(page, line);
     await page.keyboard.press(`${MOD}+a`);
 
@@ -148,7 +148,7 @@ test.describe(`Paste in writing view`, () => {
     await loadContent(page, `alpha\n\nbeta\n\ngamma`);
     await setWritingView(page);
 
-    const lines = page.locator(`#editor [data-node-id]`);
+    const lines = page.locator(`.editor [data-node-id]`);
     await clickInEditor(page, lines.nth(1));
     await page.keyboard.press(END);
 
@@ -181,7 +181,7 @@ test.describe(`Paste in writing view`, () => {
     await loadContent(page, `\n`);
     await setWritingView(page);
 
-    const line = page.locator(`#editor [data-node-id]`).first();
+    const line = page.locator(`.editor [data-node-id]`).first();
     await clickInEditor(page, line);
 
     await writeClipboard(`first\r\n\r\nsecond\r\n\r\nthird`);

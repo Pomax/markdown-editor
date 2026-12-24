@@ -47,15 +47,30 @@ export class TauriApp {
   #exited = false;
 
   /**
+   * Settles when the process has exited.
+   * @type {Promise<void>}
+   */
+  #exit;
+
+  /** Settles `#exit`. */
+  #settleExit = () => {};
+
+  /**
    * @param {ChildLike} child - The spawned test binary (or a fake in tests).
    * @param {{ closeTimeoutMs?: number }} [options]
    */
   constructor(child, options = {}) {
     this.#child = child;
     this.#closeTimeoutMs = options.closeTimeoutMs ?? 5000;
+    this.#exit = new Promise((resolve) => {
+      this.#settleExit = resolve;
+    });
 
     child.stdout.on(`data`, (chunk) => this.#onData(chunk));
-    child.on(`exit`, () => this.#onExit());
+    child.on(`exit`, (code, signal) => {
+      this.exitedWith = { code, signal };
+      this.#onExit();
+    });
     // A write to an app that has just exited fails with EPIPE before the
     // exit event arrives; treat it the same way.
     child.stdin.on?.(`error`, () => this.#onExit());
@@ -96,6 +111,21 @@ export class TauriApp {
       /** @param {string} label */
       click: (label) => this.#send(`contextMenu.click`, { label }),
     };
+
+    /** Hooks for the app's own bars: the top row and the tab bar. */
+    this.bars = {
+      /** @returns {Promise<any>} What both bars show now. */
+      state: () => this.#send(`bars.state`),
+      /**
+       * Hands a bar what the pointer did on it: `move`, `down`, `up` or
+       * `menu` at a point of the bar in CSS pixels, `leave`, `cancel`, or
+       * `scroll` by `dx` CSS pixels.
+       * @param {'top' | 'tabs'} bar
+       * @param {string} kind
+       * @param {{ x?: number, y?: number, dx?: number }} [at]
+       */
+      pointer: (bar, kind, at) => this.#send(`bars.pointer`, { bar, kind, ...at }),
+    };
   }
 
   /**
@@ -114,8 +144,22 @@ export class TauriApp {
   }
 
   /**
-   * Resolves the pending call named by a tagged reply line; ignores any
-   * other output.
+   * How the app exited, once it has: its exit code, or the signal that
+   * ended it.
+   * @type {{ code: number | null, signal: string | null } | undefined}
+   */
+  exitedWith;
+
+  /**
+   * The label of the window of the document the app last showed, as its
+   * `active` lines name it.
+   * @type {string | undefined}
+   */
+  activeWindow;
+
+  /**
+   * Resolves the pending call named by a tagged reply line, and keeps the
+   * window an `active` line names; ignores any other output.
    * @param {string} line
    */
   #handleLine(line) {
@@ -125,6 +169,10 @@ export class TauriApp {
     try {
       message = JSON.parse(line.slice(at + TAG.length));
     } catch {
+      return;
+    }
+    if (message.event === `active`) {
+      this.activeWindow = message.window;
       return;
     }
     const pending = this.#pending.get(message.id);
@@ -139,8 +187,11 @@ export class TauriApp {
    */
   #onExit() {
     this.#exited = true;
+    this.#settleExit();
     for (const pending of this.#pending.values()) {
-      pending.reject(new Error(`app exited with calls pending`));
+      pending.reject(
+        new Error(`app exited with calls pending: ${JSON.stringify(this.exitedWith ?? null)}`),
+      );
     }
     this.#pending.clear();
   }
@@ -161,15 +212,17 @@ export class TauriApp {
   }
 
   /**
-   * Asks the app to close and kills the process if it does not within the
-   * close timeout.
+   * Asks the app to close and waits for its process to exit, killing the
+   * process if it has not exited within the close timeout.
    */
   async close() {
     /** @type {ReturnType<typeof setTimeout>|undefined} */
     let timer;
     try {
       await Promise.race([
-        this.#send(`close`),
+        this.#send(`close`)
+          .catch(() => {})
+          .then(() => this.#exit),
         new Promise((_resolve, reject) => {
           timer = setTimeout(() => reject(new Error(`close timeout`)), this.#closeTimeoutMs);
         }),
@@ -209,6 +262,24 @@ export class TauriApp {
   /** @returns {Promise<number>} The number of open windows. */
   windowCount() {
     return this.#send(`windowCount`);
+  }
+
+  /** @returns {Promise<string[]>} The labels of the open windows. */
+  windowLabels() {
+    return this.#send(`windowLabels`);
+  }
+
+  /** @returns {Promise<boolean>} Whether a spare document window's page is ready. */
+  spareReady() {
+    return this.#send(`spareReady`);
+  }
+
+  /**
+   * @returns {Promise<number>} How many times the main window's bars,
+   * webview and document windows have been laid out.
+   */
+  layoutCount() {
+    return this.#send(`layoutCount`);
   }
 
   /**
@@ -266,6 +337,14 @@ export class TauriApp {
     return this.#send(`openedUrl`);
   }
 
+  /**
+   * @returns {Promise<{ tabId: string, filePath?: string, unsaved: boolean, viewMode: string, active: boolean, window: string, visible: boolean }[]>}
+   * What the backend knows about each open document, in tab order.
+   */
+  documentsState() {
+    return this.#send(`documents.state`);
+  }
+
   /** Saves the current open files (as the main process did). */
   saveOpenFiles() {
     return this.#send(`saveOpenFiles`);
@@ -294,9 +373,20 @@ export class TauriApp {
     return this.#child.pid ?? 0;
   }
 
-  /** @returns {Promise<any>} Whether the window is visible, where it is, and its title. */
-  windowState() {
-    return this.#send(`windowState`);
+  /**
+   * @param {string} [window] - The label of a window, or none for the main window.
+   * @returns {Promise<any>} Whether the window is visible, where it is, and its title.
+   */
+  windowState(window) {
+    return this.#send(`windowState`, window ? { window } : undefined);
+  }
+
+  /**
+   * @returns {Promise<boolean[]>} The focus events the Edit Style window got, in order: whether
+   * each gave it the focus.
+   */
+  styleEditorFocusEvents() {
+    return this.#send(`styleEditorFocusEvents`);
   }
 
   /** @returns {Promise<string[]>} Keystrokes the Windows Cut/Copy/Paste items would send. */

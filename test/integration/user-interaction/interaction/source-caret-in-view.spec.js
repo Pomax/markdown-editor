@@ -68,7 +68,7 @@ const CARETS = [
 async function measureCaret(pg, mode) {
   return pg.evaluate(async (mode) => {
     if (mode) await window.editorAPI?.setViewMode(mode);
-    const editor = /** @type {HTMLElement} */ (document.querySelector(`#editor`));
+    const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
     const scroller = /** @type {HTMLElement} */ (editor.parentElement);
     const view = scroller.getBoundingClientRect();
     /** @type {CaretMeasurement} */
@@ -184,14 +184,13 @@ for (const [place, around] of CARETS) {
       .toEqual({ before, after, focused: true });
 
     const inWriting = await measureCaret(page);
-    console.log(`MEASURE in writing ${JSON.stringify(inWriting)}`);
     expect
       .soft(inWriting.caretHeight, `the caret's rect has a height in the writing view`)
       .toBeGreaterThan(0);
     expect.soft(wherePlaced(inWriting), `the caret is in view in the writing view`).toBe(`in view`);
 
     await page.evaluate(() => {
-      const editor = /** @type {HTMLElement} */ (document.querySelector(`#editor`));
+      const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
       const scroller = /** @type {HTMLElement} */ (editor.parentElement);
       /** @type {{ what: string, scrollTop: number }[]} */
       const log = [];
@@ -230,7 +229,6 @@ for (const [place, around] of CARETS) {
     });
 
     const enteringSource = await measureCaret(page, `source`);
-    console.log(`MEASURE entering source ${JSON.stringify(enteringSource)}`);
     expect
       .soft(enteringSource.focused, `the editor has the focus as the source view comes up`)
       .toBe(true);
@@ -242,18 +240,15 @@ for (const [place, around] of CARETS) {
       .toBe(`in view`);
     await page.waitForTimeout(500);
     const inSource = await measureCaret(page);
-    console.log(`MEASURE in source ${JSON.stringify(inSource)}`);
     expect.soft(wherePlaced(inSource), `the caret is in view in the source view`).toBe(`in view`);
     const scrollLog = JSON.stringify(
       await page.evaluate(() => /** @type {any} */ (window).__scrollLog),
     );
-    console.log(`MEASURE log ${scrollLog}`);
     expect
       .soft(scrollLog, `the source view is not scrolled to the top while it comes up`)
       .not.toContain(`"scrollTop":0}`);
 
     const enteringWriting = await measureCaret(page, `writing`);
-    console.log(`MEASURE entering writing ${JSON.stringify(enteringWriting)}`);
     expect
       .soft(enteringWriting.focused, `the editor has the focus as the writing view comes back`)
       .toBe(true);
@@ -301,7 +296,6 @@ for (const [mode, view] of [
     }
 
     const typed = await measureCaret(page);
-    console.log(`MEASURE typed past the end in the ${view} ${JSON.stringify(typed)}`);
     expect(wherePlaced(typed), `the caret is in view after typing 60 lines past the end`).toBe(
       `in view`,
     );

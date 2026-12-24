@@ -13,6 +13,13 @@ import { createOwnTextWalker, getContentElement } from '../../editor/managers/cu
 import { SearchBarData } from '../../editor/types.js';
 
 export class SearchBar extends SearchBarData {
+  /** @type {boolean} */
+  useRegex = false;
+  /** @type {boolean} */
+  caseSensitive = false;
+  /** @type {((event: Event) => void) | undefined} */
+  renderCompleteHandler;
+
   /**
    * @param {Editor} editor
    */
@@ -112,11 +119,13 @@ export class SearchBar extends SearchBarData {
     // Start hidden
     this.container.style.display = `none`;
 
-    // Listen for renders so we can re-apply highlights.
+    // Listen for renders of the editor's document so we can re-apply
+    // highlights.
     // If the view mode changed since we last searched, rebuild
     // the offset map and re-run the search so highlights stay
     // correct across source ↔ writing switches.
-    this.renderCompleteHandler = () => {
+    this.renderCompleteHandler = (event) => {
+      if (event.target !== this.editor.container) return;
       if (this.visible && this.editor.viewMode !== this.searchViewMode) {
         this.onSearchChanged();
       } else {
@@ -142,7 +151,7 @@ export class SearchBar extends SearchBarData {
     this.input.select();
     // Save the current scroll position so we can restore it if
     // the search ends up with zero results.
-    this.savedScrollTop = document.getElementById(`editor-container`)?.scrollTop;
+    this.savedScrollTop = this.editor.container.parentElement?.scrollTop;
     // Re-run the search in case the view mode changed since
     // the bar was last open.
     this.onSearchChanged();
@@ -171,6 +180,48 @@ export class SearchBar extends SearchBarData {
   /** @returns {boolean} Whether the search bar is currently visible. */
   get isOpen() {
     return this.visible;
+  }
+
+  /**
+   * The search bar's state: whether it is open, the search text, whether
+   * the regular expression and match case toggles are on, where it was
+   * dragged to, and the match counter's text.
+   * @returns {SearchBarState}
+   */
+  state() {
+    const style = this.container?.style;
+    return {
+      open: !!this.visible,
+      text: this.input?.value ?? ``,
+      regex: this.useRegex,
+      caseSensitive: this.caseSensitive,
+      position: { top: style?.top ?? ``, left: style?.left ?? ``, right: style?.right ?? `` },
+      counter: this.matchCount?.textContent ?? ``,
+    };
+  }
+
+  /**
+   * Puts the search bar in a state another document's search bar was in,
+   * without running a search and without taking the keyboard focus.
+   * @param {SearchBarState | null | undefined} state
+   */
+  applyState(state) {
+    if (!state || !this.container || !this.input) return;
+    this.visible = state.open;
+    this.container.style.display = state.open ? `` : `none`;
+    this.input.value = state.text;
+    this.useRegex = state.regex;
+    this.caseSensitive = state.caseSensitive;
+    for (const button of this.container.querySelectorAll(`.search-toggle`)) {
+      const action = /** @type {HTMLElement} */ (button).dataset.action;
+      const on = action === `regex` ? state.regex : state.caseSensitive;
+      button.setAttribute(`aria-pressed`, String(on));
+      button.classList.toggle(`active`, on);
+    }
+    this.container.style.top = state.position.top;
+    this.container.style.left = state.position.left;
+    this.container.style.right = state.position.right;
+    if (this.matchCount) this.matchCount.textContent = state.counter;
   }
 
   /** Navigates to the next match. */
@@ -243,7 +294,7 @@ export class SearchBar extends SearchBarData {
     if (this.matches.length > 0) {
       this.scrollToCurrentMatch();
     } else if (this.savedScrollTop) {
-      document.getElementById(`editor-container`)?.scrollTo(0, this.savedScrollTop);
+      this.editor.container.parentElement?.scrollTo(0, this.savedScrollTop);
     }
   }
 

@@ -35,7 +35,7 @@ test(`HTML img tag renders as an img inside a paragraph in writing mode`, async 
   await loadContent(page, HTML_IMG);
   await setWritingView(page);
 
-  const img = page.locator(`#editor > p.md-paragraph[data-node-id] > img`);
+  const img = page.locator(`.editor > p.md-paragraph[data-node-id] > img`);
   await expect(img).toBeVisible();
   await expect(img).toHaveAttribute(`src`, FIXTURE_IMAGE);
   await expect(img).toHaveAttribute(`alt`, `HTML image`);
@@ -46,7 +46,7 @@ test(`HTML img class is applied to the rendered image in writing mode`, async ()
   await loadContent(page, HTML_IMG_CLASS);
   await setWritingView(page);
 
-  const img = page.locator(`#editor > p.md-paragraph > img`);
+  const img = page.locator(`.editor > p.md-paragraph > img`);
   await expect(img).toBeVisible();
   await expect(img).toHaveClass(`wide framed`);
 });
@@ -57,7 +57,7 @@ test(`the images in a line of HTML img tags all sit on the same line`, async () 
   await loadContent(page, line);
   await setWritingView(page);
 
-  const imgs = page.locator(`#editor > p.md-paragraph > img`);
+  const imgs = page.locator(`.editor > p.md-paragraph > img`);
   await expect(imgs).toHaveCount(3);
   const measured = await imgs.evaluateAll((elements) =>
     elements.map((img) => ({
@@ -74,7 +74,7 @@ test(`a div of HTML img and br tags renders as that div, holding the images and 
   await loadContent(page, `<div>${img(0)}\n${img(1)}<br>\n${img(2)}\n</div>`);
   await setWritingView(page);
 
-  const div = page.locator(`#editor > div[data-node-id]`);
+  const div = page.locator(`.editor > div[data-node-id]`);
   await expect(div).toHaveCount(1);
   expect(await div.evaluate((el) => [...el.children].map((child) => child.tagName))).toEqual([
     `IMG`,
@@ -96,7 +96,7 @@ test(`a div of HTML img tags with markdown after an empty line renders as that d
   await loadContent(page, `<div>${img}<br>\n${img}\n\n# Title\n\nParagraph\n\n</div>`);
   await setWritingView(page);
 
-  const div = page.locator(`#editor > div[data-node-id]`);
+  const div = page.locator(`.editor > div[data-node-id]`);
   await expect(div).toHaveCount(1);
   expect(await div.evaluate((el) => [...el.children].map((child) => child.tagName))).toEqual([
     `IMG`,
@@ -118,7 +118,7 @@ test(`a line of HTML img tags renders as one paragraph with every image inline`,
   await loadContent(page, line);
   await setWritingView(page);
 
-  const paragraph = page.locator(`#editor > p.md-paragraph[data-node-id]`);
+  const paragraph = page.locator(`.editor > p.md-paragraph[data-node-id]`);
   await expect(paragraph).toHaveCount(1);
   const imgs = paragraph.locator(`> img`);
   await expect(imgs).toHaveCount(3);

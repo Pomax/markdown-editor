@@ -116,13 +116,16 @@ export function selectorSteps(selector) {
 }
 
 /**
- * The steps of a locator's `hasText` and `hasNotText` options.
- * @param {{ hasText?: string | RegExp, hasNotText?: string | RegExp }} [options]
+ * The steps of a locator's `has`, `hasText` and `hasNotText` options.
+ * @param {{ has?: WebviewLocator, hasText?: string | RegExp, hasNotText?: string | RegExp }} [options]
  * @returns {any[]}
  */
 export function optionSteps(options = {}) {
   /** @type {any[]} */
   const steps = [];
+  if (options.has !== undefined) {
+    steps.push({ kind: `has`, steps: options.has.steps() });
+  }
   if (options.hasText !== undefined) {
     steps.push({ kind: `hasText`, text: textPattern(options.hasText), negate: false });
   }
@@ -303,14 +306,16 @@ export function pageHarness() {
   };
 
   /**
-   * The elements a locator's steps select, in document order.
+   * The elements a locator's steps select, in document order: in the
+   * document, or inside `root` when one is given.
    * @param {any[]} steps
+   * @param {Element} [root]
    * @returns {Element[]}
    */
-  const query = (steps) => {
+  const query = (steps, root) => {
     /** @type {Element[]} */
-    let elements = [];
-    let scoped = false;
+    let elements = root ? [root] : [];
+    let scoped = root !== undefined;
     for (const step of steps) {
       if (step.kind === `css`) {
         const relative = /^[>+~]/.test(step.selector) ? `:scope ${step.selector}` : step.selector;
@@ -328,6 +333,8 @@ export function pageHarness() {
       } else if (step.kind === `hasText`) {
         const matches = hasTextMatcher(step.text);
         elements = elements.filter((element) => matches(element) !== step.negate);
+      } else if (step.kind === `has`) {
+        elements = elements.filter((element) => query(step.steps, element).length > 0);
       } else if (step.kind === `nth`) {
         const element = elements.at(step.index);
         elements = element ? [element] : [];
@@ -560,9 +567,66 @@ export function pageHarness() {
       check();
     });
 
+  /**
+   * The element the click being sent is meant for, and whether the click
+   * reached something else.
+   * @type {{ element: Element, decided: boolean, missed: boolean } | undefined}
+   */
+  let clickTarget;
+
+  for (const type of [
+    `pointerdown`,
+    `mousedown`,
+    `pointerup`,
+    `mouseup`,
+    `click`,
+    `dblclick`,
+    `auxclick`,
+    `contextmenu`,
+  ]) {
+    window.addEventListener(
+      type,
+      (event) => {
+        if (!clickTarget) return;
+        if (!clickTarget.decided) {
+          clickTarget.decided = true;
+          const target = event.target;
+          clickTarget.missed = !(target instanceof Node && clickTarget.element.contains(target));
+        }
+        if (!clickTarget.missed) return;
+        event.stopImmediatePropagation();
+        if (!type.startsWith(`pointer`)) event.preventDefault();
+      },
+      true,
+    );
+  }
+
+  /**
+   * Has the page drop the events of the next click when they reach
+   * something other than the locator's element or what it holds, as
+   * Playwright's check of the hit target does while it clicks.
+   * @param {any[]} steps
+   */
+  const expectClickOn = (steps) => {
+    const element = single(steps);
+    clickTarget = element ? { element, decided: false, missed: false } : undefined;
+  };
+
+  /**
+   * Ends the check `expectClickOn` started.
+   * @returns {boolean} Whether the click reached something else, and was dropped.
+   */
+  const clickMissed = () => {
+    const missed = clickTarget?.missed ?? false;
+    clickTarget = undefined;
+    return missed;
+  };
+
   page.__linuxHarness = {
     seen,
     countFrameEvents,
+    expectClickOn,
+    clickMissed,
     boxScale,
     query,
     single,
@@ -744,10 +808,15 @@ export class WebviewLocator {
     return this.#page;
   }
 
+  /** @returns {any[]} The steps that select this locator's elements. */
+  steps() {
+    return this.#steps;
+  }
+
   /**
    * The elements matching a selector inside this locator's elements.
    * @param {string} selector
-   * @param {{ hasText?: string | RegExp, hasNotText?: string | RegExp }} [options]
+   * @param {{ has?: WebviewLocator, hasText?: string | RegExp, hasNotText?: string | RegExp }} [options]
    * @returns {WebviewLocator}
    */
   locator(selector, options) {
@@ -760,7 +829,7 @@ export class WebviewLocator {
 
   /**
    * This locator's elements that pass the options.
-   * @param {{ hasText?: string | RegExp, hasNotText?: string | RegExp }} options
+   * @param {{ has?: WebviewLocator, hasText?: string | RegExp, hasNotText?: string | RegExp }} options
    * @returns {WebviewLocator}
    */
   filter(options) {
@@ -886,6 +955,13 @@ export class WebviewLocator {
     );
   }
 
+  /** @returns {Promise<boolean>} Whether the checkbox or radio button is ticked. */
+  isChecked() {
+    return this.#withElement(
+      `if (!('checked' in element)) throw new Error('Not a checkbox or radio button'); return element.checked;`,
+    );
+  }
+
   /**
    * @param {string} name
    * @returns {Promise<string | null>}
@@ -992,15 +1068,38 @@ export class WebviewLocator {
   }
 
   /**
-   * Clicks the element with the real mouse.
+   * Clicks the element with the real mouse. On a page that checks click
+   * targets, a click that reaches something else, as when the layout
+   * changed between finding the point and the click arriving, is dropped
+   * by the page and made again, unless `force` is set.
    * @param {{ force?: boolean, position?: { x: number, y: number }, clickCount?: number, button?: string }} [options]
    */
   async click(options = {}) {
-    const point = await this.#actionPoint(options);
-    await this.#page.mouse.click(point.x, point.y, {
-      clickCount: options.clickCount,
-      button: options.button,
-    });
+    const checked = this.#page.checksClickTarget && !options.force;
+    const deadline = Date.now() + ACTION_TIMEOUT_MS;
+    while (true) {
+      const point = await this.#actionPoint(options);
+      if (checked) {
+        await this.#page.evaluateWithHarness(`harness.expectClickOn(${source(this.#steps)});`);
+      }
+      await this.#page.mouse.click(point.x, point.y, {
+        clickCount: options.clickCount,
+        button: options.button,
+      });
+      if (!checked) return;
+      const missed = await this.#page
+        .evaluateWithHarness(`return harness.clickMissed();`)
+        .catch((error) => {
+          if (isNavigationError(error)) return false;
+          throw error;
+        });
+      if (!missed) return;
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `timed out clicking ${this.#description}: another element received the click`,
+        );
+      }
+    }
   }
 
   /**
@@ -1125,6 +1224,13 @@ export class WebviewPage {
    */
   #offset;
 
+  /**
+   * How much of the window's client area is below the page, in CSS
+   * pixels.
+   * @type {number}
+   */
+  #below;
+
   /** @type {Map<string, Function[]>} */
   #handlers = new Map();
 
@@ -1143,14 +1249,16 @@ export class WebviewPage {
   /**
    * @param {import('./webkit-inspector.js').WebKitInspector} inspector
    * @param {import('./x11-display.js').X11Input} input
-   * @param {{ url: string, resizeWindow: (bounds: { width: number, height: number }) => Promise<unknown>, inputWaitMs?: number }} options
+   * @param {{ url: string, resizeWindow: (bounds: { width: number, height: number }) => Promise<unknown>, inputWaitMs?: number, below?: number, checksClickTarget?: boolean }} options
    */
   constructor(inspector, input, options) {
     this.#inspector = inspector;
     this.#input = input;
     this.#url = options.url;
     this.#resizeWindow = options.resizeWindow;
+    this.#below = options.below ?? 0;
     this.#inputWaitMs = options.inputWaitMs ?? INPUT_WAIT_MS;
+    this.checksClickTarget = options.checksClickTarget ?? false;
     this.keyboard = new WebviewKeyboard(this);
     this.mouse = new WebviewMouse(this);
   }
@@ -1226,7 +1334,7 @@ export class WebviewPage {
   /**
    * The elements matching a selector.
    * @param {string} selector
-   * @param {{ hasText?: string | RegExp, hasNotText?: string | RegExp }} [options]
+   * @param {{ has?: WebviewLocator, hasText?: string | RegExp, hasNotText?: string | RegExp }} [options]
    * @returns {WebviewLocator}
    */
   locator(selector, options) {
@@ -1270,15 +1378,17 @@ export class WebviewPage {
 
   /**
    * Where the page's top left corner is in the window's client area, in
-   * physical pixels: the window's height less the page's is the menu bar
-   * above the page.
+   * physical pixels: the window's height, less the page's and what is
+   * below the page, is what is above the page.
    * @returns {Promise<{ x: number, y: number }>}
    */
   async #pageOffset() {
     if (!this.#offset) {
       const state = await this.#input.run(`window`);
+      const ratio = await this.evaluate(() => window.devicePixelRatio);
       const inner = await this.evaluate(() => window.innerHeight * window.devicePixelRatio);
-      this.#offset = { x: 0, y: state.client.height - inner };
+      const below = Math.round(this.#below * ratio);
+      this.#offset = { x: 0, y: state.client.height - inner - below };
     }
     return this.#offset;
   }
@@ -1335,7 +1445,7 @@ export class WebviewPage {
    * @param {{ width: number, height: number }} size
    */
   async setViewportSize(size) {
-    const client = await this.clientPoint(size.width, size.height);
+    const client = await this.clientPoint(size.width, size.height + this.#below);
     await this.#resizeWindow({ width: client.x, height: client.y });
     await this.waitForFunction(
       (/** @type {number[]} */ [width, height]) =>

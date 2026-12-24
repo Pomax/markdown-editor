@@ -92,19 +92,30 @@ function copyAttributes(target, source) {
  * Renders the syntax tree in writing mode.
  */
 export class WritingRenderer extends WritingRendererData {
+  /** Whether the renderer is having mermaid draw the waiting diagrams. */
+  drawingMermaid = false;
+
   /**
    * @param {Editor} editor - The editor instance
    */
   constructor(editor) {
     super();
     this.editor = editor;
-    document.addEventListener(
-      `keydown`,
-      () => {
-        this.lastKeyTime = performance.now();
-      },
-      true,
-    );
+    this.noteKey = () => {
+      this.lastKeyTime = performance.now();
+    };
+    document.addEventListener(`keydown`, this.noteKey, true);
+  }
+
+  /**
+   * Stops the renderer: it no longer notes key presses, follows the sizes
+   * of the document's media, or has diagrams drawn. Call this when the
+   * renderer's document closes.
+   */
+  destroy() {
+    document.removeEventListener(`keydown`, this.noteKey, true);
+    this.mediaResizes?.disconnect();
+    this.mermaidWaits.clear();
   }
 
   /**
@@ -773,7 +784,8 @@ export class WritingRenderer extends WritingRendererData {
   /**
    * Renders again the waiting mermaid blocks of a diagram source mermaid
    * has drawn, and scrolls the view by as much as those wholly above it
-   * grew, so that what is in view stays where it is on screen.
+   * grew, less what the webview scrolled it by for them itself, so that
+   * what is in view stays where it is on screen.
    * @param {string} source
    */
   renderDrawnMermaid(source) {
@@ -787,6 +799,7 @@ export class WritingRenderer extends WritingRendererData {
       return id && tree?.findNodeById(id)?.content === source ? [id] : [];
     });
     if (ids.length === 0 || !scroller) return;
+    const scrolledTo = scroller.scrollTop;
     const before = ids.map((id) => this.elementOf(container, id)?.getBoundingClientRect());
     this.editor.renderNodes({ updated: ids });
     const viewTop = scroller.getBoundingClientRect().top;
@@ -796,6 +809,7 @@ export class WritingRenderer extends WritingRendererData {
       const now = this.elementOf(container, id)?.getBoundingClientRect();
       if (old && now && old.bottom <= viewTop) shift += now.height - old.height;
     });
+    shift -= scroller.scrollTop - scrolledTo;
     if (shift !== 0) this.shiftView(scroller, shift);
   }
 

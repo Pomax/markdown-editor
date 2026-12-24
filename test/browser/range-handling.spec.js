@@ -52,7 +52,7 @@ async function selectAll(page) {
  * @returns {Promise<string>}
  */
 async function editorText(page) {
-  return (await page.locator(`#editor`).innerText()).trim();
+  return (await page.locator(`.editor`).innerText()).trim();
 }
 
 /**
@@ -74,7 +74,7 @@ async function setCrossNodeSelection(page, startText, startOff, endText, endOff)
       const sOff = /** @type {number} */ (args[1]);
       const eText = /** @type {string} */ (args[2]);
       const eOff = /** @type {number} */ (args[3]);
-      const editor = /** @type {HTMLElement} */ (document.getElementById(`editor`));
+      const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
       const lines = editor.querySelectorAll(`[data-node-id]`);
       /** @type {Element} */
       let startEl;
@@ -111,9 +111,9 @@ async function setCrossNodeSelection(page, startText, startOff, endText, endOff)
 test.describe(`Type with selection`, () => {
   test(`typing with a selection replaces the selected text (single node)`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     // Type some text
@@ -131,9 +131,9 @@ test.describe(`Type with selection`, () => {
 
   test(`typing replaces a partial selection within a node`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await typeText(page, `abcdef`);
@@ -154,9 +154,9 @@ test.describe(`Type with selection`, () => {
 test.describe(`Backspace with selection`, () => {
   test(`backspace deletes the entire selection`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await typeText(page, `hello world`);
@@ -171,9 +171,9 @@ test.describe(`Backspace with selection`, () => {
 
   test(`backspace with partial selection deletes only selected text`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await typeText(page, `abcdef`);
@@ -195,9 +195,9 @@ test.describe(`Backspace with selection`, () => {
 test.describe(`Delete with selection`, () => {
   test(`delete key removes the entire selection`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await typeText(page, `hello world`);
@@ -213,9 +213,9 @@ test.describe(`Delete with selection`, () => {
 test.describe(`Enter with selection`, () => {
   test(`enter replaces selection and splits at cursor`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await typeText(page, `abcdef`);
@@ -247,9 +247,9 @@ test.describe(`Enter with selection`, () => {
 test.describe(`Ctrl+A context-restricted select-all`, () => {
   test(`Ctrl+A selects only the current paragraph, not the whole document`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     // Create two paragraphs
@@ -272,9 +272,9 @@ test.describe(`Ctrl+A context-restricted select-all`, () => {
 
   test(`Ctrl+A on a heading selects only the heading content`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     // Create a heading
@@ -297,7 +297,7 @@ test.describe(`Ctrl+A context-restricted select-all`, () => {
   test(`Ctrl+A then type replaces the entire node content`, async ({ page }) => {
     await page.goto(baseURL);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await editor.waitFor();
     await clickInEditor(page, editor);
 
@@ -312,7 +312,7 @@ test.describe(`Ctrl+A context-restricted select-all`, () => {
   test(`Ctrl+A then delete empties the node`, async ({ page }) => {
     await page.goto(baseURL);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await editor.waitFor();
     await clickInEditor(page, editor);
 
@@ -328,9 +328,9 @@ test.describe(`Ctrl+A context-restricted select-all`, () => {
 test.describe(`Cross-node selection deletion`, () => {
   test(`selecting across two paragraphs and deleting merges them`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     // Create two paragraphs: "first" and "second"
@@ -350,9 +350,9 @@ test.describe(`Cross-node selection deletion`, () => {
 
   test(`typing with cross-node selection replaces all selected content`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     // Create two paragraphs: "alpha" and "beta"
@@ -374,9 +374,9 @@ test.describe(`Cross-node selection deletion`, () => {
 test.describe(`Paste with selection`, () => {
   test(`pasting with a selection replaces the selected text`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await typeText(page, `hello world`);
@@ -410,9 +410,9 @@ test.describe(`Paste with selection`, () => {
 test.describe(`Cut`, () => {
   test(`cut removes selected text and puts it on clipboard`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await typeText(page, `hello world`);
@@ -428,7 +428,7 @@ test.describe(`Cut`, () => {
 
     // "world" should be gone — read via evaluate to preserve trailing space
     let content = await page.evaluate(
-      () => document.querySelector(`#editor [data-node-id]`)?.textContent ?? ``,
+      () => document.querySelector(`.editor [data-node-id]`)?.textContent ?? ``,
     );
     expect(content).toBe(`hello `);
 
@@ -444,7 +444,7 @@ test.describe(`Cut`, () => {
 test.describe(`Writing-view copy`, () => {
   test(`cross-node copy produces markdown with block prefixes`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
     // Load multi-node content: heading + paragraph
     await page.evaluate(() => {
@@ -479,7 +479,7 @@ test.describe(`Writing-view copy`, () => {
 
   test(`single-node copy in heading preserves # prefix`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
     await page.evaluate(() => {
       /** @type {any} */ (window).editorAPI.setContent(`# heading`);
@@ -506,7 +506,7 @@ test.describe(`Writing-view copy`, () => {
 
   test(`copy repairs sliced HTML inline tags`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
     await page.evaluate(() => {
       /** @type {any} */ (window).editorAPI.setContent(`and <strong>inline</strong> html`);
@@ -540,7 +540,7 @@ test.describe(`Writing-view copy`, () => {
 test.describe(`Writing-view cut`, () => {
   test(`cross-node cut copies markdown and removes content`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
     // Load: heading + paragraph + another paragraph
     await page.evaluate(() => {
@@ -602,9 +602,9 @@ test.describe(`Writing-view cut`, () => {
 test.describe(`Undo after range operations`, () => {
   test(`undo restores content after select-all and type`, async ({ page }) => {
     await page.goto(baseURL);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await typeText(page, `original`);

@@ -117,6 +117,9 @@ const MOD_KEY = isMac ? `cmd` : `ctrl`;
  * A modal dialog for editing application preferences.
  */
 export class PreferencesModal extends PreferencesModalData {
+  /** @type {boolean} */
+  built = false;
+
   /**
    * @param {AppSettings} [settings] - The app's settings, shared with the rest of the page
    */

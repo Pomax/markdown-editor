@@ -24,7 +24,7 @@
     "start": "tauri dev",
     "test:cleanup": "rm -rf test-results",
     "test:integration": "node scripts/build-test-app.js && node scripts/test-integration.js",
-    "test:real-input": "node scripts/build-test-app.js && node scripts/build-win-runner.js && playwright test --config playwright.real-input.config.js",
+    "test:real-input": "node scripts/build-test-app.js && node scripts/build-input-runner.js && playwright test --config playwright.real-input.config.js",
     "test:rust": "node scripts/test-rust.js",
     "test:unit": "node --test \"test/unit/**/*.test.js\"",
     "test": "npm run lint && npm run test:unit && npm run test:rust && npm run test:integration && npm run test:cleanup",
@@ -39,27 +39,27 @@
   "author": "",
   "license": "CC0-1.0",
   "devDependencies": {
-    "@biomejs/biome": "^1.5.0",
+    "@biomejs/biome": "^2.6.11",
     "@codemirror/lang-css": "^6.3.1",
-    "@playwright/test": "^1.64.1",
-    "@tauri-apps/cli": "^2",
-    "@types/node": "^22",
+    "@playwright/test": "^1.66.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
     "codemirror": "^6.0.2",
     "esbuild": "^0.28.2",
-    "eslint": "^10.0.3",
-    "jsdom": "^28.1.0",
+    "eslint": "^10.17.0",
+    "jsdom": "^31.3.0",
     "katex": "^0.19.1",
-    "lucide-static": "^0.563.0",
+    "lucide-static": "^1.94.0",
     "mermaid": "^12.4.1",
-    "typescript": "^5.3.0"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "ajv": "^6.14.0",
-    "minimatch": "^10.2.4",
+    "minimatch": "^11.0.19",
     "tar": "^7.5.8",
     "yauzl": "^3.4.0"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   }
 }

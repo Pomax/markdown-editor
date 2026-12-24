@@ -32,7 +32,7 @@ test(`loading a document that ends in </details> appends an empty paragraph`, as
   // We can't rely on getContent() because an empty paragraph serialises
   // to nothing, so instead check the DOM: the last top-level [data-node-id]
   // should be an empty paragraph, not the html-block.
-  const lastLine = page.locator(`#editor > [data-node-id]`).last();
+  const lastLine = page.locator(`.editor > [data-node-id]`).last();
   const classList = await lastLine.evaluate((el) => [...el.classList]);
   expect(classList).not.toContain(`html-element`);
 

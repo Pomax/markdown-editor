@@ -48,7 +48,7 @@ test.beforeEach(async () => {
  * @returns {Promise<string>}
  */
 async function getTextareaValue(pg) {
-  return pg.locator(`#editor.source-view-v2 textarea`).inputValue();
+  return pg.locator(`.editor.source-view-v2 textarea`).inputValue();
 }
 
 /**
@@ -58,7 +58,7 @@ async function getTextareaValue(pg) {
  */
 async function collectNodeIds(pg) {
   return pg.evaluate(() => {
-    const nodes = document.querySelectorAll(`#editor [data-node-id]`);
+    const nodes = document.querySelectorAll(`.editor [data-node-id]`);
     return Array.from(nodes).map((el) => el.getAttribute(`data-node-id`) ?? ``);
   });
 }
@@ -77,7 +77,7 @@ test.describe(`Source textarea content`, () => {
     await loadContent(page, readmeContent);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await expect(textarea).toBeAttached();
 
     const value = await getTextareaValue(page);
@@ -94,7 +94,7 @@ test.describe(`Source textarea content`, () => {
     await loadContent(page, `hello world`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     // Move cursor to end and type
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
@@ -120,7 +120,7 @@ test.describe(`Source round-trip without edits`, () => {
     await setWritingView(page);
 
     // Wait for render to settle.
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
     const markdownAfter = await getEditorMarkdown(page);
@@ -133,7 +133,7 @@ test.describe(`Source round-trip with edits`, () => {
     await loadContent(page, `hello world`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     // Select "hello" and replace it
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(0, 5));
@@ -142,7 +142,7 @@ test.describe(`Source round-trip with edits`, () => {
 
     await setWritingView(page);
 
-    const text = await page.locator(`#editor [data-node-id]`).first().innerText();
+    const text = await page.locator(`.editor [data-node-id]`).first().innerText();
     expect(text).toBe(`goodbye world`);
   });
 
@@ -150,7 +150,7 @@ test.describe(`Source round-trip with edits`, () => {
     await loadContent(page, `first paragraph`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     // Move to end and add a new paragraph
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
@@ -160,10 +160,10 @@ test.describe(`Source round-trip with edits`, () => {
     await page.waitForTimeout(200);
 
     await setWritingView(page);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
-    const nodes = page.locator(`#editor [data-node-id]`);
+    const nodes = page.locator(`.editor [data-node-id]`);
     // Should have at least 2 content nodes (original + new)
     const count = await nodes.count();
     expect(count).toBeGreaterThanOrEqual(2);
@@ -180,7 +180,7 @@ test.describe(`Source round-trip with edits`, () => {
     await loadContent(page, readmeContent);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
 
     // Replace the text of the README's first node
@@ -200,10 +200,10 @@ test.describe(`Source round-trip with edits`, () => {
     await page.waitForTimeout(200);
 
     await setWritingView(page);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
-    const firstNode = await page.locator(`#editor [data-node-id]`).first().innerText();
+    const firstNode = await page.locator(`.editor [data-node-id]`).first().innerText();
     expect(firstNode).toContain(`Edited text`);
   });
 });
@@ -211,7 +211,7 @@ test.describe(`Source round-trip with edits`, () => {
 test.describe(`Source tree identity preservation`, () => {
   test(`unchanged nodes keep their data-node-id after a no-edit round-trip`, async () => {
     await loadContent(page, readmeContent);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
     // Collect node IDs in writing view before the round-trip.
@@ -221,7 +221,7 @@ test.describe(`Source tree identity preservation`, () => {
     await setSourceView(page);
     // No edits.
     await setWritingView(page);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
     const idsAfter = await collectNodeIds(page);
@@ -234,7 +234,7 @@ test.describe(`Source tree identity preservation`, () => {
 
   test(`unchanged nodes keep their IDs when only one node is edited`, async () => {
     await loadContent(page, `first paragraph\n\nsecond paragraph\n\nthird paragraph`);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
     const idsBefore = await collectNodeIds(page);
@@ -243,7 +243,7 @@ test.describe(`Source tree identity preservation`, () => {
     await setSourceView(page);
 
     // Edit only the second paragraph
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     const value = await getTextareaValue(page);
     const secondIdx = value.indexOf(`second paragraph`);
@@ -256,7 +256,7 @@ test.describe(`Source tree identity preservation`, () => {
     await page.waitForTimeout(200);
 
     await setWritingView(page);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
     const idsAfter = await collectNodeIds(page);
@@ -266,13 +266,13 @@ test.describe(`Source tree identity preservation`, () => {
     expect(idsAfter).toContain(idsBefore[2]);
 
     // The second paragraph was edited, so its content should reflect that.
-    const secondNode = await page.locator(`#editor [data-node-id]`).nth(1).innerText();
+    const secondNode = await page.locator(`.editor [data-node-id]`).nth(1).innerText();
     expect(secondNode).toBe(`modified paragraph`);
   });
 
   test(`README round-trip preserves most node IDs after a small edit`, async () => {
     await loadContent(page, readmeContent);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
     const idsBefore = await collectNodeIds(page);
@@ -280,7 +280,7 @@ test.describe(`Source tree identity preservation`, () => {
     await setSourceView(page);
 
     // Make a small edit: append text at the very end
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
       el.setSelectionRange(el.value.length, el.value.length);
@@ -289,7 +289,7 @@ test.describe(`Source tree identity preservation`, () => {
     await page.waitForTimeout(200);
 
     await setWritingView(page);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await page.waitForTimeout(300);
 
     const idsAfter = await collectNodeIds(page);

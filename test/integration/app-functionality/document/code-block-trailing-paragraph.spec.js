@@ -39,7 +39,7 @@ test(`typing in the phantom paragraph promotes it to a real tree node`, async ()
   await setWritingView(page);
 
   // Click the phantom to place the cursor there.
-  const phantom = page.locator(`#editor > [data-is-phantom]`);
+  const phantom = page.locator(`.editor > [data-is-phantom]`);
   await clickInEditor(page, phantom);
   await page.waitForTimeout(200);
 
@@ -47,7 +47,7 @@ test(`typing in the phantom paragraph promotes it to a real tree node`, async ()
   await page.waitForTimeout(200);
 
   // The phantom should no longer exist — it was promoted to a real node.
-  await expect(page.locator(`#editor > [data-is-phantom]`)).toHaveCount(0);
+  await expect(page.locator(`.editor > [data-is-phantom]`)).toHaveCount(0);
 
   const content = await page.evaluate(() => window.editorAPI?.getContent());
   expect(content).toContain(`New content after code block`);

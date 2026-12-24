@@ -35,10 +35,10 @@ test.afterAll(async () => {
 test.describe(`Code-block early conversion — writing view`, () => {
   test(`typing \`\`\` + Enter creates an empty code block`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\`\`\``);
@@ -53,10 +53,10 @@ test.describe(`Code-block early conversion — writing view`, () => {
 
   test(`typing \`\`\`js + Enter creates a code block with language`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\`\`\`js`);
@@ -71,10 +71,10 @@ test.describe(`Code-block early conversion — writing view`, () => {
 
   test(`typing \`\`\`\` + Enter creates a code block with fenceCount 4`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\`\`\`\``);
@@ -89,10 +89,10 @@ test.describe(`Code-block early conversion — writing view`, () => {
 
   test(`typing \`\`\`\`\`\`js + Enter creates a code block with fenceCount 6 and language`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\`\`\`\`\`\`js`);
@@ -107,10 +107,10 @@ test.describe(`Code-block early conversion — writing view`, () => {
 
   test(`Enter inside a code block inserts a newline`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\`\`\``);
@@ -128,10 +128,10 @@ test.describe(`Code-block early conversion — writing view`, () => {
 
   test(`backtick fence text is not converted until Enter`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor);
 
     await page.keyboard.type(`\`\`\``);

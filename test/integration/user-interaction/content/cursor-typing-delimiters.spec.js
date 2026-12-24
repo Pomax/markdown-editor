@@ -50,7 +50,7 @@ async function typeAndGetCursor(pg, text) {
   await setWritingView(pg);
 
   // Click the editor to focus it.
-  const editor = pg.locator(`#editor`);
+  const editor = pg.locator(`.editor`);
   await editor.click();
   await pg.waitForTimeout(100);
 
@@ -158,7 +158,7 @@ test(`typing **** is treated as plain text`, async () => {
 test(`typing after closing ** produces plain text, not bold`, async () => {
   await loadContent(page, ``);
   await setWritingView(page);
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await editor.click();
   await page.waitForTimeout(100);
 
@@ -173,7 +173,7 @@ test(`typing after closing ** produces plain text, not bold`, async () => {
   await page.waitForTimeout(100);
 
   await setSourceView(page);
-  const srcText = await page.locator(`#editor textarea`).inputValue();
+  const srcText = await page.locator(`.editor textarea`).inputValue();
   expect(srcText).toMatch(/\*\*bold\*\* after/);
 });
 
@@ -208,6 +208,6 @@ test(`typing "this &larr; a" shows an arrow with the caret after what was typed`
   await expect.poll(() => app.clipboard.readText()).toBe(`this ← a`);
 
   await setSourceView(page);
-  const srcText = await page.locator(`#editor textarea`).inputValue();
+  const srcText = await page.locator(`.editor textarea`).inputValue();
   expect(srcText).toContain(`this &larr; a`);
 });

@@ -1,7 +1,9 @@
 /**
  * @fileoverview Integration tests for the window's size and position: the
  * starting size with no saved bounds, the bounds saved for a window closed
- * where it started, the minimum size, the bounds saved after a move and a
+ * where it started, the sizes the page gets while the window is resized,
+ * the minimum size, the height the page gets on macOS when it asks for
+ * one, the bounds saved after a move and a
  * resize, and the bounds and maximized state restored on the next launch.
  * The window stays hidden throughout, except on Linux, where it shows on a
  * virtual display of its own, so a maximized window there fills the work
@@ -19,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, projectRoot } from '../../test-utils.js';
+import { closeApp, launchApp, pageMisfit, projectRoot } from '../../test-utils.js';
 
 /** Whether the test window shows: on Linux only, on a virtual display of its own. */
 const SHOWN = process.platform === `linux`;
@@ -150,6 +152,23 @@ test(`with no saved bounds the window starts with a 1216 wide page, 1131 high, k
   }
 });
 
+test(`on macOS, with no saved bounds the window starts inside the part of the screen the menu bar and the Dock leave free`, async () => {
+  test.skip(process.platform !== `darwin`, `the window's AppKit frame is read on macOS only`);
+  await clearSettings();
+  const { app } = await launchMeasured();
+  try {
+    /** @type {{ frame: { x: number, y: number, width: number, height: number }, visible: { x: number, y: number, width: number, height: number } }} */
+    const { frame, visible } = await app.input(`placement`, []);
+    const report = JSON.stringify({ frame, visible });
+    expect(frame.x, report).toBeGreaterThanOrEqual(visible.x);
+    expect(frame.y, report).toBeGreaterThanOrEqual(visible.y);
+    expect(frame.x + frame.width, report).toBeLessThanOrEqual(visible.x + visible.width);
+    expect(frame.y + frame.height, report).toBeLessThanOrEqual(visible.y + visible.height);
+  } finally {
+    await closeApp(app);
+  }
+});
+
 test(`a window closed where it started saves the bounds it started with`, async () => {
   await clearSettings();
   const first = await launchMeasured();
@@ -162,6 +181,35 @@ test(`a window closed where it started saves the bounds it started with`, async 
     expect(saved.height).toBe(Math.min(WINDOW_HEIGHT, Math.round(workArea.height)));
   } finally {
     await closeApp(second.app);
+  }
+});
+
+test(`while the window is resized, the page gets no size but the one between the bars`, async () => {
+  await clearSettings();
+  const { app, page } = await launchMeasured();
+  try {
+    const start = await windowState(app);
+    await page.evaluate(() => {
+      /** @type {any} */ (window).__sizes = [];
+      window.addEventListener(`resize`, () =>
+        /** @type {any} */ (window).__sizes.push(`${window.innerWidth} x ${window.innerHeight}`),
+      );
+    });
+    /** @type {string[]} */
+    const settled = [];
+    for (let step = 1; step <= 5; step++) {
+      const height = start.height - 10 * step;
+      await app.setWindowBounds({ width: start.width, height });
+      await expect.poll(async () => (await windowState(app)).height).toBe(height);
+      await expect.poll(async () => (await pageMisfit(app, page)).height).toBeLessThanOrEqual(1);
+      settled.push(await page.evaluate(() => `${window.innerWidth} x ${window.innerHeight}`));
+    }
+    const seen = await page.evaluate(() => /** @type {any} */ (window).__sizes);
+    expect(seen.filter((/** @type {string} */ size) => !settled.includes(size))).toEqual([]);
+    await app.setWindowBounds({ width: start.width, height: start.height });
+    await expect.poll(async () => (await windowState(app)).height).toBe(start.height);
+  } finally {
+    await closeApp(app);
   }
 });
 
@@ -192,6 +240,26 @@ test(`the window keeps at least a ${MIN_PAGE_WIDTH} wide page and ${MIN_WINDOW_H
     await app.setWindowBounds({ width: 400, height: 300 });
     await expect.poll(async () => (await windowState(app)).height).toBe(MIN_WINDOW_HEIGHT);
     expect((await windowState(app)).innerWidth).toBeGreaterThanOrEqual(MIN_PAGE_WIDTH);
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test(`on macOS the page gets the height it asks for, also when it asks with the viewport it had in a larger window`, async () => {
+  test.skip(process.platform !== `darwin`, `macOS only`);
+  const { app, page } = await launchMeasured();
+  try {
+    const asked = await page.evaluate(() => {
+      const height = window.innerHeight + 100;
+      /** @type {any} */ (window).pageToBackendBridge.setWindowMinimum(
+        window.innerWidth,
+        height,
+        window.innerWidth + 500,
+        window.innerHeight + 500,
+      );
+      return height;
+    });
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(asked);
   } finally {
     await closeApp(app);
   }

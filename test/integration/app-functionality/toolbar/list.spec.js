@@ -50,7 +50,7 @@ test(`clicking bullet list button converts paragraph to unordered list item`, as
   await setWritingView(page);
 
   // Click on the first paragraph to focus it
-  const firstLine = page.locator(`#editor [data-node-id]`, { hasText: `First paragraph` }).first();
+  const firstLine = page.locator(`.editor [data-node-id]`, { hasText: `First paragraph` }).first();
   await firstLine.click();
   await page.waitForTimeout(200);
 
@@ -71,7 +71,7 @@ test(`clicking numbered list button converts paragraph to ordered list item`, as
   await setWritingView(page);
 
   // Click on the first paragraph to focus it
-  const firstLine = page.locator(`#editor [data-node-id]`, { hasText: `First paragraph` }).first();
+  const firstLine = page.locator(`.editor [data-node-id]`, { hasText: `First paragraph` }).first();
   await firstLine.click();
   await page.waitForTimeout(200);
 
@@ -90,7 +90,7 @@ test(`clicking bullet list button on bullet list item toggles back to paragraph`
   await loadContent(page, `- Existing bullet item\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Existing bullet item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Existing bullet item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -108,7 +108,7 @@ test(`clicking numbered list button on bullet list item switches to ordered`, as
   await loadContent(page, `- Bullet item\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Bullet item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Bullet item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -126,7 +126,7 @@ test(`Enter key in a list item creates a new list item`, async () => {
   await loadContent(page, `- First item\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `First item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `First item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -152,7 +152,7 @@ test(`Enter on empty list item exits the list to a paragraph`, async () => {
   await setWritingView(page);
 
   // Click on the empty list item (second line)
-  const lines = page.locator(`#editor [data-node-id]`);
+  const lines = page.locator(`.editor [data-node-id]`);
   await lines.nth(1).click();
   await page.waitForTimeout(200);
 
@@ -172,7 +172,7 @@ test(`heading button on list item converts to heading`, async () => {
   await loadContent(page, `- Item before\n- Target item\n- Item after\n`);
   await setWritingView(page);
 
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Target item` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Target item` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -232,7 +232,7 @@ test(`Enter in ordered list creates an item, and every item is written as 1.`, a
   await setWritingView(page);
 
   // Click on the first ordered item
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `First` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `First` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -260,7 +260,7 @@ test(`toggling off a list item converts the entire contiguous list to paragraphs
   await setWritingView(page);
 
   // Click on the middle item
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Beta` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Beta` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -283,7 +283,7 @@ test(`switching list type converts the entire contiguous list`, async () => {
   await setWritingView(page);
 
   // Click on the first item
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Alpha` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Alpha` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -306,7 +306,7 @@ test(`removing a middle ordered item leaves the remaining items written as 1.`, 
   await setWritingView(page);
 
   // Click on Beta to focus it
-  const line = page.locator(`#editor [data-node-id]`, { hasText: `Beta` }).first();
+  const line = page.locator(`.editor [data-node-id]`, { hasText: `Beta` }).first();
   await line.click();
   await page.waitForTimeout(200);
 
@@ -367,7 +367,7 @@ test(`pasting multi-line markdown with list items creates correct nodes`, async 
   await setSourceView(page);
 
   // Focus the textarea
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.click();
   await page.waitForTimeout(200);
 
@@ -388,7 +388,7 @@ test(`pasting multi-line markdown with CRLF line endings parses correctly`, asyn
   await loadContent(page, `\n`);
   await setSourceView(page);
 
-  const textarea = page.locator(`#editor textarea`);
+  const textarea = page.locator(`.editor textarea`);
   await textarea.click();
   await page.waitForTimeout(200);
 

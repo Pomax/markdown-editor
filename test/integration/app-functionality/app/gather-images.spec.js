@@ -21,7 +21,7 @@ let page;
 
 test.beforeAll(async () => {
   ({ app, page } = await launchApp());
-  await page.waitForSelector(`#editor`);
+  await page.waitForSelector(`.editor`);
 });
 
 test.afterAll(async () => {

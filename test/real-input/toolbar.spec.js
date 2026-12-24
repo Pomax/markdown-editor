@@ -6,14 +6,24 @@
  * dragging the window's corner in with the real mouse stops where the
  * toolbar still fits. With the toolbar hidden the corner drags in further,
  * and dragging the edge of the table of contents out stops where the
- * toolbar still fits.
+ * toolbar still fits. While the corner is dragged out and back in, the
+ * window shows no black fields.
  */
 
 import { expect, test } from '@playwright/test';
 import { closeApp, expectToolbarToFit, launchApp, loadContent } from '../integration/test-utils.js';
-import { clickElement, clientPoint, runner } from './runner.js';
+import {
+  HAS_RUNNER,
+  NO_RUNNER,
+  clickElement,
+  clientPoint,
+  expectNoBlackFieldWhileDragging,
+  lookAtTheResult,
+  runner,
+  screenshotTheResult,
+} from './runner.js';
 
-test.skip(process.platform !== `win32`, `the Windows runner sends input on Windows only`);
+test.skip(!HAS_RUNNER, NO_RUNNER);
 
 /** @type {import('../integration/tauri-app.js').TauriApp} */
 let app;
@@ -24,6 +34,9 @@ let page;
 test.beforeAll(async () => {
   ({ app, page } = await launchApp([], { visible: true }));
 });
+
+test.afterEach(screenshotTheResult(() => app));
+test.afterEach(lookAtTheResult);
 
 test.afterAll(async () => {
   await closeApp(app);
@@ -92,7 +105,7 @@ for (const position of POSITIONS) {
   test(`with the toolbar at the ${position}, a real click on the Bold button bolds the selected word`, async () => {
     await setToolbarPreferences({ visible: true, position });
     await loadContent(page, `word`);
-    await clickElement(app, page.locator(`#editor [data-node-id]`).first());
+    await clickElement(app, page.locator(`.editor [data-node-id]`).first());
     runner(`keys`, app.pid, `Home`, `Shift+End`);
     await clickElement(app, page.locator(`[data-button-id="bold"]`));
     await expect.poll(async () => (await content()).trimEnd()).toBe(`**word**`);
@@ -155,5 +168,19 @@ test(`dragging the edge of the table of contents out with the real mouse stops w
     await app.setWindowBounds({ width: start.width, height: start.height });
     const grip = await clientPoint(handle);
     runner(`drag`, app.pid, grip.x, grip.y, first.x, first.y);
+  }
+});
+
+test(`while the window's corner is dragged out and back in with the real mouse, the window shows no black fields`, async () => {
+  const start = await app.windowState();
+  try {
+    const small = await dragCornerIn();
+    const corner = { x: small.width + 3, y: small.height + 3 };
+    expectNoBlackFieldWhileDragging(app, corner, { x: corner.x + 200, y: corner.y + 150 });
+    await expect.poll(() => runner(`window`, app.pid).client.width).toBeGreaterThan(small.width);
+    const large = runner(`window`, app.pid).client;
+    expectNoBlackFieldWhileDragging(app, { x: large.width + 3, y: large.height + 3 }, corner);
+  } finally {
+    await app.setWindowBounds({ width: start.width, height: start.height });
   }
 });

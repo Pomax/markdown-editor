@@ -4,13 +4,22 @@
  * ticked by default, which show the section numbers of the headings in
  * writing view and of the table of contents, and the View menu items that
  * show or hide those numbers without changing the settings. What the View
- * menu chose wins over the settings until the next start.
+ * menu chose wins over the settings until the next start, also for a
+ * document opened after it chose.
  */
 
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { closeApp, launchApp, loadContent, projectRoot, setWritingView } from '../../test-utils.js';
+import {
+  closeApp,
+  launchApp,
+  loadContent,
+  newDocument,
+  projectRoot,
+  SHOWN_DOCUMENT,
+  setWritingView,
+} from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
@@ -51,7 +60,7 @@ async function numberingItems() {
  */
 function tocNumbers() {
   return page
-    .locator(`#toc-sidebar .toc-link`)
+    .locator(`.toc-sidebar .toc-link`)
     .evaluateAll((links) =>
       links.map((link) => /** @type {HTMLElement} */ (link).dataset.number ?? ``),
     );
@@ -71,7 +80,7 @@ function beforeContent(locator) {
  * @returns {Promise<boolean>}
  */
 async function tocNumberShows() {
-  const content = await beforeContent(page.locator(`#toc-sidebar .toc-link`, { hasText: `First` }));
+  const content = await beforeContent(page.locator(`.toc-sidebar .toc-link`, { hasText: `First` }));
   return content !== `none` && content !== `normal`;
 }
 
@@ -80,7 +89,7 @@ async function tocNumberShows() {
  * @returns {Promise<boolean>}
  */
 async function headingNumberShows() {
-  const content = await beforeContent(page.locator(`#editor h3`, { hasText: `Inner` }));
+  const content = await beforeContent(page.locator(`.editor h3`, { hasText: `Inner` }));
   return content.includes(`counter(h3)`);
 }
 
@@ -124,9 +133,9 @@ test(`by default the headings and the ToC show their section numbers, the ToC's 
   await expect.poll(tocNumbers).toEqual([``, `1`, `1.1`, `2`, `2.1`, `2.1.1`]);
   expect(await tocNumberShows()).toBe(true);
   expect(
-    await beforeContent(page.locator(`#toc-sidebar .toc-link`, { hasText: `First` })),
+    await beforeContent(page.locator(`.toc-sidebar .toc-link`, { hasText: `First` })),
   ).toContain(`) `);
-  expect(await beforeContent(page.locator(`#editor h3`, { hasText: `Inner` }))).toContain(
+  expect(await beforeContent(page.locator(`.editor h3`, { hasText: `Inner` }))).toContain(
     `counter(h2)`,
   );
   expect(await headingNumberShows()).toBe(true);
@@ -191,4 +200,15 @@ test(`what the View menu chose is not kept for the next start`, async () => {
   await setWritingView(page);
   await expect.poll(headingNumberShows).toBe(true);
   await expect.poll(numberingItems).toEqual([`Hide ToC numbering`, `Hide section numbering`]);
+});
+
+test(`a document opened after Hide ToC numbering was picked in the View menu has no numbers in its table of contents`, async () => {
+  await app.menu.click([`View`, `Hide ToC numbering`]);
+  await expect.poll(numberingItems).toEqual([`Show ToC numbering`, `Hide section numbering`]);
+  await newDocument(app);
+  await loadContent(page, DOCUMENT);
+  const link = page.locator(`${SHOWN_DOCUMENT} .toc-sidebar .toc-link`, { hasText: `First` });
+  await expect(link).toHaveCount(1);
+  expect(await link.evaluate((element) => element.dataset.number)).toBe(`1`);
+  expect(await beforeContent(link)).toBe(`none`);
 });

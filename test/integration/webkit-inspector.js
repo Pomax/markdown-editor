@@ -19,6 +19,22 @@ function delay(ms) {
 }
 
 /**
+ * The URL and WebSocket path of every page whose URL ends in `urlSuffix`,
+ * from the inspector server's HTML list of pages, in the order listed.
+ * @param {string} listing - The HTML the server answers `/` with.
+ * @param {string} urlSuffix
+ * @returns {{ url: string, path: string }[]}
+ */
+export function listedPages(listing, urlSuffix) {
+  const rows = listing.matchAll(
+    /<div class="targeturl">([^<]*)<\/div>.*?'(\/socket\/\d+\/\d+\/WebPage)'/gs,
+  );
+  return [...rows]
+    .filter(([, url]) => url.endsWith(urlSuffix))
+    .map(([, url, path]) => ({ url, path }));
+}
+
+/**
  * The URL and WebSocket path of the page whose URL ends in `urlSuffix`,
  * from the inspector server's HTML list of pages, or undefined while it
  * is not listed.
@@ -27,13 +43,7 @@ function delay(ms) {
  * @returns {{ url: string, path: string } | undefined}
  */
 export function listedPage(listing, urlSuffix) {
-  const rows = listing.matchAll(
-    /<div class="targeturl">([^<]*)<\/div>.*?'(\/socket\/\d+\/\d+\/WebPage)'/gs,
-  );
-  for (const [, url, path] of rows) {
-    if (url.endsWith(urlSuffix)) return { url, path };
-  }
-  return undefined;
+  return listedPages(listing, urlSuffix)[0];
 }
 
 /**
@@ -80,6 +90,13 @@ export class WebKitInspector {
   url;
 
   /**
+   * The page's WebSocket path, as the server listed it, which no other
+   * page has.
+   * @type {string}
+   */
+  path = ``;
+
+  /**
    * @param {WebSocket} socket - An open socket to the page.
    * @param {string} url - The page's URL, as the server listed it.
    */
@@ -109,30 +126,52 @@ export class WebKitInspector {
   static async connect(port, urlSuffix, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const listing = await fetch(`http://127.0.0.1:${port}/`)
-        .then((response) => response.text())
-        .catch(() => ``);
-      const page = listedPage(listing, urlSuffix);
-      if (page) {
-        const socket = new WebSocket(`ws://127.0.0.1:${port}${page.path}`);
-        await new Promise((resolve, reject) => {
-          socket.addEventListener(`open`, resolve, { once: true });
-          socket.addEventListener(`error`, () => reject(new Error(`inspector socket failed`)), {
-            once: true,
-          });
-        });
-        const inspector = new WebKitInspector(socket, page.url);
-        await Promise.race([
-          inspector.#targetReady,
-          delay(Math.max(deadline - Date.now(), 0)).then(() => {
-            throw new Error(`the inspector announced no page target`);
-          }),
-        ]);
-        return inspector;
-      }
+      const [page] = await WebKitInspector.listed(port, urlSuffix);
+      if (page) return WebKitInspector.open(port, page, Math.max(deadline - Date.now(), 0));
       await delay(100);
     }
     throw new Error(`the inspector on port ${port} did not list a page ending in ${urlSuffix}`);
+  }
+
+  /**
+   * The pages the inspector server on the port lists now whose URL ends in
+   * `urlSuffix`, or none while the server does not answer.
+   * @param {number} port
+   * @param {string} urlSuffix
+   * @returns {Promise<{ url: string, path: string }[]>}
+   */
+  static async listed(port, urlSuffix) {
+    const listing = await fetch(`http://127.0.0.1:${port}/`)
+      .then((response) => response.text())
+      .catch(() => ``);
+    return listedPages(listing, urlSuffix);
+  }
+
+  /**
+   * Connects to a page the inspector server on the port lists, and waits
+   * until the server has announced the page's target.
+   * @param {number} port
+   * @param {{ url: string, path: string }} page
+   * @param {number} timeoutMs
+   * @returns {Promise<WebKitInspector>}
+   */
+  static async open(port, page, timeoutMs) {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}${page.path}`);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener(`open`, resolve, { once: true });
+      socket.addEventListener(`error`, () => reject(new Error(`inspector socket failed`)), {
+        once: true,
+      });
+    });
+    const inspector = new WebKitInspector(socket, page.url);
+    inspector.path = page.path;
+    await Promise.race([
+      inspector.#targetReady,
+      delay(timeoutMs).then(() => {
+        throw new Error(`the inspector announced no page target`);
+      }),
+    ]);
+    return inspector;
   }
 
   /**

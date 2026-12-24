@@ -54,7 +54,7 @@ test.beforeEach(async () => {
  * @returns {Promise<string>}
  */
 async function getTextareaValue() {
-  return page.locator(`#editor.source-view-v2 textarea`).inputValue();
+  return page.locator(`.editor.source-view-v2 textarea`).inputValue();
 }
 
 /**
@@ -70,7 +70,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `make this bold`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 9));
     await page.keyboard.press(`${MOD}+b`);
@@ -84,7 +84,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `make this italic`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 9));
     await page.keyboard.press(`${MOD}+i`);
@@ -98,7 +98,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `make this code`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 9));
     await page.keyboard.press(`${MOD}+\``);
@@ -112,7 +112,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `bold this word`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(7, 7));
     await page.keyboard.press(`${MOD}+b`);
@@ -126,7 +126,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `plain paragraph`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
     await page.keyboard.press(`${MOD}+Alt+1`);
@@ -140,7 +140,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `## a heading`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 5));
     await page.keyboard.press(`${MOD}+Alt+0`);
@@ -154,7 +154,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `a quote`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
     await page.keyboard.press(`${MOD}+Shift+q`);
@@ -168,7 +168,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `a quote`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
     await page.keyboard.press(`Tab`);
@@ -182,7 +182,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `a quote`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
     await page.keyboard.press(`Shift+Tab`);
@@ -196,7 +196,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `strike this out`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(7, 11));
     await page.keyboard.press(`${MOD}+-`);
@@ -210,7 +210,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `H2O`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(1, 2));
     await page.keyboard.press(`${MOD}+Shift+ArrowDown`);
@@ -224,7 +224,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `x2`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(1, 2));
     await page.keyboard.press(`${MOD}+Shift+ArrowUp`);
@@ -238,7 +238,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `a list item`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
     await page.keyboard.press(`${MOD}+Shift+b`);
@@ -252,7 +252,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `a numbered item`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
     await page.keyboard.press(`${MOD}+Shift+n`);
@@ -266,7 +266,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `a task`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(2, 2));
     await page.keyboard.press(`${MOD}+Shift+x`);
@@ -280,7 +280,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some text`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await page.keyboard.press(`${MOD}+Shift+i`);
     await page.waitForTimeout(200);
@@ -296,7 +296,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some text`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await page.keyboard.press(`${MOD}+Shift+t`);
     await page.waitForTimeout(200);
@@ -312,7 +312,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some text`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await page.keyboard.press(`${MOD}+k`);
     await page.waitForTimeout(200);
@@ -328,7 +328,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `click here please`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(8, 8));
     await page.keyboard.press(`${MOD}+k`);
@@ -348,7 +348,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `click here please`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(8, 8));
     await page.keyboard.press(`${MOD}+k`);
@@ -367,7 +367,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `click here please`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 10));
     await page.keyboard.press(`${MOD}+k`);
@@ -386,7 +386,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `hello  world`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     // Place cursor on the second space (between the two spaces)
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 6));
@@ -406,7 +406,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `click here please`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 10));
     await page.keyboard.press(`${MOD}+k`);
@@ -425,7 +425,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some **bold** text`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(8, 8));
     await page.keyboard.press(`${MOD}+b`);
@@ -439,7 +439,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some *italic* text`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(7, 7));
     await page.keyboard.press(`${MOD}+i`);
@@ -453,7 +453,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some ~~struck~~ text`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(9, 9));
     await page.keyboard.press(`${MOD}+-`);
@@ -467,7 +467,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some \`code\` text`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(7, 7));
     await page.keyboard.press(`${MOD}+\``);
@@ -481,7 +481,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `italic this word`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(9, 9));
     await page.keyboard.press(`${MOD}+i`);
@@ -500,7 +500,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `x squared`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
     await page.keyboard.press(`${MOD}+Shift+ArrowUp`);
@@ -519,7 +519,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `H2O`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(1, 1));
     await page.keyboard.press(`${MOD}+Shift+ArrowDown`);
@@ -538,7 +538,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `x<sup>2</sup> is`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 6));
     await page.keyboard.press(`${MOD}+Shift+ArrowUp`);
@@ -552,7 +552,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `H<sub>2</sub>O`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 6));
     await page.keyboard.press(`${MOD}+Shift+ArrowDown`);
@@ -566,7 +566,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `H<sub>2</sub>O`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 7));
     await page.keyboard.press(`${MOD}+Shift+ArrowUp`);
@@ -580,7 +580,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `x<sup>2</sup>`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(6, 7));
     await page.keyboard.press(`${MOD}+Shift+ArrowDown`);
@@ -594,7 +594,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some code`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
     await page.keyboard.press(`${MOD}+Shift+c`);
@@ -608,7 +608,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `- item\n  - nested item`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) =>
       el.setSelectionRange(12, 12),
@@ -624,7 +624,7 @@ test.describe(`Source hotkey formatting`, () => {
     await loadContent(page, `some text`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(7, 7));
     await page.keyboard.press(`${MOD}+Shift+ArrowDown`);
@@ -648,13 +648,13 @@ test.describe(`Source hotkey formatting`, () => {
 test.describe(`Undo across views`, () => {
   test(`Ctrl+Z in source view undoes text typed in writing view`, async () => {
     await loadContent(page, `start`);
-    await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
     await page.keyboard.press(END);
     await page.keyboard.type(` more`);
     await expect.poll(getEditorContent).toBe(`start more\n`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await page.keyboard.press(`${MOD}+z`);
 
@@ -665,13 +665,13 @@ test.describe(`Undo across views`, () => {
     await loadContent(page, `start`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 5));
     await page.keyboard.type(` more`);
     await expect.poll(getTextareaValue).toBe(`start more\n`);
     await setWritingView(page);
-    const paragraph = page.locator(`#editor [data-node-id]`).first();
+    const paragraph = page.locator(`.editor [data-node-id]`).first();
     await paragraph.waitFor();
     await clickInEditor(page, paragraph);
     await page.keyboard.press(`${MOD}+z`);
@@ -683,7 +683,7 @@ test.describe(`Undo across views`, () => {
     await loadContent(page, `start`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 5));
     await page.keyboard.type(` more`);
@@ -697,7 +697,7 @@ test.describe(`Undo across views`, () => {
     await loadContent(page, `one three`);
     await setSourceView(page);
 
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
     await page.keyboard.type(` two`);
@@ -802,7 +802,7 @@ test.describe(`Shortcuts are exact, by the character and whatever its case`, () 
    */
   async function putCaretInParagraph() {
     await loadContent(page, `first`);
-    await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
     await page.keyboard.press(HOME);
     await page.keyboard.press(`ArrowRight`);
     await page.keyboard.press(`ArrowRight`);
@@ -864,7 +864,7 @@ test.describe(`Shortcuts are exact, by the character and whatever its case`, () 
 
   test(`Ctrl+A selects the block, whatever the case of the A`, async () => {
     await loadContent(page, `first\n\nsecond`);
-    await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
     await pressLetterInOtherCase(page, { letter: `A`, shift: false });
     await expect
       .poll(() => page.evaluate(() => window.getSelection()?.toString().trim()))
@@ -901,7 +901,7 @@ test.describe(`Undo and redo by the redo setting`, () => {
    * @param {typeof REDO_SETTINGS[number]} setting
    */
   async function expectUndoAndRedoIn(view, setting) {
-    const textarea = page.locator(`#editor.source-view-v2 textarea`);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
     const read = () =>
       view === `writing`
         ? page.evaluate(() => window.editorAPI?.getContent() ?? ``)
@@ -909,7 +909,7 @@ test.describe(`Undo and redo by the redo setting`, () => {
     await setWritingView(page);
     await loadContent(page, `start`);
     if (view === `writing`) {
-      await clickInEditor(page, page.locator(`#editor [data-node-id]`).first());
+      await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
       await page.keyboard.press(END);
     } else {
       await setSourceView(page);

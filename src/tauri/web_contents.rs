@@ -2,11 +2,14 @@
 //! evaluated in it.
 //!
 //! Tauri's JS `listen` registers asynchronously, so events and eval calls
-//! made before the bridge reports ready for the current page are held here
-//! and flushed, in order, once it does. The ready flag resets on every
-//! page load. Each eval is keyed by an id; the page posts the resolved
-//! value back and the matching pending call is resolved, and any calls
-//! still pending when the page unloads are rejected.
+//! made for a window before its bridge reports ready for its current page
+//! are held here, under that window's label, and flushed, in order, once
+//! it does. Each window has its own ready flag, which resets on every load
+//! of its page. A window whose page does not load the bridge is not
+//! registered here, and events and evals for it run at once. Each eval is
+//! keyed by an id, counted across all windows; the page posts the resolved
+//! value back and the matching pending call is resolved, and the calls of
+//! a window that are still pending when its page unloads are rejected.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -17,77 +20,115 @@ use tauri::WebviewWindow;
 /// Callback invoked with an eval's result (or an error).
 type ReplyCallback = Box<dyn FnOnce(Result<Value, String>) + Send>;
 
-/// Holds the readiness flag, the buffered events and evals, and the
-/// pending eval callbacks for one window.
+/// Holds, per window label, the readiness flag and the buffered events and
+/// evals, and the pending eval callbacks of every window, each with the
+/// label of the window it was sent to.
 pub struct WebContents {
-    ready: bool,
-    queued_emits: Vec<(String, Value)>,
-    queued_evals: Vec<(u64, String)>,
-    pending: HashMap<u64, ReplyCallback>,
+    pages: HashMap<String, Page>,
+    pending: HashMap<u64, (String, ReplyCallback)>,
     next_id: u64,
 }
 
+/// The readiness flag and the buffered events and evals of one window
+/// whose page loads the bridge.
+#[derive(Default)]
+struct Page {
+    ready: bool,
+    queued_emits: Vec<(String, Value)>,
+    queued_evals: Vec<(u64, String)>,
+}
+
 impl WebContents {
-    /// Creates an empty, not-yet-ready web contents.
+    /// Creates a web contents with no windows.
     pub fn new() -> Self {
         Self {
-            ready: false,
-            queued_emits: Vec::new(),
-            queued_evals: Vec::new(),
+            pages: HashMap::new(),
             pending: HashMap::new(),
             next_id: 1,
         }
     }
 
-    /// Marks the bridge ready and returns the buffered emits and evals to
-    /// run now, in the order they were requested.
-    pub fn set_ready(&mut self) -> (Vec<(String, Value)>, Vec<(u64, String)>) {
-        self.ready = true;
+    /// Registers a window whose page loads the bridge, not yet ready. A
+    /// label that is registered already keeps its state.
+    pub fn register(&mut self, label: &str) {
+        self.pages.entry(label.to_string()).or_default();
+    }
+
+    /// Marks a window's bridge ready and returns that window's buffered
+    /// emits and evals to run now, in the order they were requested.
+    pub fn set_ready(&mut self, label: &str) -> (Vec<(String, Value)>, Vec<(u64, String)>) {
+        let Some(page) = self.pages.get_mut(label) else {
+            return (Vec::new(), Vec::new());
+        };
+        page.ready = true;
         (
-            std::mem::take(&mut self.queued_emits),
-            std::mem::take(&mut self.queued_evals),
+            std::mem::take(&mut page.queued_emits),
+            std::mem::take(&mut page.queued_evals),
         )
     }
 
-    /// Emits an event now when ready, or queues it until then.
-    pub fn send(&mut self, event: &str, payload: Value) -> Option<(String, Value)> {
-        if self.ready {
-            Some((event.to_string(), payload))
-        } else {
-            self.queued_emits.push((event.to_string(), payload));
-            None
+    /// Whether a window's bridge has said it is ready for its current page.
+    pub fn is_ready(&self, label: &str) -> bool {
+        self.pages.get(label).is_some_and(|page| page.ready)
+    }
+
+    /// Emits an event to a window now when it is ready or has no bridge,
+    /// or queues it until the window is ready.
+    pub fn send(&mut self, label: &str, event: &str, payload: Value) -> Option<(String, Value)> {
+        match self.pages.get_mut(label) {
+            Some(page) if !page.ready => {
+                page.queued_emits.push((event.to_string(), payload));
+                None
+            }
+            _ => Some((event.to_string(), payload)),
         }
     }
 
-    /// Registers a pending eval, returning its id and, when ready, the
-    /// code to evaluate now.
-    pub fn eval(&mut self, code: &str, callback: ReplyCallback) -> (u64, Option<(u64, String)>) {
+    /// Registers a pending eval for a window, returning its id and, when
+    /// the window is ready or has no bridge, the code to evaluate now.
+    pub fn eval(
+        &mut self,
+        label: &str,
+        code: &str,
+        callback: ReplyCallback,
+    ) -> (u64, Option<(u64, String)>) {
         let id = self.next_id;
         self.next_id += 1;
-        self.pending.insert(id, callback);
-        if self.ready {
-            (id, Some((id, code.to_string())))
-        } else {
-            self.queued_evals.push((id, code.to_string()));
-            (id, None)
+        self.pending.insert(id, (label.to_string(), callback));
+        match self.pages.get_mut(label) {
+            Some(page) if !page.ready => {
+                page.queued_evals.push((id, code.to_string()));
+                (id, None)
+            }
+            _ => (id, Some((id, code.to_string()))),
         }
     }
 
     /// Resolves a pending eval by id.
     pub fn resolve(&mut self, id: u64, result: Result<Value, String>) {
-        if let Some(callback) = self.pending.remove(&id) {
+        if let Some((_, callback)) = self.pending.remove(&id) {
             callback(result);
         }
     }
 
-    /// Rejects every pending eval and clears the queues when the page
-    /// unloads.
-    pub fn on_unload(&mut self) {
-        self.ready = false;
-        self.queued_emits.clear();
-        self.queued_evals.clear();
-        for (_, callback) in self.pending.drain() {
-            callback(Err("page unloaded".to_string()));
+    /// Rejects a window's pending evals and clears its queues when its
+    /// page unloads.
+    pub fn on_unload(&mut self, label: &str) {
+        if let Some(page) = self.pages.get_mut(label) {
+            page.ready = false;
+            page.queued_emits.clear();
+            page.queued_evals.clear();
+        }
+        let ids: Vec<u64> = self
+            .pending
+            .iter()
+            .filter(|(_, (window, _))| window == label)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            if let Some((_, callback)) = self.pending.remove(&id) {
+                callback(Err("page unloaded".to_string()));
+            }
         }
     }
 }
@@ -105,8 +146,10 @@ pub fn wrap_eval(id: u64, code: &str) -> String {
     )
 }
 
-/// Evaluates code in the page and waits for its resolved value; the call is held until the bridge
-/// is ready and rejected if the page unloads first. It blocks the calling
+/// Evaluates code in the window's page and waits for its resolved value;
+/// the call is held until that window's bridge is ready, or runs at once
+/// in a window without the bridge, and is rejected if that window's page
+/// unloads first. It blocks the calling
 /// thread, so it must not run on the main thread, which delivers the
 /// page's reply.
 pub fn execute_javascript(
@@ -133,7 +176,7 @@ pub fn execute_javascript_within(
     let (_id, now) = state
         .lock()
         .expect("web contents lock")
-        .eval(code, callback);
+        .eval(window.label(), code, callback);
     if let Some((id, code)) = now {
         if let Err(error) = window.eval(wrap_eval(id, &code)) {
             state
@@ -172,19 +215,20 @@ mod tests {
     #[test]
     fn holds_messages_and_calls_until_ready_and_flushes_in_order() {
         let mut wc = WebContents::new();
+        wc.register("main");
         assert!(
-            wc.send("menu:action", json!({ "action": "first" }))
+            wc.send("main", "menu:action", json!({ "action": "first" }))
                 .is_none()
         );
         let (cb, _rx) = recorder();
-        let (_id, now) = wc.eval("code-a", cb);
+        let (_id, now) = wc.eval("main", "code-a", cb);
         assert!(now.is_none());
         assert!(
-            wc.send("menu:action", json!({ "action": "second" }))
+            wc.send("main", "menu:action", json!({ "action": "second" }))
                 .is_none()
         );
 
-        let (emits, evals) = wc.set_ready();
+        let (emits, evals) = wc.set_ready("main");
         assert_eq!(emits[0].1["action"], "first");
         assert_eq!(emits[1].1["action"], "second");
         assert_eq!(evals.len(), 1);
@@ -192,7 +236,7 @@ mod tests {
 
         // Once ready, a send is returned immediately rather than queued.
         assert!(
-            wc.send("menu:action", json!({ "action": "third" }))
+            wc.send("main", "menu:action", json!({ "action": "third" }))
                 .is_some()
         );
     }
@@ -200,11 +244,12 @@ mod tests {
     #[test]
     fn resolves_replies_by_id() {
         let mut wc = WebContents::new();
-        wc.set_ready();
+        wc.register("main");
+        wc.set_ready("main");
         let (cb1, rx1) = recorder();
         let (cb2, rx2) = recorder();
-        let (id1, _) = wc.eval("a", cb1);
-        let (id2, _) = wc.eval("b", cb2);
+        let (id1, _) = wc.eval("main", "a", cb1);
+        let (id2, _) = wc.eval("main", "b", cb2);
         assert_ne!(id1, id2);
         wc.resolve(id2, Ok(json!("two")));
         wc.resolve(id1, Ok(json!("one")));
@@ -215,11 +260,92 @@ mod tests {
     #[test]
     fn rejects_pending_calls_on_unload() {
         let mut wc = WebContents::new();
-        wc.set_ready();
+        wc.register("main");
+        wc.set_ready("main");
         let (cb, rx) = recorder();
-        wc.eval("a", cb);
-        wc.on_unload();
+        wc.eval("main", "a", cb);
+        wc.on_unload("main");
         assert!(rx.recv().unwrap().is_err());
+    }
+
+    #[test]
+    fn holds_one_windows_messages_while_another_window_is_ready() {
+        let mut wc = WebContents::new();
+        wc.register("first");
+        wc.register("second");
+        wc.set_ready("first");
+        assert!(
+            wc.send("second", "menu:action", json!({ "action": "held" }))
+                .is_none()
+        );
+        let (cb, _rx) = recorder();
+        let (_id, now) = wc.eval("second", "code-held", cb);
+        assert!(now.is_none());
+        assert!(
+            wc.send("first", "menu:action", json!({ "action": "sent" }))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn readying_one_window_flushes_only_its_own_queue() {
+        let mut wc = WebContents::new();
+        wc.register("first");
+        wc.register("second");
+        wc.send("first", "menu:action", json!({ "action": "for-first" }));
+        wc.send("second", "menu:action", json!({ "action": "for-second" }));
+        let (cb1, _rx1) = recorder();
+        let (cb2, _rx2) = recorder();
+        wc.eval("first", "code-first", cb1);
+        wc.eval("second", "code-second", cb2);
+
+        let (emits, evals) = wc.set_ready("first");
+        assert_eq!(emits.len(), 1);
+        assert_eq!(emits[0].1["action"], "for-first");
+        assert_eq!(evals.len(), 1);
+        assert_eq!(evals[0].1, "code-first");
+
+        let (emits, evals) = wc.set_ready("second");
+        assert_eq!(emits.len(), 1);
+        assert_eq!(emits[0].1["action"], "for-second");
+        assert_eq!(evals.len(), 1);
+        assert_eq!(evals[0].1, "code-second");
+    }
+
+    #[test]
+    fn unloading_one_window_rejects_only_its_own_pending_calls() {
+        let mut wc = WebContents::new();
+        wc.register("first");
+        wc.register("second");
+        wc.set_ready("first");
+        wc.set_ready("second");
+        let (cb1, rx1) = recorder();
+        let (cb2, rx2) = recorder();
+        wc.eval("first", "a", cb1);
+        let (id2, _) = wc.eval("second", "b", cb2);
+
+        wc.on_unload("first");
+        assert!(rx1.recv().unwrap().is_err());
+        assert!(rx2.try_recv().is_err());
+
+        wc.resolve(id2, Ok(json!("two")));
+        assert_eq!(rx2.recv().unwrap(), Ok(json!("two")));
+        assert!(
+            wc.send("second", "menu:action", json!({ "action": "sent" }))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_window_without_a_bridge_evaluates_at_once() {
+        let mut wc = WebContents::new();
+        wc.register("first");
+        let (cb, _rx) = recorder();
+        let (id, now) = wc.eval("no-bridge", "code", cb);
+        assert_eq!(now, Some((id, "code".to_string())));
+        let (emits, evals) = wc.set_ready("first");
+        assert!(emits.is_empty());
+        assert!(evals.is_empty());
     }
 
     #[test]

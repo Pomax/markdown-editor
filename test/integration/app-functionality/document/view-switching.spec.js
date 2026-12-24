@@ -30,7 +30,7 @@ const longDocument = [
 async function caretIsInView() {
   return page.evaluate(() => {
     const selection = window.getSelection();
-    const scroller = document.getElementById(`editor-container`);
+    const scroller = document.querySelector(`.editor-container`);
     if (!selection || selection.rangeCount === 0 || !scroller) return false;
     const node = selection.getRangeAt(0).startContainer;
     const element = node instanceof Element ? node : node.parentElement;
@@ -59,7 +59,7 @@ test(`switching to source does not scroll a short document`, async () => {
   await loadContent(page, ``);
   await setWritingView(page);
 
-  const editor = page.locator(`#editor`);
+  const editor = page.locator(`.editor`);
   await editor.click();
   await page.waitForTimeout(100);
 
@@ -73,13 +73,13 @@ test(`switching to source does not scroll a short document`, async () => {
   await page.waitForTimeout(100);
 
   const scrollTopBefore = await page.evaluate(() => {
-    return document.getElementById(`editor-container`)?.scrollTop ?? 0;
+    return document.querySelector(`.editor-container`)?.scrollTop ?? 0;
   });
 
   await setSourceView(page);
 
   const scrollTopAfter = await page.evaluate(() => {
-    return document.getElementById(`editor-container`)?.scrollTop ?? 0;
+    return document.querySelector(`.editor-container`)?.scrollTop ?? 0;
   });
 
   expect(scrollTopAfter, `switching to source should not change scroll position`).toBe(

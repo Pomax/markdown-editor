@@ -29,18 +29,21 @@ test.afterAll(async () => {
 
 test(`the WebView2 settings the app does not use are turned off`, async () => {
   test.skip(process.platform !== `win32`, `WebView2 is the webview on Windows only`);
-  const settings = await app.webviewSettings();
-  expect(settings).toMatchObject({
-    statusBar: false,
-    browserAcceleratorKeys: false,
-    zoomControl: false,
-    pinchZoom: false,
-    swipeNavigation: false,
-    generalAutofill: false,
-    passwordAutosave: false,
-    defaultScriptDialogs: false,
-    trackingPrevention: `none`,
-  });
+  // Autofill is a setting of the profile, which each new window turns on
+  // until its own settings turn it off again.
+  await expect
+    .poll(() => app.webviewSettings())
+    .toMatchObject({
+      statusBar: false,
+      browserAcceleratorKeys: false,
+      zoomControl: false,
+      pinchZoom: false,
+      swipeNavigation: false,
+      generalAutofill: false,
+      passwordAutosave: false,
+      defaultScriptDialogs: false,
+      trackingPrevention: `none`,
+    });
 });
 
 test(`WebView2 raises its context menu requests, which the app answers itself`, async () => {

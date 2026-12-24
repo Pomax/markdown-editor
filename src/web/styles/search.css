@@ -1,6 +1,6 @@
 .search-bar {
     position: absolute;
-    top: var(--toolbar-height);
+    top: 0;
     right: var(--spacing-md);
     background-color: var(--color-bg-secondary);
     border: var(--border);

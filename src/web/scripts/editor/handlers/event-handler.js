@@ -35,6 +35,13 @@ function comesAfter(earlier, later) {
  * Handles non-editing DOM events for the editor.
  */
 export class EventHandler extends EventHandlerData {
+  /** @type {boolean} */
+  blurredByModal = false;
+  /** @type {boolean} */
+  blurredByEditor = false;
+  /** @type {boolean} */
+  blurPending = false;
+
   /**
    * @param {Editor} editor
    */
@@ -341,14 +348,12 @@ export class EventHandler extends EventHandlerData {
             return pageToBackendBridge.openUrl(href);
           }
 
-          // relative markdown links open as new tabs, if not already open
+          // relative markdown links open as new tabs, if not already open,
+          // which the backend does
           if (href.endsWith(`.md`) || href.endsWith(`.markdown`)) {
             const documentPath = this.editor.currentFilePath;
             if (!documentPath) return;
-            const result = await pageToBackendBridge.loadRelativeDocument(documentPath, href);
-            if (result.success) {
-              document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-            }
+            await pageToBackendBridge.loadRelativeDocument(documentPath, href);
           }
         } else if (node) {
           this.editor.linkHelper.openLinkModalForNode(node, anchor);
@@ -440,10 +445,7 @@ export class EventHandler extends EventHandlerData {
       event.preventDefault();
       for (const file of markdownFiles) {
         const filePath = pageToBackendBridge.getPathForFile(file) ?? file.name;
-        const result = await pageToBackendBridge.loadFilePath(filePath);
-        if (result?.success) {
-          document.dispatchEvent(new CustomEvent(`file:loaded`, { detail: result }));
-        }
+        await pageToBackendBridge.loadFilePath(filePath);
       }
       return;
     }
@@ -554,13 +556,6 @@ export class EventHandler extends EventHandlerData {
     // can be seamlessly restored when the modal closes.
     if (related?.closest?.(`dialog`)) {
       this.blurredByModal = true;
-      return;
-    }
-
-    // When focus moves to a toolbar button (e.g. the view-mode toggle)
-    // or the tab bar, preserve the tree cursor so the toolbar action
-    // or tab-switch logic can operate on the correct cursor position.
-    if (related?.closest?.(`#toolbar-container`) || related?.closest?.(`#tab-bar`)) {
       return;
     }
 

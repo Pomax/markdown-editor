@@ -84,7 +84,7 @@ test.describe(`Mermaid blocks in the writing view`, () => {
     await setWritingView(served.page);
     await loadContent(served.page, `\`\`\`js\nx\n\`\`\`\n\nafter`);
 
-    const editor = served.page.locator(`#editor`);
+    const editor = served.page.locator(`.editor`);
     await clickInEditor(served.page, editor.locator(`.md-paragraph`, { hasText: `after` }));
     await expect(editor.locator(`.md-code-block code`)).toBeVisible();
 
@@ -100,7 +100,7 @@ test.describe(`Mermaid blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\`\`\`mermaid\n${GRAPH}\n\`\`\`\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
 
     await expect(editor.locator(`.md-code-block .md-mermaid svg`)).toBeVisible();
@@ -133,7 +133,7 @@ test.describe(`Mermaid blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\`\`\`mermaid\n${GRAPH}\n\`\`\`\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
     const diagram = editor.locator(`.md-code-block .md-mermaid svg`);
     await expect(diagram).toBeVisible();
@@ -155,7 +155,7 @@ test.describe(`Mermaid blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\`\`\`mermaid\nnot a diagram\n\`\`\`\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
 
     await expect(editor.locator(`.md-code-block .md-mermaid`)).toHaveText(
@@ -175,7 +175,7 @@ test.describe(`Mermaid blocks in the writing view`, () => {
       expect(await served.page.evaluate(() => `mermaid` in window)).toBe(false);
       await countDrawnMermaidRenders(served.page);
       await loadContent(served.page, manyDiagrams(`Before`));
-      await expect(served.page.locator(`#editor .md-mermaid svg`)).toHaveCount(DIAGRAMS, {
+      await expect(served.page.locator(`.editor .md-mermaid svg`)).toHaveCount(DIAGRAMS, {
         timeout: 15_000,
       });
       expect(await drawnMermaidRenders(served.page)).toBeLessThanOrEqual(DIAGRAMS);
@@ -192,11 +192,11 @@ test.describe(`Mermaid blocks in the writing view`, () => {
     try {
       await setWritingView(served.page);
       await loadContent(served.page, `start\n\n\`\`\`mermaid\n${GRAPH}\n\`\`\``);
-      await expect(served.page.locator(`#editor .md-mermaid svg`)).toHaveCount(1);
+      await expect(served.page.locator(`.editor .md-mermaid svg`)).toHaveCount(1);
       expect(await served.page.evaluate(() => `mermaid` in window)).toBe(true);
       await countDrawnMermaidRenders(served.page);
       await loadContent(served.page, manyDiagrams(`After`));
-      await expect(served.page.locator(`#editor .md-mermaid svg`)).toHaveCount(DIAGRAMS, {
+      await expect(served.page.locator(`.editor .md-mermaid svg`)).toHaveCount(DIAGRAMS, {
         timeout: 15_000,
       });
       expect(await drawnMermaidRenders(served.page)).toBeLessThanOrEqual(DIAGRAMS);

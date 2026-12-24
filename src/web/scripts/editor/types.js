@@ -22,11 +22,12 @@
  * @typedef {import('./content-types/table/table-modal.js').TableModal} TableModal
  * @typedef {import('../utility/toolbar/toolbar-button.js').ToolbarButton} ToolbarButton
  * @typedef {import('../utility/toolbar/toolbar.js').Toolbar} Toolbar
+ * @typedef {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} StyleEditorWindow
  * @typedef {import('../utility/search/search-bar.js').SearchBar} SearchBar
  * @typedef {import('../utility/toc/toc.js').TableOfContents} TableOfContents
- * @typedef {import('../utility/tab-bar/tab-bar.js').TabBar} TabBar
  * @typedef {import('./handlers/menu-handler.js').MenuHandler} MenuHandler
  * @typedef {import('./handlers/keyboard-handler.js').KeyboardHandler} KeyboardHandler
+ * @typedef {import('../presentation-layer.js').PresentationLayer} PresentationLayer
  */
 
 /**
@@ -110,8 +111,6 @@ export class SourceRendererV2Data {
   mirrorDirty = false;
   /** @type {string} */
   originalMarkdown = ``;
-  /** @type {string} */
-  lastValue = ``;
 }
 
 export class EventHandlerData {
@@ -124,13 +123,7 @@ export class EventHandlerData {
   /** @type {CodeLanguageModal | undefined} */
   codeLanguageModal;
   /** @type {boolean} */
-  blurredByModal = false;
-  /** @type {boolean} */
-  blurredByEditor = false;
-  /** @type {boolean} */
   pointerIsDown = false;
-  /** @type {boolean} */
-  blurPending = false;
 }
 
 export class KeyboardHandlerData {
@@ -145,8 +138,11 @@ export class KeyboardHandlerData {
 export class MenuHandlerData {
   /** @type {Editor} */
   editor;
-  /** @type {Toolbar} */
-  toolbar;
+  /**
+   * The app, for what it does when the view mode changes.
+   * @type {{ setViewMode: () => void }}
+   */
+  app;
   /** @type {function | undefined} */
   cleanupMenuListener;
 }
@@ -192,15 +188,11 @@ export class TableManagerData {
 export class LinkHelperData {
   /** @type {Editor} */
   editor;
-  /** @type {LinkModal} */
-  linkModal;
 }
 
 export class ImageHelperData {
   /** @type {Editor} */
   editor;
-  /** @type {ImageModal} */
-  imageModal;
 }
 
 export class TreeFormatterData {
@@ -224,8 +216,6 @@ export class EditOperationsData {
 
 export class ToolbarData {
   /** @type {HTMLElement} */
-  container;
-  /** @type {HTMLElement} */
   documentArea;
   /** @type {Editor} */
   editor;
@@ -233,16 +223,8 @@ export class ToolbarData {
   toolbarElement;
   /** @type {ToolbarButton[]} */
   buttons = [];
-  /** @type {HTMLButtonElement} */
-  viewModeToggle;
-  /** @type {HTMLButtonElement} */
-  editStyleButton;
-  /** @type {import('../utility/style-editor/style-editor-window.js').StyleEditorWindow} */
-  styleEditor;
-  /** @type {LinkModal} */
-  linkModal;
-  /** @type {TableModal} */
-  tableModal;
+  /** @type {EventListener} */
+  selectionHandler;
   /** @type {ButtonConfig[]} */
   buttonConfigs;
 }
@@ -250,7 +232,7 @@ export class ToolbarData {
 export class ToolbarButtonData {
   /** @type {ButtonConfig} */
   config;
-  /** @type {function(ButtonConfig): void} */
+  /** @type {(config: ButtonConfig) => void} */
   onClick;
   /** @type {HTMLButtonElement} */
   element;
@@ -270,10 +252,6 @@ export class SearchBarData {
   /** @type {HTMLElement} */
   matchCount;
   /** @type {boolean} */
-  useRegex = false;
-  /** @type {boolean} */
-  caseSensitive = false;
-  /** @type {boolean} */
   visible = false;
   /** @type {SearchMatch[]} */
   matches = [];
@@ -287,8 +265,6 @@ export class SearchBarData {
   searchViewMode;
   /** @type {number|undefined} */
   savedScrollTop = undefined;
-  /** @type {(() => void) | undefined} */
-  renderCompleteHandler;
 }
 
 export class TableOfContentsData {
@@ -314,14 +290,13 @@ export class TableOfContentsData {
    */
   nodesChanged = false;
   /**
-   * The outline last built for each editor container, with the heading
-   * each of its nodes is under and the headings it was built from, as
-   * JSON.
-   * @type {WeakMap<HTMLElement, { outline: Element, nodeToHeadingId: Map<string, string>, headings: string }>}
+   * The headings the outline was built from, as JSON.
+   * @type {string | undefined}
    */
-  outlines = new WeakMap();
+  headings;
   /**
-   * The editor container the observer watches.
+   * The page of the document the table of contents is of, which the
+   * observer watches.
    * @type {HTMLElement | undefined}
    */
   observed;
@@ -333,29 +308,10 @@ export class TableOfContentsData {
   programmaticScroll = false;
 }
 
-export class TabBarData {
-  /** @type {HTMLElement} */
-  container;
-  /** @type {TabInfo[]} */
-  tabs = [];
-  /** @type {string} */
-  activeTabId;
-  /** @type {(tabId: string) => void} */
-  onTabSelect;
-  /** @type {(tabId: string) => void} */
-  onTabClose;
-  /** @type {() => void} */
-  onTabsReordered;
-  /** @type {{ tabId: string, startX: number, moved: boolean, from: number, target: number, dx: number, slots: { left: number, width: number }[], settling?: boolean, timer?: ReturnType<typeof setTimeout> } | undefined} */
-  drag;
-}
-
 export class BaseModalData {
   /** @type {HTMLDialogElement | undefined} */
   dialog;
-  /** @type {boolean} */
-  built = false;
-  /** @type {function(any=): void} */
+  /** @type {(value?: any) => void} */
   resolve = () => {};
   /** @type {HTMLElement | undefined} */
   previousFocus;
@@ -364,15 +320,11 @@ export class BaseModalData {
 export class WordCountModalData {
   /** @type {HTMLDialogElement | undefined} */
   dialog;
-  /** @type {boolean} */
-  built = false;
 }
 
 export class PreferencesModalData {
   /** @type {HTMLDialogElement | undefined} */
   dialog;
-  /** @type {boolean} */
-  built = false;
   /** @type {boolean} */
   linkTopBottom = false;
   /** @type {boolean} */
@@ -382,40 +334,31 @@ export class PreferencesModalData {
 }
 
 export class AppData {
-  /** @type {Editor} */
-  editor;
-  /** @type {Toolbar} */
-  toolbar;
   /** @type {MenuHandler} */
   menuHandler;
   /** @type {KeyboardHandler} */
   keyboardHandler;
   /** @type {SearchBar} */
   searchBar;
-  /** @type {TableOfContents} */
-  toc;
-  /** @type {TabBar} */
-  tabBar;
-  /** @type {Map<string, DocumentState>} */
-  documentStates = new Map();
-  /** @type {Map<string, HTMLElement>} */
-  tabContainers = new Map();
-  /** @type {Promise<void>} */
-  fileActions = Promise.resolve();
-  /** @type {HTMLElement} */
-  scrollContainer;
-  /** @type {number} */
-  tabCounter = 0;
+  /**
+   * The presentation layer of the page's document.
+   * @type {PresentationLayer | undefined}
+   */
+  shownLayer;
+  /**
+   * Watches each document's document area and button bar for the smallest
+   * size the window may have.
+   * @type {ResizeObserver | undefined}
+   */
+  windowMinimum;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   cursorDebounce;
-  /** Whether the open files are to be sent once the page has been drawn. */
-  notifyScheduled = false;
   /**
-   * Whether the View menu chose to show the numbers of a numbering
-   * setting, by setting key, which wins over the setting.
-   * @type {Record<string, boolean>}
+   * Whether the table of contents and the headings show their section
+   * numbers, as the backend last said.
+   * @type {{ toc: boolean, sections: boolean }}
    */
-  numberingChoices = {};
+  numbering = { toc: true, sections: true };
 }
 
 export class WritingRendererData {
@@ -426,10 +369,13 @@ export class WritingRendererData {
    * @type {Set<string>}
    */
   mermaidWaits = new Set();
-  /** Whether the renderer is having mermaid draw the waiting diagrams. */
-  drawingMermaid = false;
   /** When the last key was pressed, as `performance.now()` gives it. */
   lastKeyTime = Number.NEGATIVE_INFINITY;
+  /**
+   * Notes the time of a key press in `lastKeyTime`.
+   * @type {EventListener}
+   */
+  noteKey = () => {};
   /**
    * The height each top-level block holding an image, video, audio or
    * iframe had when last measured.
@@ -459,6 +405,4 @@ export class UndoManagerData {
   redoStack = [];
   /** @type {number} */
   batchTimeout = 300;
-  /** @type {number} */
-  lastChangeTime = 0;
 }

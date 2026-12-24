@@ -54,6 +54,12 @@ function generateNodeId() {
  */
 export class SyntaxNode {
   /**
+   * Parent node reference.
+   * @type {SyntaxNode | undefined}
+   */
+  parent;
+
+  /**
    * @param {string} type - The node type (heading1-6, paragraph, etc.)
    * @param {string} content - The text content of the node
    */
@@ -84,12 +90,6 @@ export class SyntaxNode {
      * @type {SyntaxNode[]}
      */
     this.children = [];
-
-    /**
-     * Parent node reference.
-     * @type {SyntaxNode | undefined}
-     */
-    this.parent;
 
     /**
      * Additional attributes for the node.

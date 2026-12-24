@@ -18,6 +18,13 @@
 //! portal's ScreenCast stream. The desktop asks the user once to allow
 //! both, and the token it answers with is kept next to the runner.
 //!
+//! Run as `serve native <socket>`, it serves an app that runs on that
+//! desktop as a user runs it, which on a Wayland desktop has no X window to
+//! find: see `x11-runner/native.rs`, which has that mode's commands. A
+//! runner started with the socket's path in `REAL_INPUT_RUNNER` hands its
+//! command to the serving one. Run as `portal`, it only opens the portal
+//! session, so the desktop asks what it has to ask before any test runs.
+//!
 //! Commands, where `<pid>` names the process's main window, and
 //! `<pid>:<title>` its window with that title:
 //! - `window <pid>`: the window's title, whether it is mapped and has the
@@ -40,10 +47,24 @@
 //! caller can wait until the page has seen every release; the other input
 //! commands answer `true`.
 
+// A runner with a warning does not build, so no test runs on code that
+// warns.
+#![deny(warnings)]
+
 #[cfg(target_os = "linux")]
-use serde_json::{Value, json};
+use serde_json::Value;
+
 #[cfg(target_os = "linux")]
-use std::io::{BufRead, Write};
+#[path = "x11-runner/mouse.rs"]
+mod mouse;
+
+#[cfg(target_os = "linux")]
+#[path = "x11-runner/native.rs"]
+mod native;
+
+#[cfg(target_os = "linux")]
+#[path = "x11-runner/picture.rs"]
+mod picture;
 
 #[cfg(target_os = "linux")]
 #[path = "x11-runner/portal.rs"]
@@ -52,6 +73,13 @@ mod portal;
 #[cfg(target_os = "linux")]
 #[path = "x11-runner/screen.rs"]
 mod screen;
+
+#[cfg(target_os = "linux")]
+#[path = "x11-runner/wire.rs"]
+mod wire;
+
+#[cfg(target_os = "linux")]
+use wire::serve;
 
 /// A place on the screen: its left and top edges, and its size.
 #[cfg(target_os = "linux")]
@@ -226,37 +254,23 @@ fn main() {
         }
         return;
     }
-    match run(&args) {
+    let outcome = match args.as_slice() {
+        [serve, mode, socket] if serve == "serve" && mode == "native" => open_portal()
+            .and_then(|portal| native::serve(std::path::Path::new(socket), portal))
+            .map(|()| Value::Null),
+        [only] if only == "portal" => open_portal().map(|_| Value::Bool(true)),
+        _ => match std::env::var_os(native::SOCKET_VARIABLE) {
+            Some(socket) => native::forward(std::path::Path::new(&socket), &args),
+            None => run(&args),
+        },
+    };
+    match outcome {
         Ok(answer) => println!("{answer}"),
         Err(message) => {
             eprintln!("{message}");
             std::process::exit(1);
         }
     }
-}
-
-/// Runs the commands that arrive on `input` until it ends, each a line
-/// holding the JSON array of one run's arguments, and answers each with a
-/// line on `output`: `{"ok": answer}`, or `{"error": message}`.
-#[cfg(target_os = "linux")]
-fn serve(
-    input: impl BufRead,
-    mut output: impl Write,
-    run: impl Fn(&[String]) -> Result<Value, String>,
-) -> std::io::Result<()> {
-    for line in input.lines() {
-        let line = line?;
-        let answer = match serde_json::from_str::<Vec<String>>(&line) {
-            Ok(args) => match run(&args) {
-                Ok(answer) => json!({ "ok": answer }),
-                Err(message) => json!({ "error": message }),
-            },
-            Err(error) => json!({ "error": format!("{line:?} is not a command: {error}") }),
-        };
-        writeln!(output, "{answer}")?;
-        output.flush()?;
-    }
-    Ok(())
 }
 
 /// Runs one command.

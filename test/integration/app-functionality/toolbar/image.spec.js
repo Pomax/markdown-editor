@@ -64,7 +64,7 @@ test(`inserting an image via the modal creates a paragraph holding the image`, a
   await expect(dialog).not.toBeVisible();
 
   // Verify the image was put in a paragraph in the editor
-  const image = page.locator(`#editor p.md-paragraph img[alt="Test Image"]`);
+  const image = page.locator(`.editor p.md-paragraph img[alt="Test Image"]`);
   await expect(image).toHaveCount(1);
 
   // Verify the markdown content includes the image syntax
@@ -79,11 +79,11 @@ test(`clicking image button on existing image opens edit modal with pre-filled d
   await page.evaluate((content) => {
     window.editorAPI?.setContent(content);
   }, `some text\n\n![Test Image](test-image.png)`);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`.editor [data-node-id]`);
   await setWritingView(page);
 
   // Click on the first paragraph (safe), then arrow down to the image line.
-  const firstLine = page.locator(`#editor [data-node-id]`).first();
+  const firstLine = page.locator(`.editor [data-node-id]`).first();
   await clickInEditor(page, firstLine);
   await page.keyboard.press(`ArrowDown`);
   await page.waitForTimeout(100);

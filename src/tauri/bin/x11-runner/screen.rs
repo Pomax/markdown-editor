@@ -41,6 +41,18 @@ fn stream(portal: &Portal) -> Result<(OwnedFd, String), String> {
 
 /// One picture of the whole monitor, written as a PNG.
 pub fn frame(portal: &Portal, to: &Path) -> Result<(), String> {
+    take(portal, to, "pngenc")
+}
+
+/// One picture of the whole monitor, written as its bare RGBA bytes, row
+/// after row: quicker to take and to read back than a PNG.
+pub fn raw_frame(portal: &Portal, to: &Path) -> Result<(), String> {
+    take(portal, to, "video/x-raw,format=RGBA")
+}
+
+/// One picture of the whole monitor, written to a file as the last step of
+/// GStreamer's pipeline makes it.
+fn take(portal: &Portal, to: &Path, written_as: &str) -> Result<(), String> {
     if let Some(parent) = to.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -53,7 +65,7 @@ pub fn frame(portal: &Portal, to: &Path) -> Result<(), String> {
             &format!("path={}", portal.node()),
             "num-buffers=1",
         ])
-        .args(["!", "videoconvert", "!", "pngenc", "!", "filesink"])
+        .args(["!", "videoconvert", "!", written_as, "!", "filesink"])
         .arg(format!("location={}", to.display()))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -84,6 +96,38 @@ pub fn frame(portal: &Portal, to: &Path) -> Result<(), String> {
             Err(e) => return Err(format!("waiting for the screen's reader: {e}")),
         }
     }
+}
+
+/// How many pictures of the screen a recording has to the second.
+pub const RECORDED_EACH_SECOND: u32 = 10;
+
+/// Starts recording the whole monitor to a video file, ten pictures to the
+/// second, until the returned reader is told to stop with an interrupt,
+/// which has it finish the file.
+pub fn record(portal: &Portal, to: &Path) -> Result<std::process::Child, String> {
+    if let Some(parent) = to.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let (fd, source) = stream(portal)?;
+    let reader = Command::new("gst-launch-1.0")
+        .args(["-q", "-e"])
+        .args([
+            "pipewiresrc",
+            &source,
+            &format!("path={}", portal.node()),
+            "do-timestamp=true",
+        ])
+        .args(["!", "videorate", "!"])
+        .arg(format!("video/x-raw,framerate={RECORDED_EACH_SECOND}/1"))
+        .args(["!", "videoconvert", "!", "jpegenc", "quality=95"])
+        .args(["!", "matroskamux", "!", "filesink"])
+        .arg(format!("location={}", to.display()))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("running gst-launch-1.0, which reads the screen: {e}"))?;
+    drop(fd);
+    Ok(reader)
 }
 
 /// Where a part of the desktop is in a picture of the monitor, in the

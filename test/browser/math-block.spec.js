@@ -43,7 +43,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\\[\n\\frac{\\pi}{2}\n\\]\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
 
     await expect(editor.locator(`.md-math-block .katex .mfrac`)).toBeVisible();
@@ -54,7 +54,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\\[\n\\text{CatmullRom}(t) = 1\n\\]\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
 
     const drawn = await editor.locator(`.md-math-block .katex-html`).evaluate(async (html) => {
@@ -90,7 +90,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\\[\nx\n\\]\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
 
     const offset = await editor.locator(`.md-math-block .katex-display`).evaluate((box) => {
@@ -109,7 +109,7 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\`\`\`\ncode\n\`\`\`\n\n\\[\nx\n\\]\n\nafter`);
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     /** @param {import('@playwright/test').Locator} block */
     const look = (block) =>
       block.evaluate((el) => {
@@ -137,7 +137,7 @@ test.describe(`Math blocks in the writing view`, () => {
       `\\[\n\\frac{1}{\n\\]\n\n\\[\n\\text{invalid Math LaTeX}\n\\]\n\n\\[\nx\n\\]\n\nafter`,
     );
 
-    const editor = page.locator(`#editor`);
+    const editor = page.locator(`.editor`);
     await clickInEditor(page, editor.locator(`.md-paragraph`, { hasText: `after` }));
 
     const maths = editor.locator(`.md-math-block .md-math`);
@@ -156,6 +156,6 @@ test.describe(`Math blocks in the writing view`, () => {
     await setWritingView(page);
     await loadContent(page, `\\[\nx\n\\]`);
 
-    await expect(page.locator(`#editor [data-is-phantom]`)).toHaveCount(1);
+    await expect(page.locator(`.editor [data-is-phantom]`)).toHaveCount(1);
   });
 });

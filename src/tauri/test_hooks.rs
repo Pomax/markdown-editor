@@ -40,6 +40,17 @@ static MESSAGE_BOX_RESPONSE: Mutex<Option<usize>> = Mutex::new(None);
 /// recorded instead of sent.
 static SENT_KEYSTROKES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The focus events the Edit Style window got, in order: whether each gave
+/// it the focus or took it away.
+static STYLE_EDITOR_FOCUS_EVENTS: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+
+/// Records a focus event of the Edit Style window.
+pub fn record_style_editor_focus(focused: bool) {
+    if let Ok(mut events) = STYLE_EDITOR_FOCUS_EVENTS.lock() {
+        events.push(focused);
+    }
+}
+
 /// Records a keystroke that would have been sent to the focused window.
 pub fn record_keystroke(keys: &str) {
     if let Ok(mut keystrokes) = SENT_KEYSTROKES.lock() {
@@ -136,8 +147,7 @@ fn devtools_open(app: &AppHandle) -> bool {
             return devtools_front_end_listed(&port);
         }
     }
-    app.get_webview_window("main")
-        .is_some_and(|window| window.is_devtools_open())
+    crate::active_document_window(app).is_some_and(|window| window.is_devtools_open())
 }
 
 /// Whether the DevTools endpoint on the port lists a target whose URL is
@@ -256,7 +266,10 @@ pub fn start(app: AppHandle) {
             let id = request.get("id").cloned().unwrap_or(Value::Null);
             let method = request.get("method").and_then(Value::as_str).unwrap_or("");
             let params = request.get("params").cloned().unwrap_or(Value::Null);
-            if matches!(method, "page.evaluate" | "input" | "windowState") {
+            if matches!(
+                method,
+                "page.evaluate" | "input" | "windowState" | "bars.pointer"
+            ) {
                 let app = app.clone();
                 let method = method.to_string();
                 std::thread::spawn(move || match waiting_hook(&app, &method, &params) {
@@ -272,27 +285,73 @@ pub fn start(app: AppHandle) {
 }
 
 /// Handles a hook that waits for the page or the main thread, which runs
-/// on a thread of its own so other hooks can be answered meanwhile.
+/// on a thread of its own so other hooks can be answered meanwhile. A
+/// script is evaluated in the window whose label is given, or with none in
+/// the active document's window.
 fn waiting_hook(app: &AppHandle, method: &str, params: &Value) -> Result<Value, String> {
     if method == "input" {
         return run_input(app, params);
     }
     if method == "windowState" {
-        return window_state_on_main_thread(app);
+        let label = params
+            .get("window")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        return window_state_on_main_thread(app, label);
     }
-    let label = params
-        .get("window")
-        .and_then(Value::as_str)
-        .unwrap_or("main");
-    let window = app
-        .get_webview_window(label)
-        .ok_or_else(|| format!("the app has no {label} window"))?;
+    if method == "bars.pointer" {
+        return bars_pointer(app, params);
+    }
+    let window = match params.get("window").and_then(Value::as_str) {
+        Some(label) => app
+            .get_webview_window(label)
+            .ok_or_else(|| format!("the app has no {label} window"))?,
+        None => crate::active_document_window(app)
+            .ok_or_else(|| "the app has no document window".to_string())?,
+    };
     let expression = params
         .get("expression")
         .and_then(Value::as_str)
         .unwrap_or("undefined");
     let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
     crate::web_contents::execute_javascript(&window, web_contents.inner(), expression)
+}
+
+/// Hands one of the app's bars what the pointer did on it, on the main
+/// thread, as the bar's own window does: `bar` is `top` or `tabs`, and
+/// `kind` is `move`, `down`, `up` or `menu` at the point `x`, `y` of the
+/// bar in CSS pixels, `leave`, `cancel`, or `scroll` by `dx` CSS pixels.
+/// Answers once the bar has taken it.
+fn bars_pointer(app: &AppHandle, params: &Value) -> Result<Value, String> {
+    use crate::app_bars::{Pointer, Which};
+    let which = match params.get("bar").and_then(Value::as_str) {
+        Some("top") => Which::Top,
+        Some("tabs") => Which::Tabs,
+        other => return Err(format!("the app has no bar {other:?}")),
+    };
+    let number = |key: &str| params.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    let (x, y) = (number("x"), number("y"));
+    let event = match params.get("kind").and_then(Value::as_str) {
+        Some("move") => Pointer::Move(x, y),
+        Some("down") => Pointer::Down(x, y),
+        Some("up") => Pointer::Up(x, y),
+        Some("menu") => Pointer::Menu(x, y),
+        Some("leave") => Pointer::Leave,
+        Some("cancel") => Pointer::Cancel,
+        Some("scroll") => Pointer::Scroll(number("dx")),
+        other => return Err(format!("the pointer does no {other:?}")),
+    };
+    let handle = app.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        crate::app_bars::pointer(&handle, which, event);
+        let _ = sender.send(());
+    })
+    .map_err(|error| error.to_string())?;
+    receiver
+        .recv()
+        .map_err(|_| "the main thread did not answer".to_string())?;
+    Ok(json!(true))
 }
 
 /// Runs one input command in the app's process.
@@ -312,8 +371,11 @@ fn run_input(_app: &AppHandle, _params: &Value) -> Result<Value, String> {
 fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
     match method {
         "windowCount" => json!(app.webview_windows().len()),
+        "windowLabels" => json!(app.webview_windows().into_keys().collect::<Vec<_>>()),
+        "spareReady" => json!(crate::documents::spare_ready()),
+        "layoutCount" => json!(crate::app_bars::layout_count()),
         "setWindowBounds" => {
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::application_window(app) {
                 set_window_bounds(&window, params.get("bounds").unwrap_or(&Value::Null));
             }
             json!(true)
@@ -326,11 +388,12 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
             if params.get("testing").and_then(Value::as_bool) == Some(false) {
                 crate::use_close_flow();
             }
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::application_window(app) {
                 let _ = window.close();
             }
             json!(true)
         }
+        "documents.state" => crate::documents::describe(app),
         "saveOpenFiles" => {
             crate::ipc_handler::save_open_files(app);
             json!(true)
@@ -362,7 +425,7 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
             json!(true)
         }
         "close" => {
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::application_window(app) {
                 let _ = window.close();
             }
             json!(true)
@@ -441,6 +504,10 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
             Ok(keystrokes) => json!(*keystrokes),
             Err(_) => Value::Array(Vec::new()),
         },
+        "styleEditorFocusEvents" => match STYLE_EDITOR_FOCUS_EVENTS.lock() {
+            Ok(events) => json!(*events),
+            Err(_) => Value::Array(Vec::new()),
+        },
         "dropFiles" => {
             use tauri::Emitter;
             let paths = params.get("paths").cloned().unwrap_or_else(|| json!([]));
@@ -449,13 +516,18 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
                 .cloned()
                 .unwrap_or_else(|| json!({ "x": 0, "y": 0 }));
             let payload = json!({ "paths": paths, "position": position });
-            json!(app.emit("tauri://drag-drop", payload).is_ok())
+            json!(crate::active_document_window(app).is_some_and(|window| {
+                window
+                    .emit_to(window.label(), "tauri://drag-drop", payload)
+                    .is_ok()
+            }))
         }
-        "webviewSettings" => match app.get_webview_window("main") {
+        "webviewSettings" => match crate::active_document_window(app) {
             Some(window) => crate::webview_settings::describe_settings(&window),
             None => Value::Null,
         },
         "contextMenus" => describe_context_menus(),
+        "bars.state" => crate::app_bars::describe(),
         "contextMenu.click" => {
             let label = params.get("label").and_then(Value::as_str).unwrap_or("");
             json!(click_context_item(app, label))
@@ -475,7 +547,7 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = crate::active_document_window(app) {
                 let state = app.state::<crate::ipc_handler::WebContentsState>();
                 crate::ipc_handler::emit_menu_action(&window, state.inner(), action, args);
             }
@@ -485,21 +557,25 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
     }
 }
 
-/// Whether the window can be seen: on macOS the test window is on screen
-/// but fully transparent, so it never can.
+/// Whether the window can be seen: on macOS a test window that stays
+/// hidden is on screen but fully transparent, so it never can; a shown
+/// test window, as the real-input tests have, can when it is on screen.
 fn is_seen(window: &tauri::WebviewWindow) -> bool {
-    !cfg!(target_os = "macos") && window.is_visible().unwrap_or(false)
+    (!cfg!(target_os = "macos") || !crate::stays_hidden()) && window.is_visible().unwrap_or(false)
 }
 
-/// The main window's state, or null with no window, read on the main
-/// thread, where `outer_rect` asks GTK for the window's frame as it is now.
-fn window_state_on_main_thread(app: &AppHandle) -> Result<Value, String> {
+/// The state of the window with a label, or with none the main window's, or
+/// null with no such window, read on the main thread, where `outer_rect`
+/// asks GTK for the window's frame as it is now.
+fn window_state_on_main_thread(app: &AppHandle, label: Option<String>) -> Result<Value, String> {
     let handle = app.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {
-        let state = handle
-            .get_webview_window("main")
-            .map_or(Value::Null, |window| window_state(&handle, &window));
+        let window = match &label {
+            Some(label) => handle.get_webview_window(label),
+            None => crate::application_window(&handle),
+        };
+        let state = window.map_or(Value::Null, |window| window_state(&handle, &window));
         let _ = sender.send(state);
     })
     .map_err(|error| error.to_string())?;
@@ -552,8 +628,15 @@ fn set_window_bounds(window: &tauri::WebviewWindow, bounds: &Value) {
     let (Ok(outer), Ok(inner)) = (window.outer_size(), window.inner_size()) else {
         return;
     };
+    let inner = crate::client_size(inner, scale);
     let frame_width = f64::from(outer.width.saturating_sub(inner.width)) / scale;
     let frame_height = f64::from(outer.height.saturating_sub(inner.height)) / scale;
+    #[cfg(target_os = "linux")]
+    let frame_height = frame_height.max(
+        f64::from(crate::linux_window::title_bar_height_from_any_thread(
+            window,
+        )) / scale,
+    );
     if let (Some(width), Some(height)) = (number("width"), number("height")) {
         let _ = window.set_size(tauri::LogicalSize::new(
             (width - frame_width).max(0.0),
@@ -569,7 +652,7 @@ fn set_window_bounds(window: &tauri::WebviewWindow, bounds: &Value) {
 /// marked maximized instead, as the tracker keeps a saved maximized state
 /// for when the window is shown, and its bounds are saved.
 fn maximize(app: &AppHandle) {
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = crate::application_window(app) else {
         return;
     };
     if is_seen(&window) {
@@ -596,6 +679,13 @@ fn respond(id: &Value, result: Value) {
 /// Writes one tagged reply line that fails the request to stdout.
 fn respond_error(id: &Value, error: &str) {
     write_reply(json!({ "id": id, "error": error }));
+}
+
+/// Writes one tagged line to stdout that names the window of the document
+/// that has just become the visible one, which the test harness attaches
+/// to.
+pub fn announce_active(window: &str) {
+    write_reply(json!({ "event": "active", "window": window }));
 }
 
 /// Writes a reply to stdout as one tagged line.

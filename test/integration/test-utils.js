@@ -15,8 +15,9 @@
  * page is a WebviewPage over the app's test hooks, with key and mouse events
  * sent to the app's unseen window inside its own process.
  *
- * The standard viewport is 1920 × 1280 so layout-sensitive tests behave
- * the same regardless of the runner's physical screen.
+ * The standard viewport is the page of a 1920 × 1280 window so
+ * layout-sensitive tests behave the same regardless of the runner's
+ * physical screen.
  */
 
 import { spawn } from 'node:child_process';
@@ -33,6 +34,19 @@ import { WebviewPage } from './webview-page.js';
 import { MacInput, MacInspector } from './mac-webview.js';
 import { TauriApp } from './tauri-app.js';
 import { WebKitInspector } from './webkit-inspector.js';
+import {
+  DesktopInput,
+  endLaunchRecording,
+  followPageSizes,
+  launchTraceEnvironment,
+  pageSizes,
+  removeAppSocket,
+  reportDocumentsInTheMainWindow,
+  startLaunchRecording,
+  startLaunchTrace,
+  traceLaunch,
+  tracePageLoad,
+} from './desktop-runner.js';
 import { X11Input, displayEnvironment, startVirtualDisplay } from './x11-display.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -47,8 +61,29 @@ export const projectRoot = path.join(__dirname, `..`, `..`);
  */
 export const FIXTURE_IMAGE = path.join(projectRoot, `test`, `fixtures`, `image.png`);
 
-/** Standard viewport: 1920×1280 (typical desktop). */
-export const VIEWPORT = { width: 1920, height: 1280 };
+/**
+ * The height of the app's top row, in CSS pixels, which the window's
+ * content has above the page.
+ */
+export const TOP_ROW_HEIGHT = 49;
+
+/**
+ * The height of the app's tab bar, in CSS pixels, which the window's
+ * content has below the page.
+ */
+export const TAB_BAR_HEIGHT = 32;
+
+/**
+ * Standard viewport: the page of a 1920×1280 window (typical desktop),
+ * which is the window's content less the app's top row and its tab bar.
+ */
+export const VIEWPORT = { width: 1920, height: 1280 - TOP_ROW_HEIGHT - TAB_BAR_HEIGHT };
+
+/**
+ * Selects the wrapper of the document in a document's page, with the
+ * document's page, table of contents and toolbar inside it.
+ */
+export const SHOWN_DOCUMENT = `.content-wrapper`;
 
 /**
  * A script that records, in `window.firstDraw`, the toolbar's position, the
@@ -61,9 +96,9 @@ export const RECORD_FIRST_DRAW = `
     const drawn = window.firstDraw;
     const toolbar = document.querySelector('.toolbar');
     if (toolbar && !('toolbar' in drawn)) drawn.toolbar = toolbar.dataset.position;
-    const editor = document.getElementById('editor');
+    const editor = document.querySelector('.editor');
     if (editor?.firstElementChild && !('view' in drawn)) drawn.view = editor.dataset.viewMode;
-    const toc = document.getElementById('toc-sidebar');
+    const toc = document.querySelector('.toc-sidebar');
     if (toc?.querySelector('.toc-nav') && !('toc' in drawn)) drawn.toc = !toc.classList.contains('hidden');
   }).observe(document, { childList: true, subtree: true });
 `;
@@ -211,10 +246,42 @@ export const ON_DESKTOP = process.platform === `linux` && !!process.env.TEST_ON_
  * Linux the inspector connection), and `release` after (on Linux, the
  * app, killed when it has not exited a second after closing, as when its
  * close was cancelled, and then its X11 runner and virtual display). Also
- * `openStyleEditor`, which attaches to the page of the Edit Style window.
- * @type {WeakMap<TauriApp, { detach: () => Promise<unknown>, release: () => Promise<void>, openStyleEditor: () => Promise<import('@playwright/test').Page> }>}
+ * `openStyleEditor`, which attaches to the page of the Edit Style window,
+ * `documentPages`, which gives the pages of the open documents that the
+ * harness can reach: all of them over CDP, and on Linux and macOS only the
+ * page it is attached to, and over CDP `follow`, which finds the pages of
+ * new document windows and says whether the one of a window is found. For
+ * a launch that was recorded, on Linux, `launch` has the video of the
+ * screen and `sizes`, which gives the sizes the first document's page had.
+ * @type {WeakMap<TauriApp, { detach: () => Promise<unknown>, release: () => Promise<void>, openStyleEditor: () => Promise<import('@playwright/test').Page>, documentPages: () => Promise<import('@playwright/test').Page[]>, follow?: (label: string | undefined) => Promise<boolean>, launch?: { video: string, sizes: () => Promise<import('./desktop-runner.js').PageSize[]> } }>}
  */
 const attachments = new WeakMap();
+
+/**
+ * The recording of the app's launch: the video of the screen from before
+ * the app was started until five seconds after, and `sizes`, which gives
+ * the sizes the first document's page had since the harness attached to
+ * it. Only a launch with `recordLaunch` has one, on Linux.
+ * @param {TauriApp} app
+ * @returns {{ video: string, sizes: () => Promise<import('./desktop-runner.js').PageSize[]> }}
+ */
+export function launchRecording(app) {
+  const launch = attachments.get(app)?.launch;
+  if (!launch) throw new Error(`the app's launch was not recorded`);
+  return launch;
+}
+
+/**
+ * The pages of the app's open documents that the harness can reach, without
+ * the page of the spare window.
+ * @param {TauriApp} app
+ * @returns {Promise<import('@playwright/test').Page[]>}
+ */
+export function documentPages(app) {
+  const attachment = attachments.get(app);
+  if (!attachment) throw new Error(`the app is not attached`);
+  return attachment.documentPages();
+}
 
 /**
  * What every launch started that must not outlive this worker process:
@@ -237,13 +304,15 @@ process.on(`exit`, () => {
 
 /**
  * What one attempt at a launch gets: the app's arguments, whether its
- * window shows, whether the page keeps the window's own size, its webview
+ * window shows, whether the page keeps the window's own size, whether the
+ * screen is recorded while the app starts, its webview
  * and settings directories, and a list to push what undoes each step
  * onto, for a failed attempt.
  * @typedef {object} LaunchAttempt
  * @property {string[]} extraArgs
  * @property {boolean} visible
  * @property {boolean} keepWindowSize
+ * @property {boolean} recordLaunch
  * @property {string} webviewDir
  * @property {string} settingsDir
  * @property {(() => void)[]} cleanup
@@ -391,15 +460,69 @@ async function startOverDevtools({
   cleanup.push(() => child.kill());
   await waitForDevtools(port, 15000);
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  const page = await findPage(browser, `web/index.html`, 15000);
-  await page.waitForFunction(() => document.readyState === `complete`);
-  if (!keepWindowSize) await page.setViewportSize(VIEWPORT);
   const app = new TauriApp(/** @type {any} */ (child));
+  /**
+   * The page of each document window, by the window's label.
+   * @type {Map<string, import('@playwright/test').Page>}
+   */
+  const byLabel = new Map();
+  /** @param {import('@playwright/test').Page} candidate */
+  const register = async (candidate) => {
+    if (!candidate.url().endsWith(`web/index.html`)) return;
+    const label = await candidate
+      .evaluate(
+        () => /** @type {any} */ (window).__TAURI_INTERNALS__?.metadata?.currentWebview?.label,
+      )
+      .catch(() => undefined);
+    if (typeof label !== `string`) return;
+    byLabel.set(label, candidate);
+    // The app answers the page's dialogs itself; with a listener present,
+    // Playwright does not dismiss them before the app's answer arrives.
+    candidate.on(`dialog`, () => {});
+    if (!keepWindowSize) await candidate.setViewportSize(VIEWPORT).catch(() => {});
+  };
+  /**
+   * Registers the pages of document windows not registered yet, and returns
+   * whether a window's page is registered now.
+   * @param {string | undefined} label
+   * @returns {Promise<boolean>}
+   */
+  const follow = async (label) => {
+    const known = new Set(byLabel.values());
+    for (const context of browser.contexts()) {
+      for (const candidate of context.pages()) {
+        if (!known.has(candidate)) await register(candidate);
+      }
+    }
+    return !!label && byLabel.has(label);
+  };
+  const first = await findPage(browser, `web/index.html`, 15000);
+  await first.waitForFunction(() => document.readyState === `complete`);
+  await register(first);
+  if (!keepWindowSize) await first.setViewportSize(VIEWPORT);
+  // The page the tests use is the active document's: each use of it goes
+  // to the page of the window of the document the app last showed.
+  const page = new Proxy(first, {
+    get: (_first, property) => {
+      const current = byLabel.get(app.activeWindow ?? ``) ?? first;
+      const value = Reflect.get(current, property, current);
+      return typeof value === `function` ? value.bind(current) : value;
+    },
+  });
   attachments.set(app, {
+    follow,
     detach: () => browser.close(),
     release: async () => {},
     openStyleEditor: () => findPage(browser, STYLE_EDITOR_PAGE, 4000),
+    documentPages: async () => {
+      await follow(undefined);
+      const windows = await documentWindows(app);
+      return [...byLabel]
+        .filter(([label, candidate]) => windows.includes(label) && !candidate.isClosed())
+        .map(([, candidate]) => candidate);
+    },
   });
+  await waitForShownDocument(app);
   return { app, page };
 }
 
@@ -414,49 +537,153 @@ async function startOverDevtools({
  * window the input focus. The window is mapped on that display, since
  * WebKitGTK stops rendering the page of a hidden window, so the standard
  * viewport is set by resizing the window.
+ *
+ * With `visible`, for the real-input specs, the app starts on the desktop
+ * the user sits at instead, in the environment a user starts it in, and
+ * answers the serving runner, which sends its input through the desktop.
  * @param {LaunchAttempt} attempt
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
-async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir, cleanup }) {
-  const display = ON_DESKTOP
-    ? { name: process.env.DISPLAY ?? ``, stop: () => {} }
-    : await startVirtualDisplay();
+async function startOnLinux({
+  extraArgs,
+  visible,
+  keepWindowSize,
+  recordLaunch,
+  webviewDir,
+  settingsDir,
+  cleanup,
+}) {
+  const display =
+    visible || ON_DESKTOP
+      ? { name: process.env.DISPLAY ?? ``, stop: () => {} }
+      : await startVirtualDisplay();
   started.add({ kill: display.stop });
   cleanup.push(() => display.stop());
   const port = await freePort();
+  const recording = visible ? await startLaunchRecording(webviewDir, recordLaunch) : undefined;
+  startLaunchTrace();
+  const spawned = performance.now();
+  const appStarted = Date.now();
   const child = spawn(TEST_APP_BINARY, extraArgs, {
     env: {
-      ...displayEnvironment(display),
+      ...(visible ? { ...process.env, TESTING_ON_DESKTOP: `1` } : displayEnvironment(display)),
       XDG_DATA_HOME: webviewDir,
       XDG_CACHE_HOME: webviewDir,
       WEBKIT_INSPECTOR_HTTP_SERVER: `127.0.0.1:${port}`,
       TESTING: `1`,
       TESTING_VISIBLE: `1`,
       TESTING_SETTINGS_DIR: settingsDir,
+      ...launchTraceEnvironment(appStarted),
     },
     stdio: [`pipe`, `pipe`, `inherit`],
   });
   started.add(child);
   cleanup.push(() => child.kill());
+  if (visible) cleanup.push(() => removeAppSocket(child.pid ?? 0));
   const exited = new Promise((resolve) => child.once(`exit`, resolve));
   const inspector = await WebKitInspector.connect(port, `web/index.html`, 15000);
+  traceLaunch(`the app starts and its inspector lists the document's page`, spawned);
   cleanup.push(() => inspector.close());
   const app = new TauriApp(/** @type {any} */ (child));
-  const input = new X11Input(display.name, child.pid ?? 0, { desktop: ON_DESKTOP });
+  const input = visible
+    ? /** @type {any} */ (new DesktopInput(child.pid ?? 0))
+    : new X11Input(display.name, child.pid ?? 0, { desktop: ON_DESKTOP });
   cleanup.push(() => input.close());
-  const page = new WebviewPage(inspector, input, {
-    url: inspector.url,
-    resizeWindow: (bounds) => app.setWindowBounds(bounds),
+  if (visible) reportDocumentsInTheMainWindow(app, input);
+  /**
+   * The page object of a document window's page.
+   * @param {WebKitInspector} connection
+   * @returns {WebviewPage}
+   */
+  const documentPage = (connection) =>
+    new WebviewPage(connection, input, {
+      url: connection.url,
+      resizeWindow: (bounds) => app.setWindowBounds(bounds),
+      below: TAB_BAR_HEIGHT,
+      checksClickTarget: true,
+    });
+  const first = documentPage(inspector);
+  await followPageSizes(first, !!recording);
+  const loading = performance.now();
+  await first.waitForFunction(() => document.readyState === `complete`);
+  traceLaunch(`the document's page finishes loading`, loading);
+  if (recording) await endLaunchRecording(recording, appStarted);
+  await tracePageLoad(first, appStarted);
+  // On the desktop the launch sends no input: a spec brings the app to the
+  // front itself, once the runner knows where the app is.
+  if (!visible) await first.focusWindow();
+  if (!keepWindowSize && !ON_DESKTOP) await first.setViewportSize(VIEWPORT);
+  /**
+   * The page of each document window, by the window's label.
+   * @type {Map<string, WebviewPage>}
+   */
+  const byLabel = new Map();
+  /**
+   * The inspector's paths of the pages that are in `byLabel`: a page takes
+   * one inspector connection.
+   * @type {Set<string>}
+   */
+  const attached = new Set();
+  /**
+   * Keeps a document window's page by its window's label, and returns
+   * whether the page has said which window it is in.
+   * @param {WebviewPage} candidate
+   * @param {string} listedPath
+   * @returns {Promise<boolean>}
+   */
+  const register = async (candidate, listedPath) => {
+    const label = await candidate
+      .evaluate(
+        () => /** @type {any} */ (window).__TAURI_INTERNALS__?.metadata?.currentWebview?.label,
+      )
+      .catch(() => undefined);
+    if (typeof label !== `string`) return false;
+    byLabel.set(label, candidate);
+    attached.add(listedPath);
+    return true;
+  };
+  await register(first, inspector.path);
+  /**
+   * Attaches to the pages of document windows not attached to yet, and
+   * returns whether a window's page is attached to now.
+   * @param {string | undefined} label
+   * @returns {Promise<boolean>}
+   */
+  const follow = async (label) => {
+    for (const listed of await WebKitInspector.listed(port, `web/index.html`)) {
+      if (attached.has(listed.path) || listed.path === inspector.path) continue;
+      const connection = await WebKitInspector.open(port, listed, 4000).catch(() => undefined);
+      if (!connection) continue;
+      if (!(await register(documentPage(connection), listed.path))) connection.close();
+    }
+    return !!label && byLabel.has(label);
+  };
+  // The page the tests use is the active document's: each use of it goes
+  // to the page of the window of the document the app last showed.
+  const page = new Proxy(first, {
+    get: (_first, property) => {
+      const current = byLabel.get(app.activeWindow ?? ``) ?? first;
+      const value = Reflect.get(current, property, current);
+      return typeof value === `function` ? value.bind(current) : value;
+    },
   });
-  await page.waitForFunction(() => document.readyState === `complete`);
-  await page.focusWindow();
-  if (!keepWindowSize && !ON_DESKTOP) await page.setViewportSize(VIEWPORT);
   const styleInput = new X11Input(display.name, child.pid ?? 0, {
     desktop: ON_DESKTOP,
     title: `Edit Style`,
   });
   attachments.set(app, {
-    detach: async () => page.disconnect(),
+    follow,
+    launch: recording && { video: recording.video, sizes: () => pageSizes(first) },
+    documentPages: async () => {
+      await follow(undefined);
+      const windows = await documentWindows(app);
+      return /** @type {any[]} */ (
+        windows.map((label) => byLabel.get(label)).filter((known) => known !== undefined)
+      );
+    },
+    detach: async () => {
+      for (const known of new Set([first, ...byLabel.values()])) known.disconnect();
+    },
     release: async () => {
       await Promise.race([exited, delay(1000)]);
       child.kill();
@@ -464,6 +691,7 @@ async function startOnLinux({ extraArgs, keepWindowSize, webviewDir, settingsDir
       input.close();
       styleInput.close();
       display.stop();
+      if (visible) removeAppSocket(child.pid ?? 0);
     },
     openStyleEditor: async () => {
       const styleInspector = await WebKitInspector.connect(port, STYLE_EDITOR_PAGE, 4000);
@@ -503,15 +731,21 @@ async function waitForPageInput(app, page) {
  * @param {LaunchAttempt} attempt
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
-async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
+async function startOnMac({ extraArgs, visible, keepWindowSize, settingsDir, cleanup }) {
   const child = spawn(TEST_APP_BINARY, extraArgs, {
-    env: { ...process.env, TESTING: `1`, TESTING_SETTINGS_DIR: settingsDir },
+    env: {
+      ...process.env,
+      TESTING: `1`,
+      TESTING_SETTINGS_DIR: settingsDir,
+      ...(visible ? { TESTING_VISIBLE: `1` } : {}),
+    },
     stdio: [`pipe`, `pipe`, `inherit`],
   });
   started.add(child);
   cleanup.push(() => child.kill());
   const exited = new Promise((resolve) => child.once(`exit`, resolve));
   const app = new TauriApp(/** @type {any} */ (child));
+  await expect.poll(() => app.activeWindow, { timeout: 15_000 }).toBeTruthy();
   const inspector = new MacInspector(app);
   exited.then(() => inspector.close());
   const page = new WebviewPage(
@@ -519,7 +753,11 @@ async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
     /** @type {any} */ (new MacInput(app)),
     {
       url: `tauri://localhost/web/index.html`,
-      resizeWindow: ({ width, height }) => app.input(`resize`, [String(width), String(height)]),
+      resizeWindow: async ({ width, height }) => {
+        const ratio = await app.evaluate(`window.devicePixelRatio`);
+        const bars = Math.round((TOP_ROW_HEIGHT + TAB_BAR_HEIGHT) * ratio);
+        return app.input(`resize`, [String(width), String(height + bars)]);
+      },
       inputWaitMs: 4_000,
     },
   );
@@ -527,7 +765,33 @@ async function startOnMac({ extraArgs, keepWindowSize, settingsDir, cleanup }) {
   await page.focusWindow();
   if (!keepWindowSize) await page.setViewportSize(VIEWPORT);
   await waitForPageInput(app, page);
+  /**
+   * The page of each open document's window, by the window's label.
+   * @type {Map<string, WebviewPage>}
+   */
+  const byLabel = new Map();
   attachments.set(app, {
+    documentPages: async () => {
+      const windows = await documentWindows(app);
+      for (const label of [...byLabel.keys()]) {
+        if (!windows.includes(label)) byLabel.delete(label);
+      }
+      return windows.map((label) => {
+        const known = byLabel.get(label);
+        if (known) return /** @type {any} */ (known);
+        const documentPage = new WebviewPage(
+          /** @type {any} */ (new MacInspector(app, label)),
+          /** @type {any} */ (new MacInput(app, label)),
+          {
+            url: `tauri://localhost/web/index.html`,
+            resizeWindow: async () => {},
+            inputWaitMs: 4_000,
+          },
+        );
+        byLabel.set(label, documentPage);
+        return /** @type {any} */ (documentPage);
+      });
+    },
     detach: async () => page.disconnect(),
     release: async () => {
       await Promise.race([exited, delay(1000)]);
@@ -573,15 +837,17 @@ const startApp =
  * specs, and the page keeps the window's own size, so a point on the page
  * is the same point in the window. With `keepWindowSize`, the page keeps
  * the window's own size without the window showing, for specs that
- * measure the window itself.
+ * measure the window itself. With `recordLaunch`, on Linux with `visible`,
+ * the screen is recorded from before the app is started until five seconds
+ * after, for `launchRecording`.
  *
  * @param {string[]} [extraArgs]  Additional CLI arguments (e.g. a file path).
- * @param {{ visible?: boolean, keepWindowSize?: boolean }} [options]
+ * @param {{ visible?: boolean, keepWindowSize?: boolean, recordLaunch?: boolean }} [options]
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
 export async function launchApp(
   extraArgs = [],
-  { visible = false, keepWindowSize = visible } = {},
+  { visible = false, keepWindowSize = visible, recordLaunch = false } = {},
 ) {
   const resultsDir = path.join(projectRoot, `test-results`);
   const settingsDir = path.join(resultsDir, `settings`, path.basename(test.info().file));
@@ -601,6 +867,7 @@ export async function launchApp(
         extraArgs,
         visible,
         keepWindowSize,
+        recordLaunch,
         webviewDir,
         settingsDir,
         cleanup,
@@ -634,13 +901,13 @@ export async function loadContent(page, fixtureContent) {
   }, fixtureContent);
   // Wait for the editor to settle — the selector depends on the active view.
   const isSource = await page
-    .locator(`#editor textarea`)
+    .locator(`${SHOWN_DOCUMENT} .editor textarea`)
     .isVisible()
     .catch(() => false);
   if (isSource) {
-    await page.locator(`#editor textarea`).waitFor({ state: `visible` });
+    await page.locator(`${SHOWN_DOCUMENT} .editor textarea`).waitFor({ state: `visible` });
   } else {
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`${SHOWN_DOCUMENT} .editor [data-node-id]`);
   }
   await renderingSettled(page);
 }
@@ -718,6 +985,233 @@ export async function clickQuerySelector(page, qs) {
 }
 
 /**
+ * A box in CSS pixels.
+ * @typedef {{ x: number, y: number, width: number, height: number }} Box
+ */
+
+/**
+ * A tab as the app's tab bar draws it, with its boxes in CSS pixels of the
+ * tab bar, and the height of a line of its label's text.
+ * @typedef {object} DrawnTab
+ * @property {string} id
+ * @property {string} label
+ * @property {string} title
+ * @property {boolean} active
+ * @property {boolean} modified
+ * @property {Box} rect
+ * @property {Box} labelRect
+ * @property {Box} closeRect
+ * @property {number} textHeight
+ */
+
+/**
+ * A button as the app's top row draws it, with its box in CSS pixels of the
+ * top row: a file button has a label and an icon of some strokes, and the
+ * other buttons have a text.
+ * @typedef {object} DrawnButton
+ * @property {string} id
+ * @property {string | null} label
+ * @property {number | null} icon
+ * @property {string | null} text
+ * @property {boolean} enabled
+ * @property {Box} rect
+ */
+
+/**
+ * The tabs the app's tab bar shows, in order.
+ * @param {TauriApp} app
+ * @returns {Promise<DrawnTab[]>}
+ */
+export async function drawnTabs(app) {
+  return (await app.bars.state()).tabBar.tabs;
+}
+
+/**
+ * The labels of the tabs the app's tab bar shows, in order.
+ * @param {TauriApp} app
+ * @returns {Promise<string[]>}
+ */
+export async function tabLabels(app) {
+  return (await drawnTabs(app)).map((tab) => tab.label);
+}
+
+/**
+ * The label of the active tab in the app's tab bar.
+ * @param {TauriApp} app
+ * @returns {Promise<string | undefined>}
+ */
+export async function activeTabLabel(app) {
+  return (await drawnTabs(app)).find((tab) => tab.active)?.label;
+}
+
+/**
+ * The labels of the open documents' windows, which leave out the spare
+ * window until a document takes it.
+ * @param {TauriApp} app
+ * @returns {Promise<string[]>}
+ */
+async function documentWindows(app) {
+  /** @type {{ window: string }[]} */
+  const documents = await app.documentsState();
+  return documents.map((document) => document.window);
+}
+
+/**
+ * The number of the app's windows that are not a document window: neither
+ * an open document's own nor the spare one kept for the next document.
+ * @param {TauriApp} app
+ * @returns {Promise<number>}
+ */
+export async function windowsBesideDocuments(app) {
+  const labels = await app.windowLabels();
+  return labels.filter((label) => !label.startsWith(`document-`)).length;
+}
+
+/**
+ * The number of the open documents' windows, without the spare one.
+ * @param {TauriApp} app
+ * @returns {Promise<number>}
+ */
+export async function documentWindowCount(app) {
+  const labels = await app.windowLabels();
+  const windows = await documentWindows(app);
+  return labels.filter((label) => windows.includes(label)).length;
+}
+
+/**
+ * Waits for the active document to be shown: its window is the visible
+ * one, and the window the harness attaches to, whose page the harness has
+ * found.
+ * @param {TauriApp} app
+ */
+export async function waitForShownDocument(app) {
+  await expect.poll(() => isShownDocument(app)).toBe(true);
+}
+
+/**
+ * Whether the active document is shown: its window is the visible one, and
+ * the window the harness attaches to, whose page the harness has found.
+ * @param {TauriApp} app
+ * @returns {Promise<boolean>}
+ */
+export async function isShownDocument(app) {
+  const follow = attachments.get(app)?.follow;
+  const documents = await app.documentsState();
+  const active = documents.find((document) => document.active);
+  if (!active || !active.visible || active.window !== app.activeWindow) return false;
+  return follow ? await follow(active.window) : true;
+}
+
+/**
+ * Opens a new, untitled document with File > New, and waits for its tab
+ * and for it to be shown.
+ * @param {TauriApp} app
+ */
+export async function newDocument(app) {
+  const count = (await drawnTabs(app)).length;
+  await app.menu.click([`File`, `New`]);
+  await expect.poll(async () => (await drawnTabs(app)).length).toBe(count + 1);
+  await waitForShownDocument(app);
+}
+
+/**
+ * Has the backend open a file, as a dropped file is opened, and waits for
+ * its tab to be the active one.
+ * @param {TauriApp} app
+ * @param {import('@playwright/test').Page} page
+ * @param {string} filePath
+ */
+export async function openDocument(app, page, filePath) {
+  const result = await page.evaluate(
+    (file) => window.pageToBackendBridge.loadFilePath(file),
+    filePath,
+  );
+  if (!result?.success) throw new Error(`openDocument: ${filePath} could not be read`);
+  await expect.poll(() => activeTabLabel(app)).toBe(path.basename(filePath));
+  await waitForShownDocument(app);
+}
+
+/**
+ * Presses and releases the left button at the middle of a box of one of
+ * the app's bars.
+ * @param {TauriApp} app
+ * @param {'top' | 'tabs'} bar
+ * @param {Box} box
+ */
+export async function clickInBar(app, bar, box) {
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await app.bars.pointer(bar, `down`, at);
+  await app.bars.pointer(bar, `up`, at);
+}
+
+/**
+ * Clicks a tab in the app's tab bar, on its label: the tab at an index,
+ * counted from the last tab when negative, or the first tab with a label.
+ * @param {TauriApp} app
+ * @param {number | string} which
+ */
+export async function clickTab(app, which) {
+  const tabs = await drawnTabs(app);
+  const tab = typeof which === `number` ? tabs.at(which) : tabs.find((t) => t.label === which);
+  if (!tab) throw new Error(`clickTab: the tab bar has no tab ${which}`);
+  await clickInBar(app, `tabs`, tab.labelRect);
+  await expect
+    .poll(async () => {
+      /** @type {{ tabId: string, active: boolean }[]} */
+      const documents = await app.documentsState();
+      return documents.find((document) => document.active)?.tabId;
+    })
+    .toBe(tab.id);
+  await waitForShownDocument(app);
+}
+
+/**
+ * A button of the app's top row: `file-new`, `file-open`, `file-save`,
+ * `edit-style` or `view-switch`.
+ * @param {TauriApp} app
+ * @param {string} id
+ * @returns {Promise<DrawnButton>}
+ */
+export async function topRowButton(app, id) {
+  /** @type {DrawnButton[]} */
+  const buttons = (await app.bars.state()).top.buttons;
+  const button = buttons.find((b) => b.id === id);
+  if (!button) throw new Error(`topRowButton: the top row has no button ${id}`);
+  return button;
+}
+
+/**
+ * Clicks a button of the app's top row, once it is enabled.
+ * @param {TauriApp} app
+ * @param {string} id
+ */
+export async function clickTopRowButton(app, id) {
+  await expect.poll(async () => (await topRowButton(app, id)).enabled).toBe(true);
+  await clickInBar(app, `top`, (await topRowButton(app, id)).rect);
+}
+
+/**
+ * How far the page's size is from the room the window leaves it, in CSS
+ * pixels, with that room's width: the page is to be as wide as the top
+ * row, and as high as what is between the top row and the tab bar.
+ * @param {TauriApp} app
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<{ width: number, height: number, roomWidth: number }>}
+ */
+export async function pageMisfit(app, page) {
+  const { top, tabBarTop } = await app.bars.state();
+  const size = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  return {
+    width: Math.abs(size.width - top.width),
+    height: Math.abs(size.height - (tabBarTop - top.height)),
+    roomWidth: top.width,
+  };
+}
+
+/**
  * Disconnects from the page and closes the Tauri app, killing the process
  * if it does not exit within the close timeout, then releases what the
  * launch held, such as the app's virtual display on Linux.
@@ -774,7 +1268,7 @@ export async function openServedPage(browser) {
   const { server, baseURL } = await startServer();
   const page = await browser.newPage({ viewport: VIEWPORT });
   await page.goto(baseURL);
-  await page.waitForSelector(`#editor [data-node-id]`);
+  await page.waitForSelector(`${SHOWN_DOCUMENT} .editor [data-node-id]`);
   return {
     page,
     close: async () => {
@@ -792,10 +1286,10 @@ export async function openServedPage(browser) {
  * @param {import('@playwright/test').Page} page
  */
 export async function setWritingView(page) {
-  const current = await page.locator(`#editor`).getAttribute(`data-view-mode`);
+  const current = await page.locator(`${SHOWN_DOCUMENT} .editor`).getAttribute(`data-view-mode`);
   if (current === `writing`) return;
   await page.evaluate(() => window.editorAPI?.setViewMode(`writing`));
-  await page.locator(`#editor[data-view-mode="writing"]`).waitFor();
+  await page.locator(`${SHOWN_DOCUMENT} .editor[data-view-mode="writing"]`).waitFor();
   await renderingSettled(page);
 }
 
@@ -825,10 +1319,10 @@ async function renderingSettled(page) {
  * @param {import('@playwright/test').Page} page
  */
 export async function setSourceView(page) {
-  const current = await page.locator(`#editor`).getAttribute(`data-view-mode`);
+  const current = await page.locator(`${SHOWN_DOCUMENT} .editor`).getAttribute(`data-view-mode`);
   if (current === `source`) return;
   await page.evaluate(() => window.editorAPI?.setViewMode(`source`));
-  await page.locator(`#editor[data-view-mode="source"]`).waitFor();
+  await page.locator(`${SHOWN_DOCUMENT} .editor[data-view-mode="source"]`).waitFor();
   await renderingSettled(page);
 }
 
@@ -839,7 +1333,7 @@ export async function setSourceView(page) {
  * @returns {Promise<string>}
  */
 export async function getSourceLineText(pg, index) {
-  const value = await pg.locator(`#editor textarea`).inputValue();
+  const value = await pg.locator(`${SHOWN_DOCUMENT} .editor textarea`).inputValue();
   return value.split(`\n`)[index] ?? ``;
 }
 
@@ -854,7 +1348,7 @@ export async function selectionInLine(pg) {
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return undefined;
     const range = selection.getRangeAt(0);
-    const line = range.startContainer.parentElement?.closest(`#editor > [data-node-id]`);
+    const line = range.startContainer.parentElement?.closest(`.editor > [data-node-id]`);
     if (!line) return undefined;
     const head = document.createRange();
     head.setStart(line, 0);
@@ -887,7 +1381,7 @@ export const FIXTURE_DOCUMENT = path.join(
 export async function clickWritingViewBetween(pg, before, after) {
   const point = await pg.evaluate(
     ({ before, after }) => {
-      const editor = /** @type {HTMLElement} */ (document.querySelector(`#editor`));
+      const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
       const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
       /** @type {{ node: Text, start: number }[]} */
       const texts = [];
@@ -933,10 +1427,10 @@ export async function clickSourceViewBetween(pg, before, after) {
   const point = await pg.evaluate(
     ({ before, after }) => {
       const textarea = /** @type {HTMLTextAreaElement} */ (
-        document.querySelector(`#editor textarea`)
+        document.querySelector(`.editor textarea`)
       );
       const mirror = textarea.parentElement?.querySelector(`pre`)?.firstChild;
-      const scroller = document.querySelector(`#editor`)?.parentElement;
+      const scroller = document.querySelector(`.editor`)?.parentElement;
       const index = textarea.value.indexOf(before + after);
       if (!mirror || !scroller || index === -1) return undefined;
       if (textarea.value.indexOf(before + after, index + 1) !== -1) return undefined;
@@ -973,7 +1467,7 @@ export async function writingViewTextAroundCaret(pg, beforeLength, afterLength) 
       const selection = window.getSelection();
       if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return undefined;
       const caret = selection.getRangeAt(0);
-      const editor = /** @type {HTMLElement} */ (document.querySelector(`#editor`));
+      const editor = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
       const head = document.createRange();
       head.setStart(editor, 0);
       head.setEnd(caret.startContainer, caret.startOffset);
@@ -1002,7 +1496,7 @@ export async function writingViewTextAroundCaret(pg, beforeLength, afterLength) 
  * @returns {Promise<{ before: string, after: string, focused: boolean } | undefined>}
  */
 export async function sourceViewTextAroundCaret(pg, beforeLength, afterLength) {
-  return pg.locator(`#editor textarea`).evaluate(
+  return pg.locator(`${SHOWN_DOCUMENT} .editor textarea`).evaluate(
     (element, { beforeLength, afterLength }) => {
       const textarea = /** @type {HTMLTextAreaElement} */ (element);
       const { value, selectionStart, selectionEnd } = textarea;
@@ -1058,8 +1552,8 @@ export async function treeCursorTextAround(pg, beforeLength, afterLength) {
  */
 export function toolbarLayout(page) {
   return page.evaluate(() => {
-    const area = /** @type {HTMLElement} */ (document.getElementById(`document-area`));
-    const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
+    const area = /** @type {HTMLElement} */ (document.querySelector(`.document-area`));
+    const scroller = /** @type {HTMLElement} */ (document.querySelector(`.editor-container`));
     const bar = /** @type {HTMLElement} */ (document.querySelector(`.toolbar`));
     const probe = document.createElement(`div`);
     probe.style.width = `var(--button-margin)`;
@@ -1118,8 +1612,8 @@ export async function expectToolbarToFit(page) {
 export async function pageMargins(page) {
   await renderingSettled(page);
   return page.evaluate(() => {
-    const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
-    const paper = /** @type {HTMLElement} */ (document.getElementById(`editor`));
+    const scroller = /** @type {HTMLElement} */ (document.querySelector(`.editor-container`));
+    const paper = /** @type {HTMLElement} */ (document.querySelector(`.editor`));
     const area = scroller.getBoundingClientRect();
     scroller.scrollTop = scroller.scrollHeight;
     const bottom = area.top + scroller.clientHeight - paper.getBoundingClientRect().bottom;
@@ -1144,10 +1638,10 @@ export async function expectPageClearOfToolbar(page, position) {
   await expect
     .poll(() =>
       page.evaluate((edge) => {
-        const scroller = /** @type {HTMLElement} */ (document.getElementById(`editor-container`));
+        const scroller = /** @type {HTMLElement} */ (document.querySelector(`.editor-container`));
         scroller.scrollTop = edge === `bottom` ? scroller.scrollHeight : 0;
         const paper = /** @type {HTMLElement} */ (
-          document.getElementById(`editor`)
+          document.querySelector(`.editor`)
         ).getBoundingClientRect();
         const bar = /** @type {HTMLElement} */ (
           document.querySelector(`.toolbar`)

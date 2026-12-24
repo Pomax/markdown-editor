@@ -21,8 +21,9 @@ pub type FileManagerState = Mutex<FileManager>;
 /// The key of the redo setting.
 const REDO_WITH_SHIFT_Z: &str = "redoWithShiftZ";
 
-/// Emits a `menu:action` event with `{ action, args }` to the page, or
-/// queues it until the bridge reports ready for the current page.
+/// Emits a `menu:action` event with `{ action, args }` to the window's
+/// page only, or queues it until that window's bridge reports ready for
+/// its current page.
 pub fn emit_menu_action(
     window: &WebviewWindow,
     web_contents: &WebContentsState,
@@ -37,31 +38,37 @@ pub fn emit_menu_action(
     );
 }
 
-/// Emits an event to the page now, or queues it until the bridge reports
-/// ready for the current page.
+/// Emits an event to the window's page only, now, or queues it under the
+/// window's label until that window's bridge reports ready for its
+/// current page.
 fn emit_queued(
     window: &WebviewWindow,
     web_contents: &WebContentsState,
     event: &str,
     payload: Value,
 ) {
-    let ready = web_contents
-        .lock()
-        .expect("web contents lock")
-        .send(event, payload);
+    let ready =
+        web_contents
+            .lock()
+            .expect("web contents lock")
+            .send(window.label(), event, payload);
     if let Some((event, payload)) = ready {
-        let _ = window.emit(&event, payload);
+        let _ = window.emit_to(window.label(), &event, payload);
     }
 }
 
-/// `bridge_ready`: the bridge has subscribed to events for this page, so
-/// flush the events and evaluations the backend queued before it was
-/// ready, in the order they were requested.
+/// `bridge_ready`: the calling window's bridge has subscribed to events
+/// for its page, so mark that window ready and flush the events and
+/// evaluations the backend queued for it before it was ready, in the
+/// order they were requested.
 #[tauri::command]
 pub fn bridge_ready(window: WebviewWindow, web_contents: State<'_, WebContentsState>) {
-    let (emits, evals) = web_contents.lock().expect("web contents lock").set_ready();
+    let (emits, evals) = web_contents
+        .lock()
+        .expect("web contents lock")
+        .set_ready(window.label());
     for (event, payload) in emits {
-        let _ = window.emit(&event, payload);
+        let _ = window.emit_to(window.label(), &event, payload);
     }
     for (id, code) in evals {
         let _ = window.eval(crate::web_contents::wrap_eval(id, &code));
@@ -170,18 +177,33 @@ fn reveal_item(_app: &AppHandle, path: &str) {
 }
 
 /// Shows an open-file dialog, or under the test-hooks feature records the
-/// dialog and answers it from the stub.
+/// dialog, and shows it when the windows are on screen, as they are for
+/// the real-input tests, where a person sees it and answers it; with the
+/// windows hidden it is answered from the stub.
 #[cfg(feature = "test-hooks")]
-pub(crate) fn show_open_dialog(_window: &WebviewWindow, options: Value) -> Option<String> {
-    crate::test_hooks::record_file_dialog(options);
-    crate::test_hooks::take_file_dialog_result()
+pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+    crate::test_hooks::record_file_dialog(options.clone());
+    if crate::file_dialogs_are_stubbed() {
+        return crate::test_hooks::take_file_dialog_result();
+    }
+    real_open_dialog(window, options)
 }
 
-/// Shows an open-file dialog and returns the chosen path.
+/// Shows an open-file dialog.
 #[cfg(not(feature = "test-hooks"))]
 pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+    real_open_dialog(window, options)
+}
+
+/// Shows an open-file dialog on the application window and returns the
+/// chosen path.
+fn real_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
-    let mut builder = window.dialog().file().set_parent(window);
+    let parent = crate::application_window(window.app_handle());
+    let mut builder = window
+        .dialog()
+        .file()
+        .set_parent(parent.as_ref().unwrap_or(window));
     if let Some(title) = options.get("title").and_then(Value::as_str) {
         builder = builder.set_title(title);
     }
@@ -190,18 +212,33 @@ pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option
 }
 
 /// Shows a save-file dialog, or under the test-hooks feature records the
-/// dialog and answers it from the stub.
+/// dialog, and shows it when the windows are on screen, as they are for
+/// the real-input tests, where a person sees it and answers it; with the
+/// windows hidden it is answered from the stub.
 #[cfg(feature = "test-hooks")]
-fn show_save_dialog(_window: &WebviewWindow, options: Value) -> Option<String> {
-    crate::test_hooks::record_file_dialog(options);
-    crate::test_hooks::take_file_dialog_result()
+fn show_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+    crate::test_hooks::record_file_dialog(options.clone());
+    if crate::file_dialogs_are_stubbed() {
+        return crate::test_hooks::take_file_dialog_result();
+    }
+    real_save_dialog(window, options)
 }
 
-/// Shows a save-file dialog and returns the chosen path.
+/// Shows a save-file dialog.
 #[cfg(not(feature = "test-hooks"))]
 fn show_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
+    real_save_dialog(window, options)
+}
+
+/// Shows a save-file dialog on the application window and returns the
+/// chosen path.
+fn real_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
-    let mut builder = window.dialog().file().set_parent(window);
+    let parent = crate::application_window(window.app_handle());
+    let mut builder = window
+        .dialog()
+        .file()
+        .set_parent(parent.as_ref().unwrap_or(window));
     if let Some(title) = options.get("title").and_then(Value::as_str) {
         builder = builder.set_title(title);
     }
@@ -213,7 +250,6 @@ fn show_save_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
 }
 
 /// Adds the options' filters to a file dialog builder.
-#[cfg(not(feature = "test-hooks"))]
 fn add_dialog_filters(
     mut builder: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>,
     options: &Value,
@@ -241,37 +277,35 @@ fn add_dialog_filters(
 
 /// Converts a chosen dialog path to a string, dropping non-filesystem
 /// URLs.
-#[cfg(not(feature = "test-hooks"))]
 fn file_path_to_string(path: tauri_plugin_dialog::FilePath) -> Option<String> {
     path.into_path()
         .ok()
         .map(|path| path.to_string_lossy().into_owned())
 }
 
-/// `file:new`: clears the current document and resets the renderer.
+/// `file:new`: clears the calling window's document's file and resets its
+/// page.
 #[tauri::command]
 pub fn file_new(
     window: WebviewWindow,
     web_contents: State<'_, WebContentsState>,
-    file_manager: State<'_, FileManagerState>,
+    app: AppHandle,
 ) -> Value {
-    {
-        let mut manager = file_manager.lock().expect("file manager lock");
-        manager.current_file_path = None;
-        manager.has_unsaved_changes = false;
+    if let Some(tab_id) = document_of(&window, &app) {
+        crate::documents::set_file(&app, &tab_id, None, false);
     }
     emit_queued(&window, &web_contents, "document:reset", Value::Null);
     json!({ "success": true })
 }
 
-/// `file:setUnsavedChanges`: records whether the document has unsaved
-/// changes.
+/// `file:setUnsavedChanges`: records whether the calling window's document
+/// has unsaved changes.
 #[tauri::command]
-pub fn file_set_unsaved_changes(has_changes: bool, file_manager: State<'_, FileManagerState>) {
-    file_manager
-        .lock()
-        .expect("file manager lock")
-        .has_unsaved_changes = has_changes;
+pub fn file_set_unsaved_changes(has_changes: bool, window: WebviewWindow, app: AppHandle) {
+    if let Some(tab_id) = document_of(&window, &app) {
+        let file_path = crate::documents::file_path_of(&app, &tab_id);
+        crate::documents::set_file(&app, &tab_id, file_path, has_changes);
+    }
 }
 
 /// `file:getRecentFiles`: returns the recent files list.
@@ -285,20 +319,23 @@ pub fn file_get_recent_files(file_manager: State<'_, FileManagerState>) -> Value
     json!({ "success": true, "files": files })
 }
 
-/// `file:loadPath`: loads a file by path, without a dialog, and rebuilds
-/// the menu when it loaded.
+/// `file:loadPath`: reads a file by path, without a dialog, has the open
+/// operation open it, and rebuilds the menu when it was read. Returns
+/// whether it was.
 #[tauri::command]
 pub fn file_load_path(file_path: String, app: AppHandle) -> Value {
     let result = load_path(&app, &file_path);
-    if result["success"] == true {
+    let opened = open_loaded(&app, &result);
+    if opened {
         crate::menu_builder::refresh_menu(&app);
     }
-    result
+    json!({ "success": opened })
 }
 
 /// `file:loadRelative`: the file a relative link in a document names, in
 /// the document's folder: its tab is switched to when it is open, and
-/// otherwise it is loaded as `file:loadPath` loads a file.
+/// otherwise it is opened as `file:loadPath` opens a file. Returns whether
+/// either worked.
 #[tauri::command]
 pub fn file_load_relative(document_path: String, href: String, app: AppHandle) -> Value {
     let Some(folder) = std::path::Path::new(&document_path).parent() else {
@@ -308,22 +345,13 @@ pub fn file_load_relative(document_path: String, href: String, app: AppHandle) -
         return json!({ "success": false });
     };
     let file_path = canonical.to_string_lossy().into_owned();
-    let open = app
-        .state::<crate::menu_builder::MenuState>()
-        .lock()
-        .expect("menu lock")
-        .reported_files
-        .iter()
-        .any(|file| file["filePath"] == file_path.as_str());
-    if !open {
-        return file_load_path(file_path, app);
+    match crate::documents::tab_with_file(&app, &file_path) {
+        Some(tab_id) => {
+            crate::documents::run(&app, crate::documents::Operation::Switch(tab_id));
+            json!({ "success": true })
+        }
+        None => file_load_path(file_path, app),
     }
-    if let Some(window) = app.get_webview_window("main") {
-        let web_contents = app.state::<WebContentsState>();
-        let switch = vec![json!({ "filePath": file_path })];
-        emit_menu_action(&window, web_contents.inner(), "view:switchFile", switch);
-    }
-    json!({ "success": false })
 }
 
 /// `url:open`: opens a URL with what the system opens it with.
@@ -332,9 +360,27 @@ pub fn url_open(url: String, app: AppHandle) {
     crate::webview_settings::open_external(&app, &url);
 }
 
-/// Loads a file by path: it becomes the
-/// current file and moves to the front of the recent files, and a file
-/// that fails to load is dropped from them.
+/// Has the open operation open a file that was read, given what reading
+/// it returned. Returns whether it was read.
+pub(crate) fn open_loaded(app: &AppHandle, result: &Value) -> bool {
+    let (Some(file_path), Some(content)) =
+        (result["filePath"].as_str(), result["content"].as_str())
+    else {
+        return false;
+    };
+    crate::documents::run(
+        app,
+        crate::documents::Operation::Open {
+            file_path: file_path.to_string(),
+            content: content.to_string(),
+            cursor_path: result["cursorPath"].clone(),
+        },
+    );
+    true
+}
+
+/// Reads a file by path: it moves to the front of the recent files, and a
+/// file that fails to load is dropped from them.
 pub(crate) fn load_path(app: &AppHandle, file_path: &str) -> Value {
     let file_manager = app.state::<FileManagerState>();
     let loaded = std::fs::canonicalize(file_path)
@@ -344,8 +390,6 @@ pub(crate) fn load_path(app: &AppHandle, file_path: &str) -> Value {
             let content = crate::file_manager::read_utf8_lossy(&bytes);
             let recent = {
                 let mut manager = file_manager.lock().expect("file manager lock");
-                manager.current_file_path = Some(file_path.clone());
-                manager.has_unsaved_changes = false;
                 crate::file_manager::add_recent(&mut manager.recent_files, &file_path);
                 manager.recent_files.clone()
             };
@@ -371,12 +415,8 @@ pub(crate) fn load_path(app: &AppHandle, file_path: &str) -> Value {
 /// because an async command's future may not borrow it.
 #[tauri::command]
 pub async fn file_export_html(html: String, window: WebviewWindow, app: AppHandle) -> Value {
-    let current = app
-        .state::<FileManagerState>()
-        .lock()
-        .expect("file manager lock")
-        .current_file_path
-        .clone();
+    let current =
+        document_of(&window, &app).and_then(|tab_id| crate::documents::file_path_of(&app, &tab_id));
     let Some(current) = current else {
         return json!({ "success": false, "message": "Save the document before exporting" });
     };
@@ -398,14 +438,6 @@ pub async fn file_export_html(html: String, window: WebviewWindow, app: AppHandl
     let html_path = html_path.to_string_lossy().into_owned();
     reveal_item(&app, &html_path);
     json!({ "success": true, "filePath": html_path })
-}
-
-/// `file:load`: opens a file dialog and loads the chosen markdown file.
-/// Takes the app handle rather than the managed states, because an async
-/// command's future may not borrow them.
-#[tauri::command]
-pub async fn file_load(window: WebviewWindow, app: AppHandle) -> Value {
-    load_with_dialog(&window, &app)
 }
 
 /// Shows the Load dialog and loads the chosen file.
@@ -436,22 +468,34 @@ pub async fn file_save(content: String, window: WebviewWindow, app: AppHandle) -
     result
 }
 
-/// Writes to the current file, or falls back to Save As when there is
-/// none.
+/// The tab id of the document a window is the window of, or of the active
+/// document for any other window.
+fn document_of(window: &WebviewWindow, app: &AppHandle) -> Option<String> {
+    crate::documents::tab_of_window(app, window.label())
+        .or_else(|| crate::documents::active_tab(app))
+}
+
+/// Writes the calling window's document to its file, or falls back to Save
+/// As when it has none.
 pub(crate) fn save(content: String, window: &WebviewWindow, app: &AppHandle) -> Value {
-    let current = app
-        .state::<FileManagerState>()
-        .lock()
-        .expect("file manager lock")
-        .current_file_path
-        .clone();
-    if let Some(path) = current {
+    match document_of(window, app) {
+        Some(tab_id) => save_document(content, &tab_id, window, app),
+        None => save_as_document(content, None, window, app),
+    }
+}
+
+/// Writes a document to its file, or falls back to Save As when it has
+/// none.
+pub(crate) fn save_document(
+    content: String,
+    tab_id: &str,
+    window: &WebviewWindow,
+    app: &AppHandle,
+) -> Value {
+    if let Some(path) = crate::documents::file_path_of(app, tab_id) {
         return match std::fs::write(&path, &content) {
             Ok(()) => {
-                app.state::<FileManagerState>()
-                    .lock()
-                    .expect("file manager lock")
-                    .has_unsaved_changes = false;
+                crate::documents::set_file(app, tab_id, Some(path.clone()), false);
                 json!({ "success": true, "filePath": path })
             }
             Err(error) => {
@@ -459,7 +503,7 @@ pub(crate) fn save(content: String, window: &WebviewWindow, app: &AppHandle) -> 
             }
         };
     }
-    save_as(content, window, app)
+    save_as_document(content, Some(tab_id), window, app)
 }
 
 /// `file:saveAs`: shows a Save As dialog and writes the chosen file, and
@@ -473,15 +517,26 @@ pub async fn file_save_as(content: String, window: WebviewWindow, app: AppHandle
     result
 }
 
-/// Shows a Save As dialog, writes the chosen file (appending `.md` when
-/// it has no extension) and records it as the current file.
+/// Shows a Save As dialog for the calling window's document, writes the
+/// chosen file (appending `.md` when it has no extension) and records it as
+/// the document's file.
 pub(crate) fn save_as(content: String, window: &WebviewWindow, app: &AppHandle) -> Value {
+    let tab_id = document_of(window, app);
+    save_as_document(content, tab_id.as_deref(), window, app)
+}
+
+/// Shows a Save As dialog for a document, writes the chosen file
+/// (appending `.md` when it has no extension) and records it as the
+/// document's file.
+fn save_as_document(
+    content: String,
+    tab_id: Option<&str>,
+    window: &WebviewWindow,
+    app: &AppHandle,
+) -> Value {
     let file_manager = app.state::<FileManagerState>();
-    let default_path = file_manager
-        .lock()
-        .expect("file manager lock")
-        .current_file_path
-        .clone()
+    let default_path = tab_id
+        .and_then(|tab_id| crate::documents::file_path_of(app, tab_id))
         .unwrap_or_else(|| "untitled.md".to_string());
     let options = json!({
         "type": "save",
@@ -500,10 +555,11 @@ pub(crate) fn save_as(content: String, window: &WebviewWindow, app: &AppHandle) 
         Ok(()) => {
             let file_path = std::fs::canonicalize(&file_path)
                 .map_or(file_path, |path| path.to_string_lossy().into_owned());
+            if let Some(tab_id) = tab_id {
+                crate::documents::set_file(app, tab_id, Some(file_path.clone()), false);
+            }
             let recent = {
                 let mut manager = file_manager.lock().expect("file manager lock");
-                manager.current_file_path = Some(file_path.clone());
-                manager.has_unsaved_changes = false;
                 crate::file_manager::add_recent(&mut manager.recent_files, &file_path);
                 manager.recent_files.clone()
             };
@@ -526,7 +582,8 @@ pub(crate) fn show_message_box(_window: &WebviewWindow, options: &Value) -> usiz
     crate::message_box::resolve_response(crate::test_hooks::take_message_box_response(), cancel_id)
 }
 
-/// Shows a message box and returns the index of the button chosen.
+/// Shows a message box on the application window and returns the index of
+/// the button chosen.
 #[cfg(not(feature = "test-hooks"))]
 pub(crate) fn show_message_box(window: &WebviewWindow, options: &Value) -> usize {
     use crate::message_box::{button_labels, chosen_button, dialog_buttons};
@@ -540,23 +597,16 @@ pub(crate) fn show_message_box(window: &WebviewWindow, options: &Value) -> usize
         Some("warning") => MessageDialogKind::Warning,
         _ => MessageDialogKind::Info,
     };
+    let parent = crate::application_window(window.app_handle());
     let result = window
         .dialog()
         .message(message)
         .title(title)
         .kind(kind)
         .buttons(dialog_buttons(&labels))
-        .parent(window)
+        .parent(parent.as_ref().unwrap_or(window))
         .blocking_show_with_result();
     chosen_button(&labels, &result, cancel_id)
-}
-
-/// `file:confirmClose`: the unsaved-changes prompt, returning the chosen
-/// action.
-#[tauri::command]
-pub async fn file_confirm_close(window: WebviewWindow) -> Value {
-    let response = show_message_box(&window, &crate::message_box::unsaved_changes_box());
-    json!({ "action": crate::message_box::close_action(response) })
 }
 
 /// `dialog:confirm`: a confirmation prompt from the renderer, filling in
@@ -651,9 +701,11 @@ pub fn path_to_relative(image_path: String, document_path: String) -> String {
     crate::image_path::to_relative(&image_path, &document_path)
 }
 
-/// `window:minimum`: keeps the window large enough for a page `width` by
-/// `height` CSS pixels, the size the page needs for its toolbar to fit,
-/// from a page that is `viewport_width` by `viewport_height` CSS pixels.
+/// `window:minimum`: a document's page asks for the application window to
+/// be kept large enough for a page `width` by `height` CSS pixels, the size
+/// the page needs for its toolbar to fit, from a page that is
+/// `viewport_width` by `viewport_height` CSS pixels. The request is kept
+/// with the document, and applied when the document is the active one.
 #[tauri::command]
 pub fn window_minimum(
     width: f64,
@@ -661,131 +713,48 @@ pub fn window_minimum(
     viewport_width: f64,
     viewport_height: f64,
     window: WebviewWindow,
+    app: AppHandle,
 ) {
-    let _ = crate::set_page_minimum(&window, width, height, viewport_width, viewport_height);
-}
-
-/// `view:openFilesChanged`: records the renderer's open files for the
-/// View menu, makes the active one the current file, persists the list
-/// so it survives an ungraceful exit, and rebuilds the menu.
-#[tauri::command]
-pub fn view_open_files_changed(files: Option<Value>, app: AppHandle) -> Value {
-    let files: Vec<Value> = files
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default();
-    let open_files = files.iter().map(open_file_entry).collect();
-    {
-        let state = app.state::<crate::menu_builder::MenuState>();
-        let mut menu = state.lock().expect("menu lock");
-        menu.open_files = open_files;
-        menu.reported_files = files.clone();
-    }
-    if let Some(active) = files.iter().find(|file| file["active"] == true) {
-        app.state::<FileManagerState>()
-            .lock()
-            .expect("file manager lock")
-            .current_file_path = active["filePath"].as_str().map(str::to_string);
-    }
-    persist_open_files(&app.state::<Settings>(), &files);
-    crate::menu_builder::refresh_menu(&app);
-    json!({ "success": true })
-}
-
-/// `view:numberingChanged`: records whether the table of contents and the
-/// headings show their section numbers, for the View menu, and rebuilds
-/// the menu.
-#[tauri::command]
-pub fn view_numbering_changed(toc: bool, sections: bool, app: AppHandle) -> Value {
-    app.state::<crate::menu_builder::MenuState>()
-        .lock()
-        .expect("menu lock")
-        .numbering = crate::menu_builder::Numbering { toc, sections };
-    crate::menu_builder::refresh_menu(&app);
-    json!({ "success": true })
-}
-
-/// An open file as the View menu lists it; a file without a label is
-/// listed as Untitled.
-fn open_file_entry(file: &Value) -> crate::menu_builder::OpenFile {
-    crate::menu_builder::OpenFile {
-        id: file["id"].as_str().unwrap_or_default().to_string(),
-        label: file["label"].as_str().unwrap_or("Untitled").to_string(),
-        active: file["active"] == true,
+    let minimum = json!({
+        "width": width,
+        "height": height,
+        "viewportWidth": viewport_width,
+        "viewportHeight": viewport_height,
+    });
+    if crate::documents::set_minimum(&app, window.label(), minimum.clone()) {
+        apply_window_minimum(&app, &minimum);
     }
 }
 
-/// Persists the open files that have a path. An empty list leaves the stored one alone, so a
-/// previous session's files are not wiped before they can be restored.
-fn persist_open_files(settings: &State<'_, Settings>, files: &[Value]) {
-    let entries: Vec<Value> = files
-        .iter()
-        .filter(|file| {
-            file["filePath"]
-                .as_str()
-                .is_some_and(|path| !path.is_empty())
-        })
-        .map(persisted_open_file)
-        .collect();
-    if !entries.is_empty() {
-        settings
-            .lock()
-            .expect("settings lock")
-            .set("openFiles", &Value::Array(entries));
-    }
+/// Keeps the application window large enough for a minimum size a
+/// document's page asked for.
+pub fn apply_window_minimum(app: &AppHandle, minimum: &Value) {
+    let number = |key: &str| minimum[key].as_f64().unwrap_or(0.0);
+    let (width, height) = (number("width"), number("height"));
+    let (viewport_width, viewport_height) = (number("viewportWidth"), number("viewportHeight"));
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = crate::application_window(&handle) {
+            let _ =
+                crate::set_page_minimum(&window, width, height, viewport_width, viewport_height);
+        }
+    });
 }
 
-/// Saves the open files on close: the
-/// ones the renderer last reported that have a path, or no setting at all
-/// when none has.
+/// Saves the open files on close: the documents that have a file, as
+/// their pages last reported them, or no setting at all when none has.
 pub fn save_open_files(app: &AppHandle) {
-    let files = app
-        .state::<crate::menu_builder::MenuState>()
+    let entries = app
+        .state::<crate::documents::DocumentsState>()
         .lock()
-        .expect("menu lock")
-        .reported_files
-        .clone();
-    let entries: Vec<Value> = files
-        .iter()
-        .filter(|file| {
-            file["filePath"]
-                .as_str()
-                .is_some_and(|path| !path.is_empty())
-        })
-        .map(persisted_open_file)
-        .collect();
+        .expect("documents lock")
+        .session_entries();
     let settings = app.state::<Settings>();
     let manager = settings.lock().expect("settings lock");
     if entries.is_empty() {
         manager.delete("openFiles");
     } else {
         manager.set("openFiles", &Value::Array(entries));
-    }
-}
-
-/// One persisted open-files entry: the path, whether it was active, the
-/// cursor offset, content hash and scroll position (zero when missing),
-/// and the cursor and table-of-contents paths when present.
-fn persisted_open_file(file: &Value) -> Value {
-    let mut entry = json!({
-        "filePath": file["filePath"],
-        "cursorOffset": number_or_zero(&file["cursorOffset"]),
-        "contentHash": number_or_zero(&file["contentHash"]),
-        "scrollTop": number_or_zero(&file["scrollTop"]),
-    });
-    for key in ["active", "cursorPath", "tocHeadingPath"] {
-        if !file[key].is_null() {
-            entry[key] = file[key].clone();
-        }
-    }
-    entry
-}
-
-/// The value, or zero when it is missing, as `?? 0` gave.
-fn number_or_zero(value: &Value) -> Value {
-    if value.is_null() {
-        json!(0)
-    } else {
-        value.clone()
     }
 }
 
@@ -796,18 +765,13 @@ pub fn app_reload(app: AppHandle) -> Value {
     json!({ "success": true })
 }
 
-/// Shows the context menu at a point of the page, in CSS pixels, for a
-/// right-click the page did not prevent.
+/// Shows the context menu on the main window at a point of the page, in CSS
+/// pixels, for a right-click the page did not prevent.
 #[tauri::command]
-pub fn context_menu(x: f64, y: f64, window: WebviewWindow) {
-    crate::menu_builder::show_context_menu(&window, x, y);
-}
-
-/// Shows a tab's context menu at a point of the page, in CSS pixels, for
-/// the tab's file, or for a tab that has no file.
-#[tauri::command]
-pub fn tab_context_menu(file_path: Option<String>, x: f64, y: f64, window: WebviewWindow) {
-    crate::menu_builder::show_tab_context_menu(&window, x, y, file_path.as_deref());
+pub fn context_menu(x: f64, y: f64, app: AppHandle) {
+    if let Some(main) = crate::application_window(&app) {
+        crate::menu_builder::show_context_menu(&main, x, y);
+    }
 }
 
 /// `settings:get`: returns `{ success, value? }`, omitting value when the
@@ -821,17 +785,34 @@ pub fn settings_get(key: String, settings: State<'_, Settings>) -> Value {
     }
 }
 
-/// `settings:set`: stores a value and returns `{ success }`. Storing the
-/// redo setting also updates the menu and the Edit Style window.
+/// `settings:set`: stores a value and returns `{ success }`, and sends the
+/// setting to every other document's page, and the spare window's, with
+/// `settings:apply`. Storing
+/// the redo setting also updates the menu and the Edit Style window.
 #[tauri::command]
-pub fn settings_set(key: String, value: Value, app: AppHandle) -> Value {
+pub fn settings_set(key: String, value: Value, window: WebviewWindow, app: AppHandle) -> Value {
     app.state::<Settings>()
         .lock()
         .expect("settings lock")
         .set(&key, &value);
+    let web_contents = app.state::<WebContentsState>();
+    for document in crate::documents::page_windows(&app) {
+        if document.label() != window.label() {
+            emit_menu_action(
+                &document,
+                web_contents.inner(),
+                "settings:apply",
+                vec![json!({ "key": key, "value": value })],
+            );
+        }
+    }
     if key == REDO_WITH_SHIFT_Z {
         crate::menu_builder::refresh_menu(&app);
         crate::style_editor::apply_redo_setting(&app);
+    }
+    if key == "sectionNumbering" || key == "tocNumbering" {
+        crate::menu_builder::refresh_menu(&app);
+        crate::menu_builder::send_numbering(&app);
     }
     json!({ "success": true })
 }

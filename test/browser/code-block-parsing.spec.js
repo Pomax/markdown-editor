@@ -26,7 +26,7 @@ test.describe(`Code-block parsing`, () => {
   test(`loading markdown with four-backtick fence preserves nested three-backtick fences`, async () => {
     const md = `\`\`\`\`\n\`\`\`\nnested\n\`\`\`\n\`\`\`\``;
     await page.evaluate((content) => window.editorAPI?.setContent(content), md);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
     expect(markdown).toBe(`${md}\n`);
@@ -48,7 +48,7 @@ test.describe(`Code-block parsing`, () => {
     ].join(`\n`);
 
     await page.evaluate((content) => window.editorAPI?.setContent(content), md);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
     expect(markdown).toBe(`${md}\n`);
@@ -72,7 +72,7 @@ test.describe(`Code-block parsing`, () => {
     ].join(`\n`);
 
     await page.evaluate((content) => window.editorAPI?.setContent(content), md);
-    await page.waitForSelector(`#editor [data-node-id]`);
+    await page.waitForSelector(`.editor [data-node-id]`);
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
     expect(markdown).toBe(`${md}\n`);

@@ -49,6 +49,19 @@ export class Editor extends EditorData {
   #filePath;
 
   /**
+   * The editor's handlers on the document, each with its event type and
+   * whether it captures.
+   * @type {[string, EventListener, boolean][]}
+   */
+  documentHandlers = [];
+  /**
+   * Takes the focus off the page when the space around it in its scroll
+   * container is pressed.
+   * @type {EventListener}
+   */
+  scrollerMouseDown = () => {};
+
+  /**
    * The path of the document the editor holds, or undefined when it has
    * none.
    * @returns {string | undefined}
@@ -66,6 +79,15 @@ export class Editor extends EditorData {
    */
   set currentFilePath(filePath) {
     this.#filePath = filePath;
+    this.applyBase();
+  }
+
+  /**
+   * Points the page's `<base>` at the folder of the editor's document, or
+   * takes it out of the page when that document has no local file.
+   */
+  applyBase() {
+    const filePath = this.#filePath;
     const href = filePath ? pageToBackendBridge.toFolderUrl(filePath) : null;
     let base = document.head.querySelector(`base`);
     if (!href) {
@@ -82,14 +104,15 @@ export class Editor extends EditorData {
   /**
    * @param {HTMLElement} container - The editor container element
    * @param {AppSettings} [settings] - The app's settings, shared with the rest of the page
+   * @param {ViewMode} [viewMode] - The view to start in, in place of the settings' default view
    */
-  constructor(container, settings = {}) {
+  constructor(container, settings = {}, viewMode) {
     super();
     this.container = container;
     this.settings = settings;
-    this.viewMode = /** @type {ViewMode} */ (
-      settings.defaultView === `source` ? `source` : `writing`
-    );
+    this.viewMode =
+      viewMode ??
+      /** @type {ViewMode} */ (settings.defaultView === `source` ? `source` : `writing`);
     this.container.dataset.viewMode = this.viewMode;
     if (this.viewMode === `source`) this.container.removeAttribute(`contenteditable`);
     this.readSettings();
@@ -188,8 +211,8 @@ export class Editor extends EditorData {
    * Sets up event listeners for the editor.
    */
   setupEventListeners() {
-    // Store bound handlers so they can be removed/reattached
-    // when swapping to a different container element.
+    // Store bound handlers so they can be removed again when the
+    // editor's document closes.
     this.boundHandlers = {
       keydown: /** @type {EventListener} */ (
         /** @type {unknown} */ (this.inputHandler.handleKeyDown.bind(this.inputHandler))
@@ -220,73 +243,74 @@ export class Editor extends EditorData {
       ),
     };
 
-    this.attachContainerListeners();
-
-    // Clicking the padding area around the editor (inside
-    // #editor-container but outside #editor) doesn't move focus
+    // Clicking the padding area around the editor (inside its scroll
+    // container but outside the page) doesn't move focus
     // away from the contenteditable, so blur never fires.
     // Explicitly blur when that happens, and keep the press from
     // putting the caret in the nearest editable text, which WebKit
     // does, focusing the editor again.
-    this.container.parentElement?.addEventListener(`mousedown`, (event) => {
+    this.scrollerMouseDown = (event) => {
       if (event.target === this.container.parentElement) {
         event.preventDefault();
         this.container.blur();
       }
-    });
+    };
 
-    document.addEventListener(
-      `selectionchange`,
-      this.eventHandler.handleSelectionChange.bind(this.eventHandler),
-    );
+    this.attachContainerListeners();
 
     const handlePointerUp = this.eventHandler.handlePointerUp.bind(this.eventHandler);
-    document.addEventListener(
-      `pointerdown`,
-      this.eventHandler.handlePointerDown.bind(this.eventHandler),
-      true,
-    );
-    document.addEventListener(`pointerup`, handlePointerUp, true);
-    document.addEventListener(`pointercancel`, handlePointerUp, true);
-    document.addEventListener(
-      `error`,
-      this.eventHandler.handleLoadError.bind(this.eventHandler),
-      true,
-    );
-    document.addEventListener(
-      `loadedmetadata`,
-      this.eventHandler.handleMediaLoaded.bind(this.eventHandler),
-      true,
-    );
+    this.documentHandlers = [
+      [`selectionchange`, this.eventHandler.handleSelectionChange.bind(this.eventHandler), false],
+      [
+        `pointerdown`,
+        /** @type {EventListener} */ (
+          /** @type {unknown} */ (this.eventHandler.handlePointerDown.bind(this.eventHandler))
+        ),
+        true,
+      ],
+      [`pointerup`, handlePointerUp, true],
+      [`pointercancel`, handlePointerUp, true],
+      [`error`, this.eventHandler.handleLoadError.bind(this.eventHandler), true],
+      [`loadedmetadata`, this.eventHandler.handleMediaLoaded.bind(this.eventHandler), true],
+    ];
+    for (const [type, handler, capture] of this.documentHandlers) {
+      document.addEventListener(type, handler, capture);
+    }
   }
 
   /**
-   * Attaches the stored event handlers to the current container.
+   * Attaches the stored event handlers to the current container, and to
+   * its scroll container the one for a press on the space around it.
    */
   attachContainerListeners() {
     for (const [event, handler] of Object.entries(this.boundHandlers)) {
       this.container.addEventListener(event, handler);
     }
+    this.container.parentElement?.addEventListener(`mousedown`, this.scrollerMouseDown);
   }
 
   /**
-   * Detaches the stored event handlers from the current container.
+   * Detaches the stored event handlers from the current container and from
+   * its scroll container.
    */
   detachContainerListeners() {
     for (const [event, handler] of Object.entries(this.boundHandlers)) {
       this.container.removeEventListener(event, handler);
     }
+    this.container.parentElement?.removeEventListener(`mousedown`, this.scrollerMouseDown);
   }
 
   /**
-   * Swaps the editor's active container to a different element.
-   * Moves event listeners from the old container to the new one.
-   * @param {HTMLElement} newContainer
+   * Stops the editor: takes its event handlers off its container and off
+   * the document, and stops its writing renderer. Call this when the
+   * editor's document closes.
    */
-  swapContainer(newContainer) {
+  destroy() {
     this.detachContainerListeners();
-    this.container = newContainer;
-    this.attachContainerListeners();
+    for (const [type, handler, capture] of this.documentHandlers) {
+      document.removeEventListener(type, handler, capture);
+    }
+    this.writingRenderer.destroy();
   }
 
   /**
@@ -476,7 +500,10 @@ export class Editor extends EditorData {
     this.cursorManager.syncCursorFromDOM({ preserveRange });
   }
 
-  /** Places the DOM cursor at the position described by `this.syntaxTree.treeCursor`. */
+  /**
+   * Places the DOM cursor at the position described by
+   * `this.syntaxTree.treeCursor`.
+   */
   placeCursor() {
     this.cursorManager.placeCursor();
   }
@@ -552,7 +579,7 @@ export class Editor extends EditorData {
     } finally {
       this.isRendering = false;
     }
-    document.dispatchEvent(new CustomEvent(`editor:renderComplete`));
+    this.container.dispatchEvent(new CustomEvent(`editor:renderComplete`, { bubbles: true }));
   }
 
   /**
@@ -636,7 +663,7 @@ export class Editor extends EditorData {
     } finally {
       this.isRendering = false;
     }
-    document.dispatchEvent(new CustomEvent(`editor:renderComplete`));
+    this.container.dispatchEvent(new CustomEvent(`editor:renderComplete`, { bubbles: true }));
   }
 
   /**
@@ -1532,16 +1559,18 @@ export class Editor extends EditorData {
   }
 
   /**
-   * Updates the window title to reflect the current state.
-   * Dispatches a 'editor:fileStateChanged' event for other components.
+   * Updates the window title to reflect the current state. Dispatches an
+   * 'editor:fileStateChanged' event from the editor's container for other
+   * components.
    */
   updateWindowTitle() {
     const fileName = this.currentFilePath ? this.currentFilePath.split(/[\\/]/).pop() : `Untitled`;
     const modified = this.hasUnsavedChanges ? ` •` : ``;
     document.title = `${fileName}${modified} - Markdown Editor`;
 
-    document.dispatchEvent(
+    this.container.dispatchEvent(
       new CustomEvent(`editor:fileStateChanged`, {
+        bubbles: true,
         detail: {
           filePath: this.currentFilePath,
           modified: this.hasUnsavedChanges,
