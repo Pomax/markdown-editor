@@ -167,3 +167,34 @@ export class MacInput {
     return answer;
   }
 }
+
+/**
+ * The line WebKit writes to the app's error output each time a page asks
+ * for a frame while its window is on no display, as the pages of the hidden
+ * windows the tests run with do. WebKit took the line out of its general
+ * output in 2025 (bugs.webkit.org 279830); it says nothing about the app.
+ * @type {string}
+ */
+const NO_DISPLAY_LINE = `RemoteLayerTreeDrawingAreaProxyMac::scheduleDisplayLink(): page has no displayID`;
+
+/**
+ * Passes the app's error output on, a whole line at a time, without the
+ * lines that are NO_DISPLAY_LINE. What is left without a line end when the
+ * output ends is passed on then.
+ * @param {{ on(event: string, listener: (chunk?: Buffer) => void): unknown }} output - The app's error output.
+ * @param {(text: string) => unknown} write - Takes what is passed on.
+ */
+export function passErrors(output, write) {
+  let pending = ``;
+  output.on(`data`, (chunk) => {
+    const lines = (pending + String(chunk)).split(`\n`);
+    pending = lines.pop() ?? ``;
+    for (const line of lines) {
+      if (line !== NO_DISPLAY_LINE) write(`${line}\n`);
+    }
+  });
+  output.on(`end`, () => {
+    if (pending && pending !== NO_DISPLAY_LINE) write(pending);
+    pending = ``;
+  });
+}
