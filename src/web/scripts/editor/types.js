@@ -90,7 +90,7 @@ export class EditorData {
   isRendering = false;
   /** @type {boolean} */
   editorInteractionPending = false;
-  /** @type {{ blockId: string | undefined, forward: boolean, byLine: boolean, movedOn: number } | undefined} */
+  /** @type {{ blockId: string | undefined, forward: boolean, byLine: boolean, caretMovesToBlock: number } | undefined} */
   arrowMove;
   /** @type {TreeRange | undefined} */
   treeRange;

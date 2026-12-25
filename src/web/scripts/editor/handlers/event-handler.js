@@ -18,10 +18,14 @@ const { pageToBackendBridge } = window;
 const DRAWN_BLOCKS = `.md-math-block:not([data-has-focus]), [data-node-id]:has(> .md-mermaid)`;
 
 /**
- * How many times in a row the caret is moved on out of a details block's
- * own drawing after one arrow key.
+ * The most moves `moveCaretOnToBlock` makes for one arrow key press.
+ * An arrow key can leave the caret in a details block but in neither its
+ * summary nor its content, and each move takes the caret one more line or
+ * character the way the key went. It can take more than one move to reach
+ * a block of text, and the limit stops the moves where there is no block
+ * to reach that way.
  */
-const MOVES_ON_PER_ARROW = 3;
+const MAX_CARET_MOVES_TO_BLOCK = 3;
 
 /**
  * Whether `later` comes after `earlier` in the document, outside it.
@@ -571,22 +575,23 @@ export class EventHandler extends EventHandlerData {
   }
 
   /**
-   * When the plain arrow key just pressed left the caret in what a details
-   * block draws around its blocks, such as its disclosure triangle, which
-   * belongs to no block of text, moves the caret on the way the key went:
-   * a line for Up and Down, a character for Left and Right. The selection
-   * change of that move is then handled as the key's own.
+   * When the plain arrow key just pressed left the caret in a details
+   * block but in neither its summary nor its content, so that the caret
+   * maps to the details block itself, moves the caret on the way the key
+   * went: a line for Up and Down, a character for Left and Right. The
+   * selection change of that move is then handled as the key's own.
    * @returns {boolean} Whether the caret was moved on.
    */
-  leaveDetailsDrawing() {
+  moveCaretOnToBlock() {
     const arrow = this.editor.arrowMove;
     const selection = window.getSelection();
-    if (!arrow || !selection?.isCollapsed || arrow.movedOn >= MOVES_ON_PER_ARROW) return false;
+    if (!arrow || !selection?.isCollapsed) return false;
+    if (arrow.caretMovesToBlock >= MAX_CARET_MOVES_TO_BLOCK) return false;
     const { anchorNode, anchorOffset } = selection;
     if (!anchorNode) return false;
     const element = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
     if (!element?.closest(`[data-node-id]`)?.classList.contains(`html-details`)) return false;
-    arrow.movedOn++;
+    arrow.caretMovesToBlock++;
     selection.modify(
       `move`,
       arrow.forward ? `forward` : `backward`,
@@ -636,7 +641,7 @@ export class EventHandler extends EventHandlerData {
     if (this.editor.viewMode === `source`) return;
     if (this.editor.isRendering) return;
     if (document.activeElement === this.editor.container) {
-      if (this.leaveDetailsDrawing()) return;
+      if (this.moveCaretOnToBlock()) return;
       if (this.enterSkippedDrawnBlock()) {
         this.editor.editorInteractionPending = false;
         this.updateActiveBlock();

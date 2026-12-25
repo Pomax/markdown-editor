@@ -123,14 +123,14 @@ export class InputHandler extends InputHandlerData {
     // A plain arrow key moves the caret from the block the cursor is in,
     // forward or backward, which the next selectionchange is checked
     // against for a drawn block the caret went past, and for a details
-    // block's own drawing the caret stopped in.
+    // block the caret stopped in outside its summary and content.
     this.editor.arrowMove =
       event.key in ARROW_FORWARD && holdsExactly(event)
         ? {
             blockId: this.editor.getBlockNodeId(),
             forward: ARROW_FORWARD[event.key],
             byLine: event.key === `ArrowUp` || event.key === `ArrowDown`,
-            movedOn: 0,
+            caretMovesToBlock: 0,
           }
         : undefined;
 
