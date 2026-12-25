@@ -165,7 +165,7 @@ The editor comes with KaTeX in order to let you write math, using LaTeX math blo
 Turns into:
 
 \[
-\textit{You should try it!} \rarr \Sigma^n_{i=0} \frac{i!}{(i+\frac{1}{2})!}
+  \textit{You should try it!} \rarr \Sigma^n_{i=0} \frac{i!}{(i+\frac{1}{2})!}
 \]
 
 #### You should be able to show charts.
