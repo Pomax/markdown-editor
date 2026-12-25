@@ -26,6 +26,11 @@ const DIALOG = `dialog.scripts-dialog`;
 const CHOICE = `${DIALOG} .scripts-choice`;
 const APPLY = `${DIALOG} .scripts-btn--insert`;
 const CANCEL = `${DIALOG} .scripts-btn--cancel`;
+const ADD = `${DIALOG} .scripts-btn--add`;
+const REMOVE = `${DIALOG} .scripts-btn--remove`;
+
+/** The notice that a script element was rejected. */
+const REJECTED = `#script-rejected-notice`;
 
 /** A folder of this run's own, so no choice kept by an earlier run is found. */
 const RUN_FOLDER = path.join(projectRoot, `test-results`, `scripts`, `${Date.now()}`);
@@ -80,7 +85,7 @@ function listed(page) {
  * its undo and redo history, each change as `before>after`. Null while the
  * page cannot be asked.
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<object | null>}
+ * @returns {Promise<Record<string, any> | null>}
  */
 function documentInPage(page) {
   return page
@@ -125,14 +130,20 @@ test(`a script runs only once it is allowed, and a script without a src is no pa
     await expect(page.locator(DIALOG)).toBeVisible();
     expect(await listed(page)).toEqual([{ src: `./mark.js`, choice: `` }]);
     expect(await ran(page, `mark`)).toBe(0);
+    await expect(page.locator(REJECTED)).toBeVisible();
+    await expect(page.locator(REJECTED)).toContainText(
+      `A script element without a src was rejected`,
+    );
 
     await page.locator(CHOICE).selectOption(`allow-once`);
     await page.locator(APPLY).click();
     await expect(page.locator(DIALOG)).toBeHidden();
     await expect.poll(() => ran(page, `mark`)).toBe(1);
+    await page.locator(`${REJECTED} button`).click();
+    await expect(page.locator(REJECTED)).toBeHidden();
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent());
-    expect(markdown).toBe(`# Title\n\n<script src="./mark.js"></script>\n\nText\n`);
+    expect(markdown).toBe(`# Title\n\n<script src="./mark.js" defer></script>\n\nText\n`);
     expect(await page.evaluate(() => `__inline` in window)).toBe(false);
 
     await clickTopRowButton(app, `allow-scripts`);
@@ -186,7 +197,7 @@ test(`a choice for the document is kept when the app closes, and a choice for th
 
 test(`a running script that is not allowed any more is gone from the page, and the document stays as it was`, async () => {
   const { app, page } = await launchApp();
-  const changed = `# Changed\n\n<script src="mark.js"></script>\n`;
+  const changed = `# Changed\n\n<script src="mark.js" defer></script>\n`;
   try {
     const file = scriptFolder(`scrub`, [`mark`]);
     await openDocumentWith(app, page, file, `# Title\n\n<script src="mark.js"></script>\n`);
@@ -263,10 +274,207 @@ test(`a running script whose element is taken out of the document is gone from t
   }
 });
 
+test(`the dialog opens for a document without scripts, with an empty list and nothing to remove`, async () => {
+  const { app, page } = await launchApp();
+  try {
+    await loadContent(page, `# Title\n\nText\n`);
+    expect(await allowScriptsButton(app)).toEqual({ shown: true, enabled: true });
+    await clickTopRowButton(app, `allow-scripts`);
+    await expect(page.locator(DIALOG)).toBeVisible();
+    expect(await listed(page)).toEqual([]);
+    await expect(page.locator(`${DIALOG} .scripts-note--empty`)).toBeVisible();
+    await expect(page.locator(REMOVE)).toBeDisabled();
+    await expect(page.locator(ADD)).toBeEnabled();
+    await page.locator(CANCEL).click();
+    await expect(page.locator(DIALOG)).toBeHidden();
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test(`Add script and Remove script change the dialog's list only, and the document when the dialog is applied`, async () => {
+  const { app, page } = await launchApp();
+  const style = `<style>\np { color: red; }\n</style>`;
+  const without = `# Title\n\n${style}\n\nText\n`;
+  const withScript = `# Title\n\n<script src="./mark.js" defer></script>\n\n${style}\n\nText\n`;
+  const markdown = () => page.evaluate(() => window.editorAPI?.getContent());
+  const unsaved = () => page.evaluate(() => window.editorAPI?.hasUnsavedChanges());
+  const openDialog = async () => {
+    await clickTopRowButton(app, `allow-scripts`);
+    await expect(page.locator(DIALOG)).toBeVisible();
+  };
+  try {
+    const file = scriptFolder(`add`, [`mark`]);
+    const script = path.join(path.dirname(file), `mark.js`);
+    await openDocumentWith(app, page, file, without);
+
+    // Adding a script and cancelling leaves the document as it was.
+    await app.setFileDialogResult(script);
+    await openDialog();
+    await page.locator(ADD).click();
+    await expect.poll(() => listed(page)).toEqual([{ src: `./mark.js`, choice: `` }]);
+    expect(await markdown()).toBe(without);
+    await page.locator(CANCEL).click();
+    await expect(page.locator(DIALOG)).toBeHidden();
+    expect(await markdown()).toBe(without);
+    expect(await unsaved()).toBe(false);
+
+    // Adding a script, choosing for it and applying puts it in the
+    // document, under the title and above the style element, and runs it.
+    await app.setFileDialogResult(script);
+    await openDialog();
+    expect(await listed(page)).toEqual([]);
+    await page.locator(ADD).click();
+    await expect.poll(() => listed(page)).toEqual([{ src: `./mark.js`, choice: `` }]);
+    await page.locator(CHOICE).selectOption(`allow-once`);
+    expect(await markdown()).toBe(without);
+    await page.locator(APPLY).click();
+    await expect(page.locator(DIALOG)).toBeHidden();
+    await expect.poll(markdown).toBe(withScript);
+    await expect.poll(() => ran(page, `mark`)).toBe(1);
+    expect(await unsaved()).toBe(true);
+
+    // Removing the script and cancelling leaves it in the document, running.
+    await page.evaluate(() => {
+      /** @type {any} */ (window).__sameFrom = `before`;
+    });
+    await openDialog();
+    await expect(page.locator(REMOVE)).toBeDisabled();
+    await page.locator(`${DIALOG} .scripts-src`).click();
+    await expect(page.locator(REMOVE)).toBeEnabled();
+    await page.locator(REMOVE).click();
+    expect(await listed(page)).toEqual([]);
+    await expect(page.locator(REMOVE)).toBeDisabled();
+    expect(await markdown()).toBe(withScript);
+    await page.locator(CANCEL).click();
+    expect(await markdown()).toBe(withScript);
+    expect((await documentInPage(page))?.samePage).toBe(true);
+
+    // Removing it and applying takes it out of the document, and out of
+    // the page.
+    await openDialog();
+    expect(await listed(page)).toEqual([{ src: `./mark.js`, choice: `allow-once` }]);
+    await page.locator(`${DIALOG} .scripts-src`).click();
+    await page.locator(REMOVE).click();
+    expect(await markdown()).toBe(withScript);
+    await page.locator(APPLY).click();
+    await expect
+      .poll(async () => {
+        const held = await documentInPage(page);
+        return held && { samePage: held.samePage, content: held.content };
+      })
+      .toEqual({ samePage: false, content: without });
+    expect(await ran(page, `mark`)).toBe(0);
+  } finally {
+    await page.evaluate(() => window.editorAPI?.setUnsavedChanges(false)).catch(() => {});
+    await closeApp(app);
+  }
+});
+
+test(`a script written anywhere in a document is kept under its title, with defer`, async () => {
+  const { app, page } = await launchApp();
+  try {
+    await loadContent(page, `# Title\n\nText\n\n<script src="./none.js"></script>\n\nMore\n`);
+    expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(
+      `# Title\n\n<script src="./none.js" defer></script>\n\nText\n\nMore\n`,
+    );
+    expect(await page.locator(`.editor script`).count()).toBe(0);
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test(`a script named by a full path is renamed to the path from the document's folder, and runs from there`, async () => {
+  const { app, page } = await launchApp();
+  try {
+    const file = scriptFolder(`full`, [`mark`]);
+    const other = scriptFolder(`full-other`, [`far`]);
+    const here = path.join(path.dirname(file), `mark.js`);
+    const there = path.join(path.dirname(other), `far.js`);
+    await openDocumentWith(
+      app,
+      page,
+      file,
+      `# Title\n\n<script src="${here}"></script>\n\n<script src="${there}"></script>\n`,
+    );
+    await expect(page.locator(DIALOG)).toBeVisible();
+    expect(await listed(page)).toEqual([
+      { src: `./mark.js`, choice: `` },
+      { src: `../full-other/far.js`, choice: `` },
+    ]);
+    expect(await page.evaluate(() => window.editorAPI?.getContent())).toBe(
+      `# Title\n\n<script src="./mark.js" defer></script>\n\n<script src="../full-other/far.js" defer></script>\n`,
+    );
+    await page.locator(CHOICE).nth(0).selectOption(`allow-once`);
+    await page.locator(CHOICE).nth(1).selectOption(`allow-once`);
+    await page.locator(APPLY).click();
+    await expect.poll(() => ran(page, `mark`)).toBe(1);
+    await expect.poll(() => ran(page, `far`)).toBe(1);
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test(`no notice shows for a document whose scripts are all kept, and the notice goes away by itself`, async () => {
+  test.setTimeout(60_000);
+  const { app, page } = await launchApp();
+  try {
+    await loadContent(page, `# Title\n\n<script src="./none.js"></script>\n\nText\n`);
+    await page.waitForTimeout(500);
+    await expect(page.locator(REJECTED)).toBeHidden();
+
+    await loadContent(
+      page,
+      `# Title\n\n<script>\nlet a;\n</script>\n\n<script>\nlet b;\n</script>\n\nText\n`,
+    );
+    await expect(page.locator(REJECTED)).toBeVisible();
+    await expect(page.locator(REJECTED)).toContainText(
+      `2 script elements without a src were rejected`,
+    );
+    await expect(page.locator(REJECTED)).toBeHidden({ timeout: 12_000 });
+    expect(await page.locator(`#notices > *`).count()).toBe(0);
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test(`of the notices only the one shown last shows, and a notice that is dismissed is removed from the page`, async () => {
+  const { app, page } = await launchApp();
+  const CHANGED = `#file-changed-notice`;
+  const rejectedScript = `# Title\n\n<script>\nlet a;\n</script>\n\nText\n`;
+  /** @returns {Promise<string[]>} The ids of the notices in the page, in order. */
+  const notices = () =>
+    page.locator(`#notices > *`).evaluateAll((elements) => elements.map((element) => element.id));
+  try {
+    expect(await notices()).toEqual([]);
+
+    await loadContent(page, rejectedScript);
+    await expect(page.locator(REJECTED)).toBeVisible();
+    await app.sendMenuAction(`file:changed`);
+    await expect(page.locator(CHANGED)).toBeVisible();
+    await expect(page.locator(REJECTED)).toBeHidden();
+    expect(await notices()).toEqual([`script-rejected-notice`, `file-changed-notice`]);
+
+    await loadContent(page, `${rejectedScript}\nMore\n`);
+    await expect(page.locator(REJECTED)).toBeVisible();
+    await expect(page.locator(CHANGED)).toBeHidden();
+    expect(await notices()).toEqual([`file-changed-notice`, `script-rejected-notice`]);
+
+    await page.locator(`${REJECTED} button`).click();
+    await expect(page.locator(CHANGED)).toBeVisible();
+    expect(await notices()).toEqual([`file-changed-notice`]);
+
+    await page.locator(`${CHANGED} button`).click();
+    await expect.poll(notices).toEqual([]);
+  } finally {
+    await closeApp(app);
+  }
+});
+
 test(`a document without a file can only be given a choice for this time`, async () => {
   const { app, page } = await launchApp();
   try {
-    expect(await allowScriptsButton(app)).toEqual({ shown: true, enabled: false });
+    expect(await allowScriptsButton(app)).toEqual({ shown: true, enabled: true });
     await loadContent(page, `# Title\n\n<script src="./none.js"></script>\n`);
     await clickTopRowButton(app, `allow-scripts`);
     await expect(page.locator(DIALOG)).toBeVisible();

@@ -8,7 +8,11 @@
  * choice is made and changed.
  */
 
-import { documentScripts } from '../../../../parser/script-source.js';
+import {
+  documentScripts,
+  isFullPath,
+  relativeScriptSource,
+} from '../../../../parser/script-source.js';
 import { ScriptPermissionsModal } from './script-permissions-modal.js';
 
 const { pageToBackendBridge } = window;
@@ -135,17 +139,17 @@ export class DocumentScripts {
 
   /**
    * The URL a script loads from: its `src` when that is an http or https
-   * URL, and for a local file the URL the backend serves it at, in its own
-   * folder, so that what it imports is found beside it. A `src` relative to
-   * a document that has no file yet has none.
+   * URL, and for a local file, named relative to the document, the URL the
+   * backend serves it at, in its own folder, so that what it imports is
+   * found beside it. A `src` relative to a document that has no file yet
+   * has none, and neither has the full path of a local file, which a
+   * script is never named by.
    * @param {string} src
    * @returns {string | null}
    */
   url(src) {
     if (/^(https?:)?\/\//i.test(src)) return src;
-    if (/^[a-z][a-z0-9+.-]+:/i.test(src) && !/^[a-z]:[\\/]/i.test(src)) return null;
-    const folder = pageToBackendBridge.toFolderUrl(src);
-    if (folder) return new URL(encodeURIComponent(src.split(/[\\/]/).pop() ?? ``), folder).href;
+    if (isFullPath(src) || /^[a-z][a-z0-9+.-]+:/i.test(src)) return null;
     const documentFolder = pageToBackendBridge.toFolderUrl(this.editor.currentFilePath ?? ``);
     return documentFolder ? new URL(src, documentFolder).href : null;
   }
@@ -173,24 +177,63 @@ export class DocumentScripts {
 
   /**
    * The Allow Scripts button: asks the backend again, and shows the dialog
-   * when the settings allow scripts and the document has any.
+   * when the settings allow scripts, whether the document has any or not.
    */
   async show() {
     await this.refresh();
-    if (this.permissions.allowed && this.permissions.scripts.length > 0) await this.choose();
+    if (this.permissions.allowed) await this.choose();
   }
 
   /**
-   * Shows the dialog with the document's scripts, gives the backend each
-   * choice made in it, and runs what is allowed now.
+   * Shows the dialog with the document's scripts. When it is applied, and
+   * only then, the backend is given each choice made in it, the scripts
+   * removed from its list are taken out of the document and those added to
+   * it are put in, and what is allowed now runs. Cancelling the dialog
+   * changes nothing.
    */
   async choose() {
-    /** @type {{ src: string, choice: ScriptChoice }[] | undefined} */
-    const chosen = await this.modal.open(this.permissions);
-    if (!chosen) return;
-    for (const { src, choice } of chosen) {
+    /** @type {import('./script-permissions-modal.js').ScriptsDialogResult | undefined} */
+    const result = await this.modal.open({ ...this.permissions, pick: () => this.pick() });
+    if (!result) return;
+    for (const { src, choice } of result.chosen) {
       await pageToBackendBridge.decideScript(src, choice);
     }
+    this.editor.changeScripts(result);
     await this.refresh();
+  }
+
+  /**
+   * Has the user pick a `.js` file to add as a script, and gives the `src`
+   * that names it relative to the document's folder: a script is never
+   * named by its full path. A document that has no file yet, or a file on
+   * another drive than the document, has no such `src`; the user is told
+   * so, and there is nothing to add.
+   * @returns {Promise<string | null>}
+   */
+  async pick() {
+    const documentPath = this.editor.currentFilePath;
+    if (!documentPath) {
+      await pageToBackendBridge.confirmDialog({
+        type: `info`,
+        title: `Add script`,
+        message: `Save the document before adding a script to it.`,
+        buttons: [`OK`],
+        cancelId: 0,
+      });
+      return null;
+    }
+    const picked = await pageToBackendBridge.browseForScript();
+    if (!picked?.success || !picked.filePath) return null;
+    const src = relativeScriptSource(picked.filePath, documentPath);
+    if (!src) {
+      await pageToBackendBridge.confirmDialog({
+        type: `info`,
+        title: `Add script`,
+        message: `A script has to be on the same drive as the document.`,
+        buttons: [`OK`],
+        cancelId: 0,
+      });
+    }
+    return src;
   }
 }

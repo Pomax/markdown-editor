@@ -371,8 +371,17 @@ export class AppData {
    * that was loaded while the page was not on screen.
    */
   scriptsUnasked = false;
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  changedNoticeTimer;
+  /**
+   * Why each script element was rejected that the user has not been told
+   * of yet.
+   * @type {import('../../../parser/script-source.js').ScriptRejection[]}
+   */
+  rejectedScripts = [];
+  /**
+   * The timer that removes each notice in the page, by the notice's id.
+   * @type {Map<string, ReturnType<typeof setTimeout>>}
+   */
+  noticeTimers = new Map();
 }
 
 export class WritingRendererData {

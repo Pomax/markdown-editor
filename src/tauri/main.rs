@@ -153,6 +153,7 @@ fn main() {
             ipc_handler::url_open,
             ipc_handler::image_browse,
             ipc_handler::media_browse,
+            ipc_handler::script_browse,
             ipc_handler::image_rename,
             ipc_handler::image_paste,
             ipc_handler::image_paste_clipboard,

@@ -63,12 +63,10 @@ impl Choice {
     }
 }
 
-/// The choices made for this time, by document and script, and how many
-/// scripts each document's page last said its document has, by tab id.
+/// The choices made for this time, by document and script.
 #[derive(Default)]
 pub struct Scripts {
     session: HashMap<(String, String), bool>,
-    counts: HashMap<String, usize>,
 }
 
 /// The managed scripts state.
@@ -123,11 +121,11 @@ pub fn allowed(app: &AppHandle) -> bool {
 
 /// What a window's document is known by, and whether a choice can be kept
 /// for it: its file path, or its tab id while it has no file.
-fn document_of(app: &AppHandle, window: &WebviewWindow) -> Option<(String, String, bool)> {
+fn document_of(app: &AppHandle, window: &WebviewWindow) -> Option<(String, bool)> {
     let tab_id = crate::documents::tab_of_window(app, window.label())?;
     Some(match crate::documents::file_path_of(app, &tab_id) {
-        Some(path) => (tab_id, path, true),
-        None => (tab_id.clone(), tab_id, false),
+        Some(path) => (path, true),
+        None => (tab_id, false),
     })
 }
 
@@ -138,15 +136,14 @@ fn document_of(app: &AppHandle, window: &WebviewWindow) -> Option<(String, Strin
 #[tauri::command]
 pub fn scripts_permissions(scripts: Vec<String>, window: WebviewWindow, app: AppHandle) -> Value {
     let allowed = allowed(&app);
-    let Some((tab_id, document, can_keep)) = document_of(&app, &window) else {
+    let Some((document, can_keep)) = document_of(&app, &window) else {
         return json!({ "allowed": allowed, "canKeep": false, "choices": [] });
     };
     let choices: Vec<Value> = {
         let settings = app.state::<crate::ipc_handler::Settings>();
         let manager = settings.lock().expect("settings lock");
         let state = app.state::<ScriptsState>();
-        let mut held = state.lock().expect("scripts lock");
-        held.counts.insert(tab_id, scripts.len());
+        let held = state.lock().expect("scripts lock");
         scripts
             .iter()
             .map(|src| {
@@ -158,7 +155,6 @@ pub fn scripts_permissions(scripts: Vec<String>, window: WebviewWindow, app: App
             })
             .collect()
     };
-    show_in_top_row(&app);
     json!({ "allowed": allowed, "canKeep": can_keep, "choices": choices })
 }
 
@@ -170,7 +166,7 @@ pub fn scripts_decide(src: String, choice: String, window: WebviewWindow, app: A
     let Some(choice) = Choice::named(&choice) else {
         return false;
     };
-    let Some((_, document, can_keep)) = document_of(&app, &window) else {
+    let Some((document, can_keep)) = document_of(&app, &window) else {
         return false;
     };
     if choice.kept() && !can_keep {
@@ -198,14 +194,9 @@ pub fn scripts_scrub(window: WebviewWindow, app: AppHandle) {
 }
 
 /// Has the top row hold the Allow Scripts button while the settings allow
-/// scripts, to be clicked while the active document has scripts.
+/// scripts.
 pub fn show_in_top_row(app: &AppHandle) {
-    let has_scripts = crate::documents::active_tab(app).is_some_and(|tab_id| {
-        let state = app.state::<ScriptsState>();
-        let held = state.lock().expect("scripts lock");
-        held.counts.get(&tab_id).is_some_and(|count| *count > 0)
-    });
-    crate::app_bars::set_scripts(app, allowed(app), has_scripts);
+    crate::app_bars::set_scripts(app, allowed(app));
 }
 
 #[cfg(test)]

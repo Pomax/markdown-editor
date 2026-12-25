@@ -682,11 +682,10 @@ const TOP_BUTTON_NAMES: [&str; TOP_BUTTONS] = [
 ];
 
 /// The top row. The Allow Scripts button is in it while the app's settings
-/// allow scripts, and can be clicked while the active document has any.
+/// allow scripts.
 struct TopRow {
     view_mode: ViewMode,
     scripts_allowed: bool,
-    has_scripts: bool,
     width: f64,
     minimum: f64,
     rects: [Rect; TOP_BUTTONS],
@@ -702,7 +701,6 @@ impl TopRow {
         TopRow {
             view_mode: ViewMode::Writing,
             scripts_allowed: false,
-            has_scripts: false,
             width: 0.0,
             minimum: 0.0,
             rects: [Rect::default(); TOP_BUTTONS],
@@ -721,14 +719,9 @@ impl TopRow {
     }
 
     /// Whether a button can be clicked: the Edit Style button only in
-    /// writing view, and the Allow Scripts button only for a document that
-    /// has scripts.
+    /// writing view.
     fn enabled(&self, button: usize) -> bool {
-        match button {
-            ALLOW_SCRIPTS => self.has_scripts,
-            EDIT_STYLE => self.view_mode == ViewMode::Writing,
-            _ => true,
-        }
+        button != EDIT_STYLE || self.view_mode == ViewMode::Writing
     }
 
     /// The text of the Allow Scripts button, the Edit Style button or the
@@ -1809,13 +1802,9 @@ pub fn set_view_mode(app: &AppHandle, mode: Option<&str>) {
 }
 
 /// Has the top row hold the Allow Scripts button while the app's settings
-/// allow scripts, and lets it be clicked while the active document has
-/// scripts.
-pub fn set_scripts(app: &AppHandle, allowed: bool, has_scripts: bool) {
-    with(|bars| {
-        bars.top.scripts_allowed = allowed;
-        bars.top.has_scripts = has_scripts;
-    });
+/// allow scripts.
+pub fn set_scripts(app: &AppHandle, allowed: bool) {
+    with(|bars| bars.top.scripts_allowed = allowed);
     let _ = app.run_on_main_thread(host::redraw);
 }
 

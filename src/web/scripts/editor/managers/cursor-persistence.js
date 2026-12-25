@@ -278,9 +278,9 @@ export function absoluteOffsetToCursor(tree, absoluteOffset, getPrefixLength) {
       const md = node.toMarkdown();
       const nodeEnd = pos + md.length;
 
-      // An offset in the style element's markdown goes to the start of the
-      // block after it.
-      if (node === tree.style) {
+      // An offset in the markdown of a script or of the style element goes
+      // to the start of the block after it.
+      if (tree.keepsApart(node)) {
         if (absoluteOffset <= nodeEnd && i + 1 < nodes.length) {
           absoluteOffset = nodeEnd + separatorFor(node, nodes[i + 1]).length;
         }

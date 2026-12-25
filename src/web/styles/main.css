@@ -175,13 +175,24 @@ html, body {
     }
 }
 
-/* The notice that the document's file was changed outside the app. */
-#file-changed-notice {
+/* The notices in the page, in the order they were shown: only the one shown
+   last, the last one, shows. A notice is removed when it is dismissed or its
+   time is up. */
+#notices {
     position: absolute;
     top: 0;
     left: 50%;
     transform: translateX(-50%);
     z-index: 100;
+
+    & > :not(:last-child) {
+        display: none;
+    }
+}
+
+/* A notice: that the document's file was changed outside the app, or that a
+   script element was rejected. */
+#notices > div {
     display: flex;
     align-items: center;
     gap: var(--spacing-sm);

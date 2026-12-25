@@ -30,6 +30,7 @@
     "allow-url-open",
     "allow-image-browse",
     "allow-media-browse",
+    "allow-script-browse",
     "allow-image-rename",
     "allow-image-paste",
     "allow-image-paste-clipboard",

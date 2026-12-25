@@ -197,6 +197,8 @@ interface PageToBackendBridge {
     decideScript(src: string, choice: ScriptChoice): Promise<boolean>;
     /** Has the backend give the document a new page, without the scripts that ran in this one, with the document in it as it is. */
     scrubScripts(): Promise<void>;
+    /** Has the user choose a script, a `.js` file. */
+    browseForScript(): Promise<{ success: boolean; filePath?: string }>;
 }
 
 /**

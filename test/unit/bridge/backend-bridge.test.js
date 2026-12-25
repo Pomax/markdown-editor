@@ -80,6 +80,7 @@ const EXPECTED_MEMBERS = [
   `scriptPermissions`,
   `decideScript`,
   `scrubScripts`,
+  `browseForScript`,
   `drawMermaid`,
   `settings`,
 ];

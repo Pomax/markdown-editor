@@ -146,11 +146,11 @@ If it's a regular HTML element, odds are "yeah that should work fine", the spec 
 
 #### What about scripts?
 
-A document can load scripts with `<script src="...">`, and none of them run until you say so. Open a document that uses scripts and you get asked, per script, whether to never allow it for this document, not allow it this time, allow it this time, or always allow it for this document. "This time" lasts until you close the app, the other two are remembered for that document. The "Allow Scripts" button next to "Edit Style" shows every script the document uses, with the option you picked. Stop allowing a script that's already running and the document gets rerun without it.
+A document can load scripts with `<script src="..." defer>` syntax , and none of them run unless explicitly allowed. Open a document that uses scripts and you get asked, per script, whether to never allow it for this document, not allow it this time, allow it this time, or always allow it for this document. "This time" lasts until you close the app, the other two are persistent settings. The "Allow Scripts" button next to "Edit Style" shows every script the document uses, with the option you picked. If you disallow a script that's already running, the document (with your edits) will be rerun to ensure that script no longer runs. Also note that I have strong opinions on scripts, and bare inline scripts will get stripped out. Only from-src scripts are allowed to even make it into your document, and every script will be loaded with `defer` irrespective of whether you remembered to add that (which you should have).
 
 #### What about custom elements?
 
-Still working on it. I need them myself, because [I kinda use them a lot](https://pomax.github.io/bezierinfo), so I don't expect those to stay missing for very long. Those need scripts to work, which requires a rewrite to properly isolate documents from each other so scripts in one doc don't affect content in another document.
+Still working on it. I need them myself, because [I kinda use them a lot](https://pomax.github.io/bezierinfo), so I don't expect those to stay missing for very long.
 
 ### "I thought this was part of Markdown":
 

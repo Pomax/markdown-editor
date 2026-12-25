@@ -653,6 +653,12 @@ pub async fn media_browse(kind: String, window: WebviewWindow) -> Value {
     choose_file(&window, title, name, &extensions)
 }
 
+/// `script:browse`: opens a file dialog to choose a script, a `.js` file.
+#[tauri::command]
+pub async fn script_browse(window: WebviewWindow) -> Value {
+    choose_file(&window, "Select Script", "Scripts", &["js"])
+}
+
 /// Shows the open-file dialog with a filter for the given extensions, and
 /// returns the file chosen.
 fn choose_file(window: &WebviewWindow, title: &str, name: &str, extensions: &[&str]) -> Value {

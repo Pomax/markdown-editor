@@ -8,7 +8,7 @@
  */
 
 import { tokenize } from './dfa-tokenizer.js';
-import { dropSourcelessScripts, scriptSource } from './script-source.js';
+import { collectScripts, noteRejectedScript, scriptSource } from './script-source.js';
 import { SyntaxNode } from './syntax-node.js';
 import { SyntaxTree } from './syntax-tree.js';
 
@@ -226,16 +226,16 @@ export function collectStyles(tree) {
 class DFAParser {
   /**
    * Parses a whole document, as {@link DFAParser#parse} does, with the CSS
-   * of every style block moved into the tree's style element, each
-   * link in a heading replaced by the link's text, and the script
-   * elements without a `src` taken out of its raw HTML.
+   * of every style block moved into the tree's style element, every
+   * script moved into the tree's scripts, and each link in a heading
+   * replaced by the link's text.
    * @param {string} markdown
    * @returns {Promise<SyntaxTree>}
    */
   async parseDocument(markdown) {
     const tree = await this.parse(markdown);
     collectStyles(tree);
-    dropSourcelessScripts(tree);
+    collectScripts(tree);
     tree.unlinkHeadings();
     return tree;
   }
@@ -1108,7 +1108,10 @@ class DFAParser {
         ctx.pos++;
       }
 
-      if (lowerTagName === `script` && !scriptSource(openingTag)) return null;
+      if (lowerTagName === `script` && !scriptSource(openingTag)) {
+        noteRejectedScript(`no-src`);
+        return null;
+      }
 
       const node = new SyntaxNode(`html-block`, ``);
       node.attributes = {

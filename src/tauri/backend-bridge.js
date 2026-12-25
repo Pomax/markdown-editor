@@ -310,6 +310,7 @@
     decideScript: (/** @type {string} */ src, /** @type {string} */ choice) =>
       invoke(`scripts_decide`, { src, choice }),
     scrubScripts: () => invoke(`scripts_scrub`),
+    browseForScript: () => invoke(`script_browse`),
   };
 
   Object.defineProperty(window, `pageToBackendBridge`, {

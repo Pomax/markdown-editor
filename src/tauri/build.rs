@@ -33,6 +33,7 @@ fn main() {
             "image_paste_clipboard",
             "image_delete",
             "media_browse",
+            "script_browse",
             "path_to_relative",
             "window_minimum",
             "dialog_confirm",
