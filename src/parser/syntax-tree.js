@@ -451,12 +451,7 @@ export class SyntaxTree {
         break;
       case `code-block`:
         if (!node.attributes.language) {
-          node.attributes = {
-            language: ``,
-            fenceCount: node.attributes.fenceCount || 3,
-          };
-        } else {
-          node.attributes.fenceCount = node.attributes.fenceCount || 3;
+          node.attributes = { language: `` };
         }
         break;
       default:

@@ -72,7 +72,6 @@ export function handleEnterKey(ops) {
     let i = 0;
     while (i < text.length && text[i] === `\``) i++;
     if (i >= 3) {
-      const fenceCount = i;
       let language = ``;
       let valid = true;
       while (i < text.length) {
@@ -88,7 +87,7 @@ export function handleEnterKey(ops) {
       if (valid) {
         node.type = `code-block`;
         node.content = ``;
-        node.attributes = { language, fenceCount };
+        node.attributes = { language };
         ops.editor.syntaxTree.treeCursor = { nodeId: node.id, offset: 0 };
         ops.editor.recordAndRender(before, { updated: [node.id] });
         return;

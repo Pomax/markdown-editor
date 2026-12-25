@@ -116,6 +116,43 @@ test.describe(`Paste in writing view`, () => {
     expect(md).toContain(`hello world appended`);
   });
 
+  // A paste at the end of a code block that has fences of three backticks:
+  // what is pasted, the text pasted, and how many backticks the code
+  // block's fences have after the paste.
+  for (const [
+    pastedDescription,
+    pastedText,
+    outerFenceCount,
+  ] of /** @type {[string, string, number][]} */ ([
+    [`a code block with fences of three backticks`, `\n\`\`\`js\ninner\n\`\`\``, 4],
+    [`a code block with fences of five backticks`, `\n\`\`\`\`\`\ninner\n\`\`\`\`\``, 6],
+    [`text without a code block`, `\ninner \`code\``, 3],
+  ])) {
+    test(`pasting ${pastedDescription} into a code block with fences of three backticks leaves the outer block with fences of ${outerFenceCount}`, async () => {
+      await loadContent(page, `\`\`\`\nouter\n\`\`\`\n\nafter`);
+      await setWritingView(page);
+
+      await clickInEditor(page, page.locator(`.editor .md-code-block .md-content`));
+      await page.keyboard.press(END);
+
+      await writeClipboard(pastedText);
+      await page.keyboard.press(`${MOD}+v`);
+
+      const outerFence = `\``.repeat(outerFenceCount);
+      const documentAfterPaste = `${outerFence}\nouter${pastedText}\n${outerFence}\n\nafter`;
+      await expect.poll(getMarkdown).toContain(documentAfterPaste);
+      // The opening fence has no backtick more than expected.
+      expect((await getMarkdown()).startsWith(`${outerFence}\n`)).toBe(true);
+
+      // Parsed again from its markdown, the document is still one code
+      // block with the pasted text in it, followed by the paragraph.
+      await setSourceView(page);
+      await setWritingView(page);
+      await expect(page.locator(`.editor .md-code-block`)).toHaveCount(1);
+      expect(await getMarkdown()).toContain(documentAfterPaste);
+    });
+  }
+
   test(`multi-line paste creates correct node structure`, async () => {
     await loadContent(page, `start`);
     await setWritingView(page);

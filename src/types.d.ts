@@ -268,8 +268,12 @@ interface HTMLSerializers {
 interface NodeAttributes {
     /** Language for code blocks. */
     language?: string;
-    /** Number of backticks in the code fence (3 or more). */
-    fenceCount?: number;
+    /**
+     * Number of backticks in each fence of a code block (3 or more). Not
+     * stored: a node's attributes give its `SyntaxNode.fenceCount`, which
+     * is worked out from the block's content on every read.
+     */
+    readonly fenceCount?: number;
     /** Indentation level for list items. */
     indent?: number;
     /** Whether a list is ordered. */

@@ -476,7 +476,7 @@ class DFAParser {
     }
 
     const node = new SyntaxNode(`code-block`, content);
-    node.attributes = { language, fenceCount };
+    node.attributes = { language };
     node.startLine = startLine;
     node.endLine = ctx.line > startLine ? ctx.line - 1 : startLine;
     return node;
