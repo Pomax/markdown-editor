@@ -42,10 +42,11 @@ const RUN_FOLDER = path.join(projectRoot, `test-results`, `scripts`, `${Date.now
  * document to write beside them.
  * @param {string} name - The folder's name
  * @param {string[]} scripts - The names of the script files, without `.js`
+ * @param {string} [root] - The folder to make it in, in place of this run's own
  * @returns {string}
  */
-function scriptFolder(name, scripts) {
-  const folder = path.join(RUN_FOLDER, name);
+function scriptFolder(name, scripts, root = RUN_FOLDER) {
+  const folder = path.join(root, name);
   fs.mkdirSync(folder, { recursive: true });
   for (const script of scripts) {
     fs.writeFileSync(
@@ -164,14 +165,26 @@ test(`a script follows the global setting until another choice is made for it, a
   }
 });
 
-test(`a choice for the document is kept when the app closes, and a choice for this time is back to following the global setting`, async () => {
-  const file = scriptFolder(`kept`, [`always`, `never`, `once`]);
-  const content = [`always`, `never`, `once`]
-    .map((name) => `<script src="${name}.js"></script>`)
-    .join(`\n\n`);
-  let { app, page } = await launchApp();
+/**
+ * The document of the two tests on what is kept of a script's choice when
+ * the app closes, with its script files: in a folder that is the same for
+ * both, also when one of them is tried again on its own.
+ * @returns {{ file: string, content: string }}
+ */
+function keptDocument() {
+  const names = [`always`, `never`, `once`];
+  const scripts = names.map((name) => `<script src="${name}.js"></script>`).join(`\n\n`);
+  return {
+    file: scriptFolder(`kept`, names, path.join(projectRoot, `test-results`, `scripts`)),
+    content: `# Title\n\n${scripts}\n`,
+  };
+}
+
+test(`a choice for the document and a choice for this time apply to the scripts they are made for`, async () => {
+  const { file, content } = keptDocument();
+  const { app, page } = await launchApp();
   try {
-    await openDocumentWith(app, page, file, `# Title\n\n${content}\n`);
+    await openDocumentWith(app, page, file, content);
     await expect.poll(() => ran(page, `once`)).toBe(1);
     await page.evaluate(() => {
       /** @type {any} */ (window).__sameFrom = `before`;
@@ -190,10 +203,13 @@ test(`a choice for the document is kept when the app closes, and a choice for th
   } finally {
     await closeApp(app);
   }
+});
 
-  ({ app, page } = await launchApp());
+test(`on the next launch a choice for the document is kept, and a choice for this time is back to following the global setting`, async () => {
+  const { file, content } = keptDocument();
+  const { app, page } = await launchApp();
   try {
-    await openDocumentWith(app, page, file, `# Title\n\n${content}\n`);
+    await openDocumentWith(app, page, file, content);
     await expect.poll(() => ran(page, `always`)).toBe(1);
     await expect.poll(() => ran(page, `once`)).toBe(1);
     expect(await ran(page, `never`)).toBe(0);
