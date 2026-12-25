@@ -1,6 +1,6 @@
 /**
- * @fileoverview Clipboard operations: cut, copy, and the helper that
- * extracts raw markdown from the current selection.
+ * @fileoverview Clipboard operations: cut, copy, pasting image data, and
+ * the helper that extracts raw markdown from the current selection.
  */
 
 /// <reference path="../../../../types.d.ts" />
@@ -25,7 +25,22 @@ import {
   SyntaxNode,
   separatorBetween,
 } from '../../../../parser/syntax-node.js';
+import { applyTextareaEdit } from '../formatters/source-formatter.js';
 import { ClipboardHandlerData } from '../types.js';
+
+const { pageToBackendBridge } = window;
+
+/**
+ * The text a paste of image data puts in a document that is not on disk.
+ * @type {string}
+ */
+const NOT_ON_DISK = `you can only paste images into documents that exist on disk`;
+
+/**
+ * The alt text a pasted image is given.
+ * @type {string}
+ */
+const PASTED_ALT = `alt text here`;
 
 /**
  * The blockquotes a node is inside, outermost first.
@@ -58,7 +73,8 @@ function sharedQuoteDepth(a, b) {
 }
 
 /**
- * Handles clipboard operations (cut, copy) for the editor.
+ * Handles clipboard operations (cut, copy, paste of image data) for the
+ * editor.
  */
 export class ClipboardHandler extends ClipboardHandlerData {
   /**
@@ -334,5 +350,101 @@ export class ClipboardHandler extends ClipboardHandlerData {
     if (event.clipboardData) {
       event.clipboardData.setData(`text/plain`, markdown);
     }
+  }
+
+  /**
+   * Handles the `paste` event when the clipboard holds image data: writes
+   * it to a new `<uuid4>.png` file in the document's folder and puts the
+   * image at the cursor, with its alt text selected in the source view, and
+   * with the image button clicked on it in the writing view.  Clipboard
+   * data that also holds text pastes nothing, and a document that is not
+   * on disk gets a line of text in place of the image. A paste event that
+   * carries no files and no text, which is what WebKitGTK sends for image
+   * data, has the backend write the clipboard's image instead. WebKitGTK
+   * lists no types for any paste, so the text is what tells the two apart.
+   * @param {ClipboardEvent} event
+   */
+  async handlePaste(event) {
+    const data = event.clipboardData;
+    if (!data) return;
+    const image = Array.from(data.files).find((file) => file.type.startsWith(`image/`));
+    const text = data.getData(`text/plain`);
+    if (!image && (data.types.length > 0 || text || data.getData(`text/html`))) return;
+    event.preventDefault();
+    if (text) return;
+
+    const documentPath = this.editor.currentFilePath;
+    const name = `${crypto.randomUUID()}.png`;
+    if (!image) {
+      const result = await pageToBackendBridge.pasteClipboardImage(documentPath ?? ``, name);
+      if (!result.image) return;
+      if (!documentPath) {
+        await this.insertPasted(NOT_ON_DISK, NOT_ON_DISK.length, NOT_ON_DISK.length);
+        return;
+      }
+      if (!result.success) return;
+    } else {
+      if (!documentPath) {
+        await this.insertPasted(NOT_ON_DISK, NOT_ON_DISK.length, NOT_ON_DISK.length);
+        return;
+      }
+      const png = image.type === `image/png` ? image : await ClipboardHandler.toPng(image);
+      const bytes = Array.from(new Uint8Array(await png.arrayBuffer()));
+      const result = await pageToBackendBridge.pasteImage(documentPath, name, bytes);
+      if (!result.success) return;
+    }
+
+    await this.insertPasted(`![${PASTED_ALT}](./${name})`, 2, 2 + PASTED_ALT.length);
+    if (this.editor.viewMode === `writing`) {
+      /** @type {HTMLElement | null} */ (
+        document.querySelector(`[data-button-id="image"]`)
+      )?.click();
+    }
+  }
+
+  /**
+   * Puts pasted text at the cursor: in the source view with the part from
+   * `selectStart` to `selectEnd` selected, and in the writing view with the
+   * cursor after it.
+   * @param {string} text
+   * @param {number} selectStart
+   * @param {number} selectEnd
+   */
+  async insertPasted(text, selectStart, selectEnd) {
+    if (this.editor.viewMode === `source`) {
+      const textarea = this.editor.sourceRendererV2.textarea;
+      if (!textarea) return;
+      const { selectionStart, selectionEnd } = textarea;
+      applyTextareaEdit(
+        textarea,
+        selectionStart,
+        selectionEnd,
+        text,
+        selectionStart + selectStart,
+        selectionStart + selectEnd,
+      );
+      return;
+    }
+    this.editor.promotePhantomParagraph();
+    await this.editor.editOperations.insertTextAtCursor(text);
+  }
+
+  /**
+   * Image data of a type other than PNG, as PNG data.
+   * @param {Blob} image
+   * @returns {Promise<Blob>}
+   */
+  static async toPng(image) {
+    const bitmap = await createImageBitmap(image);
+    const canvas = document.createElement(`canvas`);
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext(`2d`)?.drawImage(bitmap, 0, 0);
+    return new Promise((resolve, reject) =>
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error(`no PNG data`))),
+        `image/png`,
+      ),
+    );
   }
 }

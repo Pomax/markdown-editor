@@ -7,8 +7,14 @@
  * - Handles multi-line paste correctly
  * - Replaces a selection when one is active
  * - Handles CRLF line endings
+ *
+ * Pasting image data writes it to a `<uuid4>.png` file next to a document
+ * on disk and puts the image in the document, and in a document that is
+ * not on disk pastes a line of text instead.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   END,
@@ -18,9 +24,29 @@ import {
   closeApp,
   launchApp,
   loadContent,
+  openDocumentWith,
   setSourceView,
   setWritingView,
 } from '../../test-utils.js';
+
+/**
+ * A 2 by 2 red image, as RGBA bytes.
+ * @type {number[]}
+ */
+const RED_PIXELS = Array.from({ length: 4 }, () => [255, 0, 0, 255]).flat();
+
+/**
+ * The first eight bytes of every PNG file.
+ * @type {Buffer}
+ */
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/**
+ * The markdown a pasted image is given, capturing its UUID v4.
+ * @type {RegExp}
+ */
+const PASTED_IMAGE =
+  /!\[alt text here\]\(\.\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.png\)/;
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
@@ -276,5 +302,62 @@ test.describe(`Paste in writing view`, () => {
     expect(drawn[13]).toMatch(/The end\.$/);
     await page.evaluate(() => /** @type {any} */ (window).__editor.fullRender());
     expect(await drawnBlocks()).toEqual(drawn);
+  });
+});
+
+test.describe(`Paste image data`, () => {
+  test(`pasting an image into a document not on disk pastes a line of text`, async () => {
+    await loadContent(page, `\n`);
+    await setWritingView(page);
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
+
+    await app.clipboard.writeImage(2, 2, RED_PIXELS);
+    await page.keyboard.press(`${MOD}+v`);
+
+    await expect
+      .poll(getMarkdown)
+      .toContain(`you can only paste images into documents that exist on disk`);
+  });
+
+  test(`pasting an image in the writing view writes a uuid4 PNG and opens the image dialog on it`, async ({}, testInfo) => {
+    const file = testInfo.outputPath(`paste-writing.md`);
+    await setWritingView(page);
+    await openDocumentWith(app, page, file, `text\n`);
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
+    await page.keyboard.press(END);
+
+    await app.clipboard.writeImage(2, 2, RED_PIXELS);
+    await page.keyboard.press(`${MOD}+v`);
+
+    await expect.poll(getMarkdown).toMatch(PASTED_IMAGE);
+    const name = `${(await getMarkdown()).match(PASTED_IMAGE)?.[1]}.png`;
+    expect(fs.readFileSync(path.join(path.dirname(file), name)).subarray(0, 8)).toEqual(
+      PNG_SIGNATURE,
+    );
+    await expect(page.locator(`.image-dialog[open]`)).toBeVisible();
+    await expect(page.locator(`#image-src`)).toHaveValue(`./${name}`);
+    await page.locator(`.image-btn--cancel`).click();
+  });
+
+  test(`pasting an image in the source view writes a uuid4 PNG and selects its alt text`, async ({}, testInfo) => {
+    const file = testInfo.outputPath(`paste-source.md`);
+    await openDocumentWith(app, page, file, `text\n`);
+    await page.evaluate(() => window.editorAPI?.setViewMode(`source`));
+    const textarea = page.locator(`.editor textarea`);
+    await textarea.click();
+
+    await app.clipboard.writeImage(2, 2, RED_PIXELS);
+    await page.keyboard.press(`${MOD}+v`);
+
+    await expect(textarea).toHaveValue(PASTED_IMAGE);
+    const name = `${(await textarea.inputValue()).match(PASTED_IMAGE)?.[1]}.png`;
+    expect(fs.readFileSync(path.join(path.dirname(file), name)).subarray(0, 8)).toEqual(
+      PNG_SIGNATURE,
+    );
+    const selected = await textarea.evaluate((element) => {
+      const area = /** @type {HTMLTextAreaElement} */ (element);
+      return area.value.slice(area.selectionStart, area.selectionEnd);
+    });
+    expect(selected).toBe(`alt text here`);
   });
 });

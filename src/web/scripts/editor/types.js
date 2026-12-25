@@ -359,6 +359,15 @@ export class AppData {
    * @type {{ toc: boolean, sections: boolean }}
    */
   numbering = { toc: true, sections: true };
+  /** Whether the page is the one on screen, as the backend last said. */
+  shown = false;
+  /**
+   * Whether the document's file was changed outside the app while the page
+   * was not on screen, until the page is shown.
+   */
+  changedWhileHidden = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  changedNoticeTimer;
 }
 
 export class WritingRendererData {

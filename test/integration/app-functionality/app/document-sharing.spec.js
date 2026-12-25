@@ -3,11 +3,10 @@
  * document's preferences dialog, the page width and the table of contents
  * width dragged in one document, and the search bar's state all carry over
  * to the other open documents; the main window's title is the active
- * document's, its minimum size follows the active document's button bar,
- * and Reload restores the session.
+ * document's, and its minimum size follows the active document's button
+ * bar.
  */
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
@@ -192,35 +191,6 @@ test(`the main window's minimum size follows the active document's button bar`, 
     await clickTab(app, 0);
     await app.setWindowBounds({ width: 400, height: 300 });
     await expect.poll(buttonBarFits).toBe(true);
-  } finally {
-    await closeApp(app);
-  }
-});
-
-test(`Reload restores the session`, async () => {
-  const { app, page } = await launchApp();
-  try {
-    await openDocument(app, page, readmePath);
-    await openDocument(app, page, loremPath);
-    await clickTab(app, `README.md`);
-    const labels = await tabLabels(app);
-    await page.evaluate(() => window.pageToBackendBridge.reload());
-    await expect.poll(() => tabLabels(app)).toEqual(labels);
-    await expect.poll(() => activeTabLabel(app)).toBe(`README.md`);
-    const readme = fs
-      .readFileSync(readmePath, `utf-8`)
-      .split(`\n`)[0]
-      .replace(/^#+\s*/, ``);
-    await expect
-      .poll(() =>
-        page
-          .evaluate(
-            (shown) => document.querySelector(`${shown} .editor`)?.textContent ?? ``,
-            SHOWN_DOCUMENT,
-          )
-          .catch(() => ``),
-      )
-      .toContain(readme);
   } finally {
     await closeApp(app);
   }

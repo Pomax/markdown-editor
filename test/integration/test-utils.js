@@ -21,7 +21,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -1130,6 +1130,34 @@ export async function openDocument(app, page, filePath) {
   if (!result?.success) throw new Error(`openDocument: ${filePath} could not be read`);
   await expect.poll(() => activeTabLabel(app)).toBe(path.basename(filePath));
   await waitForShownDocument(app);
+}
+
+/**
+ * Writes a document holding `content` to a file, in a folder that is made
+ * when it is not there, and opens it as `openDocument` does. The file's
+ * name is to be one no open document has.
+ * @param {TauriApp} app
+ * @param {import('@playwright/test').Page} page
+ * @param {string} filePath
+ * @param {string} content
+ */
+export async function openDocumentWith(app, page, filePath, content) {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, content);
+  await openDocument(app, page, filePath);
+}
+
+/**
+ * The content of each of the shown document's top-level blocks.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>}
+ */
+export function topLevelBlocks(page) {
+  return page.evaluate(() =>
+    /** @type {any} */ (window).__editor.syntaxTree.children.map(
+      (/** @type {any} */ node) => node.content,
+    ),
+  );
 }
 
 /**

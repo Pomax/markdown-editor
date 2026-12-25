@@ -8,6 +8,12 @@ A GitHub-flavoured markdown editor proof of concept, built using the web stack a
 
 See the [release log](./RELEASE_LOG.md) for what's new in this version.
 
+### So... what makes this better than others?
+
+See the full [feature list](./docs/features.md) for all the details, but as a tl;dr: I needed a standalone, GitHub flavoured markdown editor that can open individual files, has both wysiwyg and plain source modes with seamless toggling between those, has *full* "arbitrary html in markdown" support, *including stylesheets and scripts*, with the ability to load 50,000+ word documents in a way that edits are (near) immediate. Which rules out literally every markdown editor out there. Think of your favourite markdown editor: it falls short on at least one (but more likely, several) of those things.
+
+So this does what I need, which makes it better than any other markdown editor out there to me.
+
 ### Downloads
 
 This editor is released as a single executable. The current download links are:
@@ -20,45 +26,9 @@ Previous versions can be found over on the [Releases](https://github.com/Pomax/m
 
 Alternatively, of course, you can just clone the repo, install all the dependencies, and then run the start script from the `scripts` directory.
 
-## So... what makes this better than others?
-
-See the full [feature list](./docs/features.md) for all the details, but as a tl;dr: I needed a standalone, GitHub flavoured markdown editor that can open individual files, has both wysiwyg and plain source modes with seamless toggling between those, has *full* "arbitrary html in markdown" support, _including stylesheets_, and the ability to load 50,000+ word documents in a way that edits are (near) immediate instead of trying to update a single, giant, string. Which rules out literally every markdown editor out there. Think of your favourite markdown editor: it fails at least one of those criteria.
-
-So this is that. It's a markdown editor that does what I need.
-
-### Features
-
-Again, see the full [feature list](./docs/features.md) for all the details, but a small sampling:
-
-- WYSIWYG as well as source view edit modes.
-- Full GFM support, including regular HTML because that's literally part of GFM.
-  - That includes checkbox list support.
-  - And the `<details>` element.
-  - As well as `<audio>` and `<video>`.
-- Custom CSS editing panel because `<style>` inside markdown is 100% valid.
-- ToC based on your headings.
-- Open as many files as you want.
-- LaTeX math support (using LaTeX delimiters, not TeX delimiters).
-- Mermaid diagram support, for code blocks with the `mermaid` language tag.
-- Syntax highlighting in code.
-
-### "Something's weird"
-
-Please file an issue, and one of three things will happen:
-
-1. Damn, yes, that bugs me too, I'm going to get that fixed as soon as I can.
-1. That's not a thing I run into, but good point. Let me add it to the backlog and I'll get to it as part of backlog processing. No promise on when that'll be, though.
-1. Unfortunately, that is not a thing I need or even want, so I'm closing this issue.
-
-Examples of the first are things like "why isn't enter on an empty list element closing the list?". Indeed, that's super bad and it's a good thing that got fixed.
-
-The second category are things like "I'd like to be able to customize the editor's built in styling". Definitely handy, but nowhere near as important as everything else that's already a bug or enhancement.
-
-That third category may seem unfair because you may need or want these things, but if they conflict with what I need or want, they're simply not happening. For example, links inside headings are never happening even if _you_ have a legitimate use-case for that, because _my_ use-case is that headings always become links in web context. Nor will I be adding pre-allocating cosmetic styling via hotkeys: while in office applications you might hit "ctrl/cmd+I" or "ctrl/cmd+B" to start an italic or bold stretch, this is markdown: just write `_` or `**`, it's not any slower.
-
 ## Running from source
 
-There are prebuilt executables for the typical platforms, but if you're on a different platform from those or you just want to run the project from source, compiled on your own machine, go for it.
+While there are prebuilt executables for the typical platforms, if you're on a different platform from those or you just want to run the project from source, compiled on your own machine, there's nothing stopping you from doing that. Simply have the right tools installed, and run the tests, build, and resulting executable!
 
 ### Prerequisites
 
@@ -70,7 +40,7 @@ What you'll need regardless of what platform you're on:
 
 Build tools:
 
-- On Windows, the [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (with the "Desktop development with C++" workload installed) and for Windows 10, the [WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) component, and [UPX](https://upx.github.io/) on your PATH, which the build uses to compress the .exe.
+- On Windows, the [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload installed (and if you're still on Windows 10, you'll also need to install the [WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)), as well as [UPX](https://upx.github.io/) on your PATH (which is used to reduce the compiled executable's filesize).
 - on macOS, the Xcode command line tools (`xcode-select --install` if not already installed)
 - on Linux, `sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb openbox`.
 
@@ -114,6 +84,20 @@ You generally don't want to run this until _after_ you've run the tests and conf
 The build will have placed the application in the `dist` folder, inside the platform you're building for, so you can either run it from there, or you can run the convenience script. For Windows users, run `scripts\run.bat`, for MacOS and Linux, run `./scripts/run.sh`
 
 And it should go without saying (but I'm saying it anyway) that you need to have run a build first if you're using the run script.
+
+## "Something's weird"
+
+Yep, figured as much. Please file an issue, and one of three things will happen:
+
+1. Damn, yes, that bugs me too, I'm going to get that fixed as soon as I can.
+1. That's not a thing I run into, but good point. Let me add it to the backlog and I'll get to it as part of backlog processing. No promise on when that'll be, though.
+1. Unfortunately, that is not a thing I need or even want, so I'm closing this issue.
+
+Examples of the first are things like "why isn't enter on an empty list element closing the list?". Indeed, that's super bad and it's a good thing that got fixed.
+
+The second category are things like "I'd like to be able to customize the editor's built in styling". Definitely handy, but nowhere near as important as everything else that's already a bug or enhancement.
+
+That third category may seem unfair because you may need or want these things, but if they conflict with what I need or want, they're simply not happening. For example, links inside headings are never happening even if _you_ have a legitimate use-case for that, because _my_ use-case is that headings always become links in web context. Nor will I be adding pre-allocating cosmetic styling via hotkeys: while in office applications you might hit "ctrl/cmd+I" or "ctrl/cmd+B" to start an italic or bold stretch, this is markdown: just write `_` or `**`, it's not any slower.
 
 ## License
 

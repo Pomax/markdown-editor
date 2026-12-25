@@ -292,8 +292,8 @@ pub enum Operation {
     Restore(Vec<Value>),
     /// Start over with one untitled document, with a window of its own.
     StartOver,
-    /// Start over with one untitled document that keeps the active
-    /// document's window, whose page is reloaded and restores the session.
+    /// Reload the active document's page, and load the document's file into
+    /// it as it is on disk.
     Reload,
 }
 
@@ -407,50 +407,78 @@ fn show_main_window(app: &AppHandle) {
     });
 }
 
-/// Starts over after Help > Reload: every document window but the active
-/// document's is destroyed, one untitled document keeps that window, and
-/// its page is reloaded bypassing the cache, to restore the saved session
-/// when it has loaded.
+/// How long the reload operation waits for the reloaded page to load.
+const RELOAD_LIMIT: Duration = Duration::from_secs(10);
+
+/// Reloads the active document after Help > Reload, and no other document:
+/// its page reports where the document is at, is reloaded bypassing the
+/// cache, and then loads the document's file as it is on disk, in the
+/// document's view, with the cursor and the table of contents where they
+/// were. A document with no file starts empty. A document whose file cannot
+/// be read is left as it is. The Edit Style window is closed.
 fn reload(app: &AppHandle) {
-    let Some(kept) = active_window(app).map(|window| window.label().to_string()) else {
+    let Some(page) = active_window(app) else {
         return;
     };
-    *RELOADING.lock().expect("reloading lock") = Some(kept.clone());
-    let gone: Vec<String> = all_windows(app)
-        .iter()
-        .map(|window| window.label().to_string())
-        .filter(|label| *label != kept)
-        .collect();
-    with(app, |documents| {
-        documents.clear();
-        documents.new_document_in(None, kept.clone());
+    let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
+    let _ = crate::web_contents::execute_javascript_within(
+        &page,
+        web_contents.inner(),
+        "window.__flushOpenFiles?.()",
+        Some(STATE_LIMIT),
+    );
+    let Some(document) = with(app, |documents| documents.active().cloned()) else {
+        return;
+    };
+    let content = match &document.file_path {
+        Some(path) => match std::fs::read(path) {
+            Ok(bytes) => crate::file_manager::read_utf8_lossy(&bytes),
+            Err(_) => return,
+        },
+        None => String::new(),
+    };
+    let (sender, loaded) = channel();
+    *RELOADING.lock().expect("reloading lock") = Some((document.window.clone(), sender));
+    crate::style_editor::close(app);
+    on_main(app, move |_| {
+        crate::webview_settings::reload_ignoring_cache(&page);
     });
-    on_main(app, move |app| {
-        for label in &gone {
-            forget_window(label);
-            if let Some(window) = app.get_webview_window(label) {
-                let _ = window.destroy();
-            }
-        }
-    });
-    crate::restore_on_next_load();
-    on_main(app, move |app| {
-        if let Some(window) = app.get_webview_window(&kept) {
-            crate::webview_settings::reload_ignoring_cache(&window);
-        }
-    });
+    if loaded.recv_timeout(RELOAD_LIMIT).is_ok() && wait_until_ready(app, &document.window) {
+        set_file(app, &document.tab_id, document.file_path.clone(), false);
+        crate::menu_builder::send_numbering(app);
+        load(
+            app,
+            &document.tab_id,
+            document.file_path.as_deref(),
+            &content,
+            &document.position["cursorPath"],
+            &document.position["tocHeadingPath"],
+            document.view_mode.clone(),
+        );
+    }
+    *RELOADING.lock().expect("reloading lock") = None;
+    ask(
+        app,
+        &document.tab_id,
+        "document:shown",
+        json!({ "search": Value::Null }),
+    );
 }
 
 /// The label of the document window whose page is being reloaded, whose
-/// reports belong to the document it showed before, and are left out.
-static RELOADING: Mutex<Option<String>> = Mutex::new(None);
+/// reports belong to the page it showed before, and are left out until the
+/// reload operation has loaded the document into the new page; and where
+/// the reload operation is told that the new page has loaded.
+static RELOADING: Mutex<Option<(String, Sender<()>)>> = Mutex::new(None);
 
-/// A document window's page has loaded again after Help > Reload, and its
-/// reports are its document's from now on.
+/// A document window's page has loaded: the reload operation is told when
+/// it is waiting for that page.
 pub fn reloaded(window: &str) {
-    let mut reloading = RELOADING.lock().expect("reloading lock");
-    if reloading.as_deref() == Some(window) {
-        *reloading = None;
+    let reloading = RELOADING.lock().expect("reloading lock");
+    if let Some((label, loaded)) = reloading.as_ref()
+        && label == window
+    {
+        let _ = loaded.send(());
     }
 }
 
@@ -977,7 +1005,12 @@ pub fn set_minimum(app: &AppHandle, window: &str, minimum: Value) -> bool {
 /// it was sent.
 #[tauri::command]
 pub fn document_changed(document: Value, window: tauri::WebviewWindow, app: AppHandle) {
-    if RELOADING.lock().expect("reloading lock").as_deref() == Some(window.label()) {
+    if RELOADING
+        .lock()
+        .expect("reloading lock")
+        .as_ref()
+        .is_some_and(|(label, _)| label == window.label())
+    {
         return;
     }
     let Some(tab_id) = tab_of_window(&app, window.label()) else {
@@ -1008,10 +1041,11 @@ pub fn document_changed(document: Value, window: tauri::WebviewWindow, app: AppH
 /// Fills the tab bar's tabs and the View menu's file list from the
 /// documents, has the top row show the active document's view, rebuilds the
 /// menu, writes the `openFiles` setting, unless no document has a file,
-/// which leaves a saved session to restore, and keeps an open Edit Style
-/// window on the active document.
+/// which leaves a saved session to restore, watches the documents' files
+/// for changes made outside the app, and keeps an open Edit Style window on
+/// the active document.
 pub fn refresh(app: &AppHandle) {
-    let (tabs, open_files, entries, view) = with(app, |documents| {
+    let (tabs, open_files, entries, view, files) = with(app, |documents| {
         let active = documents.active_id().map(str::to_string);
         let is_active = |tab_id: &str| active.as_deref() == Some(tab_id);
         let tabs = documents
@@ -1039,8 +1073,14 @@ pub fn refresh(app: &AppHandle) {
         let view = documents
             .active()
             .and_then(|document| document.view_mode.clone());
-        (tabs, open_files, documents.session_entries(), view)
+        let files: Vec<String> = documents
+            .all()
+            .iter()
+            .filter_map(|document| document.file_path.clone())
+            .collect();
+        (tabs, open_files, documents.session_entries(), view, files)
     });
+    crate::file_manager::watch_files(app, &files);
     crate::app_bars::set_tabs(app, tabs);
     crate::app_bars::set_view_mode(app, view.as_deref());
     app.state::<crate::menu_builder::MenuState>()
@@ -1106,6 +1146,17 @@ pub fn tab_with_file(app: &AppHandle, file_path: &str) -> Option<String> {
             .find(|document| document.file_path.as_deref() == Some(file_path))
             .map(|document| document.tab_id.clone())
     })
+}
+
+/// Tells the page of the document that has a file that the file was changed
+/// outside the app, with the `file:changed` menu action.
+pub fn file_changed(app: &AppHandle, file_path: &str) {
+    let Some(window) = tab_with_file(app, file_path).and_then(|tab_id| window_of(app, &tab_id))
+    else {
+        return;
+    };
+    let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
+    crate::ipc_handler::emit_menu_action(&window, web_contents.inner(), "file:changed", vec![]);
 }
 
 /// The documents in tab order, each with its tab id, the label of its
