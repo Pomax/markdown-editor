@@ -24,8 +24,8 @@ const { pageToBackendBridge } = window;
 const LOOK_DELAY = 300;
 
 /**
- * A script of the document and what was chosen for it, if anything.
- * @typedef {import('../../../../parser/script-source.js').DocumentScript & { choice: ScriptChoice | null }} ScriptPermission
+ * A script of the document and what was chosen for it.
+ * @typedef {import('../../../../parser/script-source.js').DocumentScript & { choice: ScriptChoice }} ScriptPermission
  */
 
 /**
@@ -93,14 +93,15 @@ export class DocumentScripts {
 
   /**
    * Asks the backend what was chosen for each of the document's scripts,
-   * and puts the allowed ones in the page. With `ask`, the dialog is shown
-   * when nothing was chosen yet for one of them. When a script that was put
-   * in the page is not allowed any more, or is no longer in the document,
-   * the backend is asked for a new page instead, with the document in it as
-   * it is: a script that has run cannot be taken out of a page.
-   * @param {{ ask?: boolean, onlyWhenChanged?: boolean }} [options]
+   * and puts the allowed ones in the page: while the app's settings allow
+   * scripts, those that follow the settings and those that were allowed.
+   * When a script that was put in the page is not allowed any more, or is
+   * no longer in the document, the backend is asked for a new page instead,
+   * with the document in it as it is: a script that has run cannot be taken
+   * out of a page.
+   * @param {{ onlyWhenChanged?: boolean }} [options]
    */
-  async refresh({ ask = false, onlyWhenChanged = false } = {}) {
+  async refresh({ onlyWhenChanged = false } = {}) {
     const tree = this.editor.syntaxTree;
     if (!tree || !pageToBackendBridge?.scriptPermissions || this.scrubbing) return;
     const scripts = documentScripts(tree);
@@ -120,11 +121,11 @@ export class DocumentScripts {
       canKeep: answer.canKeep,
       scripts: scripts.map((script, index) => ({
         ...script,
-        choice: answer.choices[index] ?? null,
+        choice: answer.choices[index] ?? `global`,
       })),
     };
     const allowed = this.permissions.scripts.filter(
-      (script) => answer.allowed && (script.choice === `always` || script.choice === `allow-once`),
+      (script) => answer.allowed && [`global`, `always`, `allow-once`].includes(script.choice),
     );
     const stillAllowed = new Set(allowed.map((script) => script.src));
     if ([...this.running].some((src) => !stillAllowed.has(src))) {
@@ -132,9 +133,7 @@ export class DocumentScripts {
       pageToBackendBridge.scrubScripts();
       return;
     }
-    if (!answer.allowed) return;
     for (const script of allowed) this.run(script);
-    if (ask && this.permissions.scripts.some((script) => !script.choice)) this.choose();
   }
 
   /**

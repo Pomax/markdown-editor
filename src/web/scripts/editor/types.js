@@ -367,11 +367,6 @@ export class AppData {
    */
   changedWhileHidden = false;
   /**
-   * Whether the user is still to be asked about the scripts of a document
-   * that was loaded while the page was not on screen.
-   */
-  scriptsUnasked = false;
-  /**
    * Why each script element was rejected that the user has not been told
    * of yet.
    * @type {import('../../../parser/script-source.js').ScriptRejection[]}

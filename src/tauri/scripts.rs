@@ -1,7 +1,8 @@
 //! The scripts of the open documents: which of a document's scripts may run.
 //!
-//! A document names its scripts with `<script src>`, and none of them runs
-//! unless the user allowed it for that document. A choice for the document
+//! A document names its scripts with `<script src>`. Each of them follows
+//! the app's scripts setting unless the user chose otherwise for it, for
+//! that document. A choice for the document
 //! ("always" or "never") is kept in the settings database, under the
 //! document's file path; a choice for this time is kept here, until the app
 //! closes. A document's page gives the scripts it holds and asks what was
@@ -20,9 +21,12 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 /// The key of the setting that allows scripts.
 pub const SETTING: &str = "allowScripts";
 
-/// What the user chose for a script of a document.
+/// What the user chose for a script of a document. `Global`, which is what
+/// a script has while nothing else was chosen for it, follows the app's
+/// scripts setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
+    Global,
     Never,
     DenyOnce,
     AllowOnce,
@@ -33,6 +37,7 @@ impl Choice {
     /// The choice with a name the page uses.
     pub fn named(name: &str) -> Option<Self> {
         match name {
+            "global" => Some(Choice::Global),
             "never" => Some(Choice::Never),
             "deny-once" => Some(Choice::DenyOnce),
             "allow-once" => Some(Choice::AllowOnce),
@@ -44,6 +49,7 @@ impl Choice {
     /// The name the page uses for the choice.
     pub fn name(self) -> &'static str {
         match self {
+            Choice::Global => "global",
             Choice::Never => "never",
             Choice::DenyOnce => "deny-once",
             Choice::AllowOnce => "allow-once",
@@ -74,40 +80,41 @@ pub type ScriptsState = Mutex<Scripts>;
 
 impl Scripts {
     /// What was chosen for a script of a document: the choice for this
-    /// time when there is one, and otherwise the choice kept for the
-    /// document, given as whether it allows the script.
-    pub fn choice(&self, document: &str, src: &str, kept: Option<bool>) -> Option<Choice> {
-        let for_now = self
-            .session
-            .get(&(document.to_string(), src.to_string()))
-            .map(|allowed| {
-                if *allowed {
-                    Choice::AllowOnce
-                } else {
-                    Choice::DenyOnce
-                }
-            });
-        for_now.or(kept.map(|allowed| {
-            if allowed {
-                Choice::Always
-            } else {
-                Choice::Never
-            }
-        }))
+    /// time when there is one, otherwise the choice kept for the document,
+    /// given as whether it allows the script, and otherwise to follow the
+    /// app's scripts setting.
+    pub fn choice(&self, document: &str, src: &str, kept: Option<bool>) -> Choice {
+        match self.session.get(&(document.to_string(), src.to_string())) {
+            Some(true) => Choice::AllowOnce,
+            Some(false) => Choice::DenyOnce,
+            None => match kept {
+                Some(true) => Choice::Always,
+                Some(false) => Choice::Never,
+                None => Choice::Global,
+            },
+        }
     }
 
     /// Takes a choice for a script of a document: one for this time is kept
-    /// here, and one for the document replaces any for this time. Returns
-    /// what the settings database is to keep for the script: whether it is
-    /// allowed, or nothing.
+    /// here, one for the document replaces any for this time, and following
+    /// the app's scripts setting leaves nothing chosen for the script.
+    /// Returns what the settings database is to keep for the script:
+    /// whether it is allowed, or nothing.
     pub fn decide(&mut self, document: &str, src: &str, choice: Choice) -> Option<bool> {
         let key = (document.to_string(), src.to_string());
-        if choice.kept() {
-            self.session.remove(&key);
-            Some(choice.allows())
-        } else {
-            self.session.insert(key, choice.allows());
-            None
+        match choice {
+            Choice::Global => {
+                self.session.remove(&key);
+                None
+            }
+            Choice::Never | Choice::Always => {
+                self.session.remove(&key);
+                Some(choice.allows())
+            }
+            Choice::DenyOnce | Choice::AllowOnce => {
+                self.session.insert(key, choice.allows());
+                None
+            }
         }
     }
 }
@@ -132,7 +139,7 @@ fn document_of(app: &AppHandle, window: &WebviewWindow) -> Option<(String, bool)
 /// `scripts_permissions`: the calling window's page gives the `src` of each
 /// script its document has. Returns whether the settings allow scripts,
 /// whether a choice can be kept for the document, and what was chosen for
-/// each script, in order, or null for none.
+/// each script, in order.
 #[tauri::command]
 pub fn scripts_permissions(scripts: Vec<String>, window: WebviewWindow, app: AppHandle) -> Value {
     let allowed = allowed(&app);
@@ -148,10 +155,7 @@ pub fn scripts_permissions(scripts: Vec<String>, window: WebviewWindow, app: App
             .iter()
             .map(|src| {
                 let kept = manager.script_permission(&document, src);
-                match held.choice(&document, src, kept) {
-                    Some(choice) => json!(choice.name()),
-                    None => Value::Null,
-                }
+                json!(held.choice(&document, src, kept).name())
             })
             .collect()
     };
@@ -204,45 +208,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_script_nothing_was_chosen_for_has_no_choice() {
+    fn a_script_nothing_was_chosen_for_follows_the_scripts_setting() {
         let scripts = Scripts::default();
-        assert_eq!(scripts.choice("/a.md", "x.js", None), None);
+        assert_eq!(scripts.choice("/a.md", "x.js", None), Choice::Global);
     }
 
     #[test]
     fn a_choice_kept_for_the_document_is_always_or_never() {
         let scripts = Scripts::default();
-        assert_eq!(
-            scripts.choice("/a.md", "x.js", Some(true)),
-            Some(Choice::Always)
-        );
-        assert_eq!(
-            scripts.choice("/a.md", "x.js", Some(false)),
-            Some(Choice::Never)
-        );
+        assert_eq!(scripts.choice("/a.md", "x.js", Some(true)), Choice::Always);
+        assert_eq!(scripts.choice("/a.md", "x.js", Some(false)), Choice::Never);
     }
 
     #[test]
     fn a_choice_for_this_time_is_held_and_nothing_is_kept_for_it() {
         let mut scripts = Scripts::default();
         assert_eq!(scripts.decide("/a.md", "x.js", Choice::AllowOnce), None);
-        assert_eq!(
-            scripts.choice("/a.md", "x.js", None),
-            Some(Choice::AllowOnce)
-        );
+        assert_eq!(scripts.choice("/a.md", "x.js", None), Choice::AllowOnce);
         assert_eq!(scripts.decide("/a.md", "y.js", Choice::DenyOnce), None);
-        assert_eq!(
-            scripts.choice("/a.md", "y.js", None),
-            Some(Choice::DenyOnce)
-        );
+        assert_eq!(scripts.choice("/a.md", "y.js", None), Choice::DenyOnce);
     }
 
     #[test]
     fn a_choice_for_this_time_is_for_one_script_of_one_document() {
         let mut scripts = Scripts::default();
         scripts.decide("/a.md", "x.js", Choice::AllowOnce);
-        assert_eq!(scripts.choice("/a.md", "other.js", None), None);
-        assert_eq!(scripts.choice("/b.md", "x.js", None), None);
+        assert_eq!(scripts.choice("/a.md", "other.js", None), Choice::Global);
+        assert_eq!(scripts.choice("/b.md", "x.js", None), Choice::Global);
     }
 
     #[test]
@@ -251,7 +243,7 @@ mod tests {
         scripts.decide("/a.md", "x.js", Choice::DenyOnce);
         assert_eq!(
             scripts.choice("/a.md", "x.js", Some(true)),
-            Some(Choice::DenyOnce)
+            Choice::DenyOnce
         );
     }
 
@@ -260,16 +252,22 @@ mod tests {
         let mut scripts = Scripts::default();
         scripts.decide("/a.md", "x.js", Choice::DenyOnce);
         assert_eq!(scripts.decide("/a.md", "x.js", Choice::Always), Some(true));
-        assert_eq!(
-            scripts.choice("/a.md", "x.js", Some(true)),
-            Some(Choice::Always)
-        );
+        assert_eq!(scripts.choice("/a.md", "x.js", Some(true)), Choice::Always);
         assert_eq!(scripts.decide("/a.md", "x.js", Choice::Never), Some(false));
+    }
+
+    #[test]
+    fn following_the_scripts_setting_leaves_nothing_chosen_for_the_script() {
+        let mut scripts = Scripts::default();
+        scripts.decide("/a.md", "x.js", Choice::AllowOnce);
+        assert_eq!(scripts.decide("/a.md", "x.js", Choice::Global), None);
+        assert_eq!(scripts.choice("/a.md", "x.js", None), Choice::Global);
     }
 
     #[test]
     fn choices_have_the_names_the_page_uses() {
         for choice in [
+            Choice::Global,
             Choice::Never,
             Choice::DenyOnce,
             Choice::AllowOnce,

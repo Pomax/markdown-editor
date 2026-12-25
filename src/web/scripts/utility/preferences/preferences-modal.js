@@ -161,6 +161,7 @@ export class PreferencesModal extends PreferencesModalData {
                             <li><a href="" class="preferences-nav-link" data-section="pref-images">Image Handling</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-margins">Margins</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-page-width">Page Width</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-scripts">Scripts</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-toc">Table of Contents</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-undo">Undo</a></li>
                         </ul>
@@ -206,13 +207,6 @@ export class PreferencesModal extends PreferencesModalData {
                                 <input type="checkbox" id="section-numbering">
                                 <span>Show section numbering</span>
                             </label>
-                        </div>
-                        <div class="preferences-row">
-                            <label class="preferences-checkbox">
-                                <input type="checkbox" id="allow-scripts">
-                                <span>Allow scripts</span>
-                            </label>
-                            <p class="preferences-hint">When enabled, a document's scripts can be allowed to run, per script and per document, with the Allow Scripts button. When disabled, no script in any document runs.</p>
                         </div>
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-toolbar">
@@ -323,6 +317,16 @@ export class PreferencesModal extends PreferencesModalData {
                                     <option value="px">px</option>
                                 </select>
                             </div>
+                        </div>
+                    </fieldset>
+                    <fieldset class="preferences-fieldset" id="pref-scripts">
+                        <legend>Scripts</legend>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="allow-scripts">
+                                <span>Allow scripts</span>
+                            </label>
+                            <p class="preferences-hint">When enabled, a document's scripts run, unless another choice was made for a script with the Allow Scripts button. When disabled, no script in any document runs.</p>
                         </div>
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-toc">

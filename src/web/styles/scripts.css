@@ -54,20 +54,17 @@
     overflow-y: auto;
 }
 
-.scripts-note {
-    margin: 0 0 var(--spacing-md);
-    font-size: 0.9375rem;
-    color: var(--color-text-secondary);
-
-    &:last-child {
-        margin-bottom: 0;
-    }
-}
-
 .scripts-list {
     list-style: none;
-    margin: 0 0 var(--spacing-md);
+    margin: 0;
     padding: 0;
+
+    /* A list without scripts says so. */
+    &:empty::after {
+        content: "This document has no scripts.";
+        font-size: 0.9375rem;
+        color: var(--color-text-secondary);
+    }
 }
 
 .scripts-item {

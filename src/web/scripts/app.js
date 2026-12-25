@@ -392,8 +392,7 @@ class App extends AppData {
    * in the view given, with the cursor at the cursor path given, if any,
    * and the block it is in at the top of the view, and with the table of
    * contents at the heading path given, if any. The document's allowed
-   * scripts are run, and the user is asked about those nothing was chosen
-   * for, now when the page is on screen and otherwise once it is shown.
+   * scripts are run.
    * @param {DocumentRequest} detail
    */
   async openDocument({ filePath, content, cursorPath, tocHeadingPath, viewMode }) {
@@ -423,8 +422,7 @@ class App extends AppData {
     }
     editor.updateWindowTitle();
     this.reportDocument();
-    this.scriptsUnasked = !this.shown;
-    layer.scripts.refresh({ ask: this.shown });
+    layer.scripts.refresh();
   }
 
   /**
@@ -449,10 +447,10 @@ class App extends AppData {
   /**
    * `document:shown`: the page has been shown. It takes the search bar's
    * state of the document shown before, puts the keyboard focus and the
-   * selection back in the editor once the page has been drawn, shows the
-   * notice that the document's file was changed outside the app when it
-   * was while the page was not on screen, and asks about the document's
-   * scripts when it was loaded while the page was not on screen.
+   * selection back in the editor once the page has been drawn, and shows
+   * the notice that the document's file was changed outside the app, and
+   * the notice that script elements were rejected, when that happened while
+   * the page was not on screen.
    * @param {DocumentRequest} detail
    */
   shownDocument({ search }) {
@@ -462,10 +460,6 @@ class App extends AppData {
     if (this.changedWhileHidden) {
       this.changedWhileHidden = false;
       this.showChangedNotice();
-    }
-    if (this.scriptsUnasked) {
-      this.scriptsUnasked = false;
-      this.shownLayer?.scripts.refresh({ ask: true });
     }
     if (this.rejectedScripts.length > 0) this.showRejectedNotice();
     this.scheduleReport();

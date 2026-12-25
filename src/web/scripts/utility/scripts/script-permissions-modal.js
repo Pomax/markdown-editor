@@ -7,10 +7,12 @@ import { BaseModal } from '../modal/base-modal.js';
 
 /**
  * The choices for a script, in the order the dialog lists them, with
- * whether each is kept for the document.
+ * whether each is kept for the document. The first, to follow the app's
+ * scripts setting, is what a script has until another is chosen for it.
  * @type {{ value: ScriptChoice, label: string, kept: boolean }[]}
  */
 const CHOICES = [
+  { value: `global`, label: `Follow global settings`, kept: false },
   { value: `never`, label: `Never allow for this document`, kept: true },
   { value: `deny-once`, label: `Don't allow this time`, kept: false },
   { value: `allow-once`, label: `Allow this time`, kept: false },
@@ -69,11 +71,7 @@ export class ScriptPermissionsModal extends BaseModal {
                     <button type="button" class="scripts-dialog-close" aria-label="Close">&times;</button>
                 </header>
                 <div class="scripts-dialog-body">
-                    <p class="scripts-note">The scripts this document uses. A script only runs when it is allowed.</p>
                     <ul class="scripts-list" role="listbox" aria-label="Scripts"></ul>
-                    <p class="scripts-note scripts-note--empty">This document has no scripts.</p>
-                    <p class="scripts-note scripts-note--unsaved">A choice can be kept for this document once it has been saved.</p>
-                    <p class="scripts-note">Nothing changes in the document until you apply.</p>
                 </div>
                 <footer class="scripts-dialog-footer">
                     <button type="button" class="scripts-btn scripts-btn--add">Add script</button>
@@ -105,13 +103,15 @@ export class ScriptPermissionsModal extends BaseModal {
     dialog.querySelector(`.scripts-btn--add`)?.addEventListener(`click`, async () => {
       const src = await this.pick();
       if (!src || !dialog.open || this.listed().includes(src)) return;
-      list.append(this.item({ src, choice: null }));
-      this.showWhetherEmpty();
+      const item = this.item({ src, choice: `global` });
+      // Nothing was ever chosen for it here, so whatever its choice is on
+      // applying is given to the backend, which may hold an older one.
+      delete (/** @type {HTMLElement} */ (item.querySelector(`.scripts-choice`)).dataset.chosen);
+      list.append(item);
     });
     dialog.querySelector(`.scripts-btn--remove`)?.addEventListener(`click`, () => {
       this.selected()?.remove();
       this.select();
-      this.showWhetherEmpty();
     });
   }
 
@@ -123,15 +123,6 @@ export class ScriptPermissionsModal extends BaseModal {
     /** @type {NodeListOf<HTMLElement>} */
     const items = /** @type {HTMLDialogElement} */ (this.dialog).querySelectorAll(`.scripts-item`);
     return [...items].map((item) => item.dataset.src ?? ``);
-  }
-
-  /**
-   * Says that the document has no scripts while the list is empty.
-   */
-  showWhetherEmpty() {
-    this.dialog
-      ?.querySelector(`.scripts-note--empty`)
-      ?.toggleAttribute(`hidden`, this.listed().length > 0);
   }
 
   /**
@@ -169,7 +160,7 @@ export class ScriptPermissionsModal extends BaseModal {
       `.scripts-choice`,
     );
     return [...selects]
-      .filter((select) => select.value && select.value !== select.dataset.chosen)
+      .filter((select) => select.value !== select.dataset.chosen)
       .map((select) => ({
         src: select.dataset.src ?? ``,
         choice: /** @type {ScriptChoice} */ (select.value),
@@ -180,7 +171,7 @@ export class ScriptPermissionsModal extends BaseModal {
    * A script in the list: its `src`, and a choice that shows what was
    * chosen for it. The choices that are kept for the document cannot be
    * made for a document that has no file.
-   * @param {{ src: string, choice: ScriptChoice | null }} script
+   * @param {{ src: string, choice: ScriptChoice }} script
    * @returns {HTMLElement}
    */
   item(script) {
@@ -196,15 +187,14 @@ export class ScriptPermissionsModal extends BaseModal {
     const select = document.createElement(`select`);
     select.className = `scripts-choice`;
     select.dataset.src = script.src;
-    select.dataset.chosen = script.choice ?? ``;
+    select.dataset.chosen = script.choice;
     select.setAttribute(`aria-label`, script.src);
-    if (!script.choice) select.add(new Option(`Not chosen yet`, ``));
     for (const choice of CHOICES) {
       const option = new Option(choice.label, choice.value);
       option.disabled = choice.kept && !this.canKeep;
       select.add(option);
     }
-    select.value = script.choice ?? ``;
+    select.value = script.choice;
     item.append(src, select);
     return item;
   }
@@ -222,8 +212,6 @@ export class ScriptPermissionsModal extends BaseModal {
     this.pick = data.pick;
     list.replaceChildren(...data.scripts.map((script) => this.item(script)));
     this.select();
-    this.showWhetherEmpty();
-    this.dialog?.querySelector(`.scripts-note--unsaved`)?.toggleAttribute(`hidden`, data.canKeep);
   }
 
   getFocusTarget() {
