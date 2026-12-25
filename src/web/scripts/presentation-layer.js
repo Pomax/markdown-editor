@@ -2,7 +2,8 @@
  * @fileoverview The presentation layer of the page's document: all of that
  * document the user sees, in one wrapper element. It holds the document's
  * table of contents, its button bar and its page, and has the editor for the
- * page and an Edit Style window object for the document's CSS.
+ * page, an Edit Style window object for the document's CSS, and the
+ * document's scripts.
  */
 
 /// <reference path="../../types.d.ts" />
@@ -10,6 +11,7 @@
 import { crc32 } from './editor/crc32.js';
 import { Editor } from './editor/index.js';
 import { cursorToAbsoluteOffset } from './editor/managers/cursor-persistence.js';
+import { DocumentScripts } from './utility/scripts/document-scripts.js';
 import { StyleEditorWindow } from './utility/style-editor/style-editor-window.js';
 import { TableOfContents } from './utility/toc/toc.js';
 import { Toolbar } from './utility/toolbar/toolbar.js';
@@ -49,6 +51,8 @@ export class PresentationLayer {
     );
     /** The Edit Style window, for this document's CSS. */
     this.styleEditor = new StyleEditorWindow(this.editor);
+    /** The document's scripts, and which of them may run. */
+    this.scripts = new DocumentScripts(this.editor);
   }
 
   /**

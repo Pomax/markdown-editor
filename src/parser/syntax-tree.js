@@ -272,6 +272,14 @@ export class SyntaxTree {
     };
 
     /**
+     * The document's scripts, apart from its content: its `<script src>`
+     * elements, in document order.  They are written into the markdown
+     * after the title, before the style element.
+     * @type {SyntaxNode[]}
+     */
+    this.scripts = [];
+
+    /**
      * Tree-based cursor position.
      * @type {TreeCursor|null}
      */
@@ -279,8 +287,9 @@ export class SyntaxTree {
   }
 
   /**
-   * Where the style element is written among the top-level blocks: after
-   * the title, the first `#` heading, or first when there is no title.
+   * Where the scripts and the style element are written among the
+   * top-level blocks: after the title, the first `#` heading, or first when
+   * there is no title.
    * @returns {number}
    */
   styleIndex() {
@@ -289,14 +298,26 @@ export class SyntaxTree {
 
   /**
    * The top-level blocks as they are written to markdown: the children,
-   * with the style element in its place when it holds CSS.
+   * with the scripts in their place, and after them the style element when
+   * it holds CSS.
    * @returns {SyntaxNode[]}
    */
   writtenBlocks() {
-    if (!this.style.attributes.rawContent) return this.children;
+    const apart = this.style.attributes.rawContent ? [...this.scripts, this.style] : this.scripts;
+    if (apart.length === 0) return this.children;
     const blocks = [...this.children];
-    blocks.splice(this.styleIndex(), 0, this.style);
+    blocks.splice(this.styleIndex(), 0, ...apart);
     return blocks;
+  }
+
+  /**
+   * Whether a block is one the tree keeps apart from its children: a
+   * script, or the style element.
+   * @param {SyntaxNode} node
+   * @returns {boolean}
+   */
+  keepsApart(node) {
+    return node === this.style || this.scripts.includes(node);
   }
 
   /**
@@ -899,6 +920,7 @@ export class SyntaxTree {
       cloned.appendChild(child.clone());
     }
     cloned.style = this.style.clone();
+    cloned.scripts = this.scripts.map((script) => script.clone());
 
     return cloned;
   }
@@ -1071,6 +1093,7 @@ export class SyntaxTree {
    */
   updateUsing(newTree) {
     this.style.attributes.rawContent = newTree.style.attributes.rawContent;
+    this.scripts = newTree.scripts;
     const matches = matchChildren(this.children, newTree.children);
     const result = [];
     let changed = false;

@@ -305,6 +305,12 @@
     loadStyleEditor: (/** @type {string} */ css, /** @type {number} */ id) =>
       invoke(`style_editor_load`, { css, id }),
     closeStyleEditor: () => invoke(`style_editor_close`),
+    scriptPermissions: (/** @type {string[]} */ scripts) =>
+      invoke(`scripts_permissions`, { scripts }),
+    decideScript: (/** @type {string} */ src, /** @type {string} */ choice) =>
+      invoke(`scripts_decide`, { src, choice }),
+    scrubScripts: () => invoke(`scripts_scrub`),
+    browseForScript: () => invoke(`script_browse`),
   };
 
   Object.defineProperty(window, `pageToBackendBridge`, {

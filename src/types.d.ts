@@ -191,7 +191,23 @@ interface PageToBackendBridge {
     openStyleEditor(css: string, id: number): Promise<void>;
     loadStyleEditor(css: string, id: number): Promise<void>;
     closeStyleEditor(): Promise<void>;
+    /** Gives the backend the `src` of each script the page's document has: whether the settings allow scripts, whether a choice can be kept for the document, and what was chosen for each script, in order. */
+    scriptPermissions(scripts: string[]): Promise<{ allowed: boolean; canKeep: boolean; choices: ScriptChoice[] }>;
+    /** Gives the backend the user's choice for a script of the page's document; whether it was taken. */
+    decideScript(src: string, choice: ScriptChoice): Promise<boolean>;
+    /** Has the backend give the document a new page, without the scripts that ran in this one, with the document in it as it is. */
+    scrubScripts(): Promise<void>;
+    /** Has the user choose a script, a `.js` file. */
+    browseForScript(): Promise<{ success: boolean; filePath?: string }>;
 }
+
+/**
+ * What the user chose for a script of a document: to follow the app's
+ * scripts setting, which is what a script has while nothing else was
+ * chosen for it, never or always for the document, or not or allowed for
+ * this time, until the app closes.
+ */
+type ScriptChoice = 'global' | 'never' | 'deny-once' | 'allow-once' | 'always';
 
 /**
  * What one of the backend's document menu actions (`document:create`,

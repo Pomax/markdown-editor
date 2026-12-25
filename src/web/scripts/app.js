@@ -13,16 +13,17 @@ import {
 import { SearchBar } from './utility/search/search-bar.js';
 import { isMac } from './utility/toolbar/toolbar-button.js';
 import { AppData } from './editor/types.js';
+import { rejectionNotice } from '../../parser/script-source.js';
 
 /** @typedef {import('./editor/index.js').Editor} Editor */
 
 const { pageToBackendBridge } = window;
 
 /**
- * How long, in milliseconds, the notice that the document's file was changed
- * outside the app shows when it is not dismissed.
+ * How long, in milliseconds, a notice is in the page when it is not
+ * dismissed.
  */
-const CHANGED_NOTICE_TIME = 10_000;
+const NOTICE_TIME = 10_000;
 
 /**
  * The text of the notice that the document's file was changed outside the
@@ -98,6 +99,9 @@ class App extends AppData {
     });
     document.addEventListener(`style:closed`, () => this.shownLayer?.styleEditor.closed());
 
+    // The app's Allow Scripts button shows the document's scripts
+    document.addEventListener(`scripts:show`, () => this.shownLayer?.scripts.show());
+
     // The app's view switch and the view shortcut switch the view
     document.addEventListener(`view:toggle`, () => this.toggleViewMode());
 
@@ -172,11 +176,13 @@ class App extends AppData {
       else this.changedWhileHidden = true;
     });
 
-    const changedNotice = document.getElementById(`file-changed-notice`);
-    changedNotice?.querySelector(`span`)?.replaceChildren(CHANGED_NOTICE_TEXT);
-    changedNotice
-      ?.querySelector(`button`)
-      ?.addEventListener(`click`, () => this.hideChangedNotice());
+    // The editor's `editor:scriptsRejected`: script elements of the document
+    // were rejected. The notice shows at once when the page is on screen,
+    // and otherwise once the page is shown
+    document.addEventListener(`editor:scriptsRejected`, (e) => {
+      this.rejectedScripts.push(.../** @type {CustomEvent} */ (e).detail.reasons);
+      if (this.shown) this.showRejectedNotice();
+    });
 
     // Handle File → Save: save the active document
     document.addEventListener(`file:save`, () => {
@@ -385,7 +391,8 @@ class App extends AppData {
    * `document:open`: loads content into the document, from a file or none,
    * in the view given, with the cursor at the cursor path given, if any,
    * and the block it is in at the top of the view, and with the table of
-   * contents at the heading path given, if any.
+   * contents at the heading path given, if any. The document's allowed
+   * scripts are run.
    * @param {DocumentRequest} detail
    */
   async openDocument({ filePath, content, cursorPath, tocHeadingPath, viewMode }) {
@@ -415,6 +422,7 @@ class App extends AppData {
     }
     editor.updateWindowTitle();
     this.reportDocument();
+    layer.scripts.refresh();
   }
 
   /**
@@ -440,8 +448,9 @@ class App extends AppData {
    * `document:shown`: the page has been shown. It takes the search bar's
    * state of the document shown before, puts the keyboard focus and the
    * selection back in the editor once the page has been drawn, and shows
-   * the notice that the document's file was changed outside the app when it
-   * was while the page was not on screen.
+   * the notice that the document's file was changed outside the app, and
+   * the notice that script elements were rejected, when that happened while
+   * the page was not on screen.
    * @param {DocumentRequest} detail
    */
   shownDocument({ search }) {
@@ -452,25 +461,62 @@ class App extends AppData {
       this.changedWhileHidden = false;
       this.showChangedNotice();
     }
+    if (this.rejectedScripts.length > 0) this.showRejectedNotice();
     this.scheduleReport();
   }
 
   /**
-   * Shows the notice that the document's file was changed outside the app,
-   * until it is dismissed or CHANGED_NOTICE_TIME has passed.
+   * Shows a notice: an element with an id, a text and a button that
+   * dismisses it, put after the notices there are, of which the stylesheet
+   * shows only the last. The notice is in the page until it is dismissed or
+   * NOTICE_TIME has passed, and is then removed from it, which shows the
+   * notice before it when that one is still there. A notice with the id
+   * that is in the page is removed first, so there is one of a kind.
+   * @param {string} id
+   * @param {string} text
    */
-  showChangedNotice() {
-    clearTimeout(this.changedNoticeTimer);
-    document.getElementById(`file-changed-notice`)?.classList.remove(`hidden`);
-    this.changedNoticeTimer = setTimeout(() => this.hideChangedNotice(), CHANGED_NOTICE_TIME);
+  showNotice(id, text) {
+    this.removeNotice(id);
+    const notice = document.createElement(`div`);
+    notice.id = id;
+    const message = document.createElement(`span`);
+    message.textContent = text;
+    const dismiss = document.createElement(`button`);
+    dismiss.type = `button`;
+    dismiss.setAttribute(`aria-label`, `Dismiss`);
+    dismiss.textContent = `×`;
+    dismiss.addEventListener(`click`, () => this.removeNotice(id));
+    notice.append(message, dismiss);
+    document.getElementById(`notices`)?.append(notice);
+    this.noticeTimers.set(
+      id,
+      setTimeout(() => this.removeNotice(id), NOTICE_TIME),
+    );
   }
 
   /**
-   * Hides the notice that the document's file was changed outside the app.
+   * Removes the notice with an id from the page, when it is in it.
+   * @param {string} id
    */
-  hideChangedNotice() {
-    clearTimeout(this.changedNoticeTimer);
-    document.getElementById(`file-changed-notice`)?.classList.add(`hidden`);
+  removeNotice(id) {
+    clearTimeout(this.noticeTimers.get(id));
+    this.noticeTimers.delete(id);
+    document.getElementById(id)?.remove();
+  }
+
+  /**
+   * Shows the notice that script elements of the document were rejected,
+   * saying why those not told of yet were.
+   */
+  showRejectedNotice() {
+    this.showNotice(`script-rejected-notice`, rejectionNotice(this.rejectedScripts.splice(0)));
+  }
+
+  /**
+   * Shows the notice that the document's file was changed outside the app.
+   */
+  showChangedNotice() {
+    this.showNotice(`file-changed-notice`, CHANGED_NOTICE_TEXT);
   }
 
   /**
@@ -566,6 +612,30 @@ class App extends AppData {
         empty: editor.getMarkdown().trim() === ``,
         unsaved: editor.hasUnsavedChanges,
       };
+    };
+
+    // Expose the document as it is, undo history included, and a way to
+    // put that history back, which the backend uses to move the document
+    // into a new page without the scripts that ran in this one.
+    /** @type {any} */ (window).__documentToKeep = () => {
+      const editor = this.editor;
+      if (!editor) return null;
+      return {
+        content: editor.getMarkdown(),
+        unsaved: editor.hasUnsavedChanges,
+        history: {
+          undo: editor.undoManager.undoStack,
+          redo: editor.undoManager.redoStack,
+        },
+      };
+    };
+    /** @type {any} */ (window).__keepUndoHistory = (
+      /** @type {{ undo: Change[], redo: Change[] }} */ history,
+    ) => {
+      const manager = this.editor?.undoManager;
+      if (!manager) return;
+      manager.undoStack = history.undo;
+      manager.redoStack = history.redo;
     };
 
     // Expose file path and cursor info as globals so integration tests

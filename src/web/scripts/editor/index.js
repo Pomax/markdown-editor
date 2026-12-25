@@ -15,6 +15,14 @@
 
 import { EditorData } from './types.js';
 import { collectStyles, parser } from '../../../parser/dfa-parser.js';
+import {
+  collectScripts,
+  deferredScript,
+  documentScripts,
+  relativeScripts,
+  scriptSource,
+  takeRejectedScripts,
+} from '../../../parser/script-source.js';
 import { INLINE_CONTENT_TYPES, SyntaxNode } from '../../../parser/syntax-node.js';
 import { SyntaxTree } from '../../../parser/syntax-tree.js';
 import { ClipboardHandler } from './handlers/clipboard-handler.js';
@@ -623,8 +631,10 @@ export class Editor extends EditorData {
 
   /**
    * Moves the CSS of every style block in the document into its style
-   * element, as {@link collectStyles} does, keeping a block for the cursor.
-   * @returns {boolean} Whether the document held any style block.
+   * element, as {@link collectStyles} does, and every script into the
+   * document's scripts, as {@link collectScripts} does, keeping a block for
+   * the cursor.
+   * @returns {boolean} Whether the document held any style block or script.
    */
   collectDocumentStyles() {
     const tree = this.syntaxTree;
@@ -632,7 +642,10 @@ export class Editor extends EditorData {
     const cursorBlock = this.getCurrentBlockNode();
     const siblings = cursorBlock ? this.getSiblings(cursorBlock) : [];
     const index = cursorBlock ? siblings.indexOf(cursorBlock) : -1;
-    if (!collectStyles(tree)) return false;
+    const styles = collectStyles(tree);
+    const scripts = collectScripts(tree);
+    this.nameScriptsRelative();
+    if (!styles && !scripts) return false;
     if (tree.children.length === 0) {
       tree.appendChild(new SyntaxNode(`paragraph`, ``));
     }
@@ -643,6 +656,43 @@ export class Editor extends EditorData {
       tree.treeCursor = { nodeId: place.firstLeaf().id, offset: 0 };
     }
     return true;
+  }
+
+  /**
+   * Names each of the document's scripts relative to the folder of the
+   * document's file, as {@link relativeScripts} does: a script is never
+   * named by the full path of a local file. When script elements were
+   * rejected since this was last done, in reading the document or here, an
+   * `editor:scriptsRejected` event says why each one was.
+   */
+  nameScriptsRelative() {
+    if (this.syntaxTree) relativeScripts(this.syntaxTree, this.currentFilePath);
+    const reasons = takeRejectedScripts();
+    if (reasons.length === 0) return;
+    this.container.dispatchEvent(
+      new CustomEvent(`editor:scriptsRejected`, { bubbles: true, detail: { reasons } }),
+    );
+  }
+
+  /**
+   * Changes the document's scripts: takes the scripts with some `src` out
+   * of them, and adds a `<script src defer>` for each other `src`, unless
+   * the document has a script with it. The whole change is one entry in
+   * the undo history.
+   * @param {{ removed: string[], added: string[] }} change
+   */
+  changeScripts({ removed, added }) {
+    const tree = this.syntaxTree;
+    if (!tree) return;
+    const before = tree.toMarkdown();
+    tree.scripts = tree.scripts.filter(
+      (node) => !removed.includes(scriptSource(node.attributes.openingTag ?? ``)),
+    );
+    const held = documentScripts(tree).map((script) => script.src);
+    for (const src of added) {
+      if (!held.includes(src)) tree.scripts.push(deferredScript(src));
+    }
+    if (tree.toMarkdown() !== before) this.recordAndRender(before);
   }
 
   /**
@@ -862,6 +912,7 @@ export class Editor extends EditorData {
     // always produce exactly one blank line between blocks.
     const normalised = markdown.replace(/\n{3,}/g, `\n\n`);
     this.syntaxTree = await parser.parseDocument(normalised);
+    this.nameScriptsRelative();
 
     // Ensure there is at least one node so the editor is never empty
     if (this.syntaxTree.children.length === 0) {
@@ -1018,7 +1069,7 @@ export class Editor extends EditorData {
    * Shows a document from the undo history, with the caret at an offset
    * into its markdown. The writing view parses it, puts its blocks in place
    * of the blocks that differ from it, draws only those again, and sets the
-   * document's CSS to its CSS.
+   * document's CSS to its CSS and the document's scripts to its scripts.
    * @param {string} markdown
    * @param {number} caret
    */
@@ -1036,6 +1087,8 @@ export class Editor extends EditorData {
     if (!current) return;
     const hints = current.replaceChangedChildren(tree);
     this.setDocumentStyle(tree.style.attributes.rawContent ?? ``);
+    current.scripts = tree.scripts;
+    this.nameScriptsRelative();
     current.treeCursor = this.cursorAtOffset(caret);
     this.treeRange = undefined;
     this.renderNodesAndPlaceCursor(hints);

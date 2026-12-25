@@ -1033,20 +1033,25 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
-    it(`should parse a multi-line <script> with body content`, async () => {
-      const md = `<script>\n  const x = 1;\n  console.log(x);\n</script>`;
+    it(`should make no node for a <script> without a src`, async () => {
+      const md = `Before\n\n<script>\n  const x = 1;\n  console.log(x);\n</script>\n\nAfter`;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.children[0].type, `html-block`);
-      assert.strictEqual(
-        tree.children[0].attributes.rawContent,
-        `  const x = 1;\n  console.log(x);`,
+      assert.deepStrictEqual(
+        tree.children.map((node) => node.type),
+        [`paragraph`, `paragraph`],
       );
-      assert.strictEqual(tree.children[0].children.length, 0);
+      assert.strictEqual(tree.toMarkdown(), `Before\n\nAfter\n`);
     });
 
-    it(`should round-trip a multi-line <script>`, async () => {
-      const md = `<script>\n  const x = 1;\n  console.log(x);\n</script>`;
+    it(`should make no node for a <script> with an empty src`, async () => {
+      const tree = await parser.parse(`<script src="">\nalert(1)\n</script>`);
+      assert.strictEqual(tree.children.length, 0);
+    });
+
+    it(`should keep the body of a <script> with a src`, async () => {
+      const md = `<script src="app.js">\n  const x = 1;\n</script>`;
       const tree = await parser.parse(md);
+      assert.strictEqual(tree.children[0].attributes.rawContent, `  const x = 1;`);
       assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 

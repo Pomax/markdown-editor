@@ -27,7 +27,7 @@ And yes, of course, if you're on Linux you may need to install the GTK Webview c
 
 ### Standalone.
 
-If you don't want to install hundreds of megabytes just to open a bloody text file, you _definitely_ don't want to have to install that editor *as admin/superuser*, and then trust that its auto-update task&mdash;which it also installed with admin/superuser rights&mdash;won't get abused at some point.
+If you don't want to install hundreds of megabytes just to open a bloody text file, you _definitely_ don't want to have to install that editor _as admin/superuser_, and then trust that its auto-update task—which it also installed with admin/superuser rights—won't get abused at some point.
 
 So we're keeping this simple: it's a boring old standalone application. Download the release (or compile it yourself), put it somewhere convenient (or shortcut/symlink to it), and then just... run that. The end.
 
@@ -116,15 +116,15 @@ Because we all expect these to exist, this editor understands checkbox lists, in
 - [x] And like this.
 - [ ] And maybe like this?
 
-### HTML is fine.
+## HTML is fine.
 
 There are things markdown can't do, but that regular HTML _can_ do, and you may want to take advantage of that. For example:
 
-#### Yes, HTML entities work
+### Yes, HTML entities work
 
 Things like `&amp;` or `&rarr;` work just fine. They'll behave like real text in writing mode, and show as html entity codes in source view. Although it's not 1992 anymore, Unicode has been firmly established and everything supports it: just type `&` or `→`, they work just fine!
 
-#### Yes, `<details>` is supported.
+### Yes, `<details>` is supported.
 
 The number of markdown editors that claim to support GFM and the don't even support the details element is too damn high, and also absolutely ridiculous.
 
@@ -136,23 +136,47 @@ It's super useful, so obviously you get to use those.
 
 </details>
 
-#### Go use `<audio>` and `<video>`!
+### Go use `<audio>` and `<video>`!
 
 Why should you not be able to embed audio or video elements in your document? It would be ridiculous if you couldn't include the media types required for your writing, right? So go right ahead and add those if you need them. There's even toolbar buttons for them.
 
-#### What about `<...>`?
+### What about `<...>`?
 
 If it's a regular HTML element, odds are "yeah that should work fine", the spec [has a list of elements that'll work](https://github.github.com/gfm/#html-blocks) and if they don't, that's a bug in the editor.
 
-#### What about custom elements?
+### What about scripts?
 
-Still working on it. I need them myself, because [I kinda use them a lot](https://pomax.github.io/bezierinfo), so I don't expect those to stay missing for very long. Those need scripts to work, which requires a rewrite to properly isolate documents from each other so scripts in one doc don't affect content in another document.
+A document can load scripts with some retrictions:
 
-### "I thought this was part of Markdown":
+1. You _must_ use `<script src="..." defer>` syntax. If you forget `defer`, that will explicitly get added when you save.
+1. Only `.js` files are accepted. None of that `.mjs` nonsense.
+1. Relative sources only. If you create a new document and add a script by absolute path, that will get converted to a relative path the moment you save your document.
+1. No inline scripts allowed: write proper JS. The editor _will_ throw inline scripts away before the document gets rendered. Saving _will_ strip them out of your document. *You have been warned*.
+1. Scripts are hoisted, so it doesn't matter where you declared them, they will end up in the `<head>` and saving your document will put all of them under your document title.
 
-Markdown, and especially Github flavored markdown, is pretty great, but it's also missing some super obvious things that the rest of the world went "okay but we need this" over, so this is more like GFM "plus":
+Scripts cane be globally allowed to disallowed, but because we both care, you get more control. By default all scripts will use whatever setting the global Script permission is set to (either allow-all or disallow all) but you get to assign permissions per script source, per document, using the"allow scripts" dialog.
 
-#### You can use math.
+This lets you assign five possible levels:
+
+1. follow global settings (default)
+1. never allow this script to run for this document (even if the global settings say to allow scripts)
+1. don't allow this script this time (even if the global settings say to allow scripts)
+1. allow this script this time (even if the global settings say not to allow scripts)
+1. always allow this script to run for this document (even if the global settings say not to allow scripts)
+
+The "t*his time*" for options 3 and 4 mean your setting lasts until you close the app. Options 1, 2, and 5 are persistent.
+
+Note that disallowing a script that's already running will force the document to reload (with your edits in place) to ensure that there's a fresh context without that script having even loaded.
+
+### What about custom elements?
+
+[I kinda use those a lot](https://pomax.github.io/bezierinfo), so as long as you're using the correct syntax to load the JS necessary to set up your custom element, it should work fine. Just be aware that document render passes may "reset" your custom elements.
+
+## "I thought this was part of Markdown?"
+
+Markdown, and especially Github flavored markdown, is pretty great, but it's also missing some super obvious things that the rest of the world went "okay but we need this" over, so this editor actually supports some extensions:
+
+### You can use math.
 
 The editor comes with KaTeX in order to let you write math, using LaTeX math block syntax, with `\[` to open a math block, and then `\]` to close it (each go on their own line):
 
@@ -165,10 +189,12 @@ The editor comes with KaTeX in order to let you write math, using LaTeX math blo
 Turns into:
 
 \[
-  \textit{You should try it!} \rarr \Sigma^n_{i=0} \frac{i!}{(i+\frac{1}{2})!}
+  \textit{You should try it!} \rarr \Sigma^n\_{i=0} \frac{i!}{(i+\frac{1}{2})!}
 \]
 
-#### You should be able to show charts.
+You do not get inline math. There is no world in which it makes sense to mix real math into your regular text. "But what if I need to say something about a vector in..." then you use normal bold or italic, you already have those available. You do not need inline _math_, as in writing entire math statements inside regular text. 
+
+### You should be able to show charts.
 
 I use flowcharts and UML a fair bit, so code blocks with the `mermaid` language tag show the diagram Mermaid draws of them, and their source when your cursor is in them. So this:
 

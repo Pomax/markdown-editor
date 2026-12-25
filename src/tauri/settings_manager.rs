@@ -1,5 +1,7 @@
 //! Application settings, persisted in SQLite: a `settings(key, value)` table, JSON-encoded
-//! values, WAL mode and a 5 second busy timeout. The database lives in the
+//! values, a `script_permissions(document, src, allowed)` table for the
+//! scripts allowed or refused for a document, WAL mode and a 5 second busy
+//! timeout. The database lives in the
 //! app config directory, or in the test settings directory under TESTING.
 
 use std::path::{Path, PathBuf};
@@ -53,7 +55,43 @@ impl SettingsManager {
             "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
             [],
         )?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS script_permissions (\
+             document TEXT NOT NULL, src TEXT NOT NULL, allowed INTEGER NOT NULL, \
+             PRIMARY KEY (document, src))",
+            [],
+        )?;
         Ok(Self { conn })
+    }
+
+    /// Whether a script of a document is allowed to run, as kept for that
+    /// document, or None when nothing is kept for it.
+    pub fn script_permission(&self, document: &str, src: &str) -> Option<bool> {
+        self.conn
+            .query_row(
+                "SELECT allowed FROM script_permissions WHERE document = ?1 AND src = ?2",
+                [document, src],
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    /// Keeps whether a script of a document is allowed to run, or with None
+    /// keeps nothing for it.
+    pub fn set_script_permission(&self, document: &str, src: &str, allowed: Option<bool>) {
+        let _ = match allowed {
+            Some(allowed) => self.conn.execute(
+                "INSERT INTO script_permissions (document, src, allowed) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(document, src) DO UPDATE SET allowed = excluded.allowed",
+                params![document, src, allowed],
+            ),
+            None => self.conn.execute(
+                "DELETE FROM script_permissions WHERE document = ?1 AND src = ?2",
+                [document, src],
+            ),
+        };
     }
 
     /// Returns a setting, or None when the key is absent.
@@ -128,6 +166,20 @@ mod tests {
         assert!(settings.delete("theme"));
         assert_eq!(settings.get("theme"), None);
         assert!(!settings.delete("theme"));
+    }
+
+    #[test]
+    fn keeps_a_script_permission_for_one_script_of_one_document() {
+        let settings = SettingsManager::in_memory().unwrap();
+        assert_eq!(settings.script_permission("/a.md", "x.js"), None);
+        settings.set_script_permission("/a.md", "x.js", Some(true));
+        assert_eq!(settings.script_permission("/a.md", "x.js"), Some(true));
+        assert_eq!(settings.script_permission("/a.md", "y.js"), None);
+        assert_eq!(settings.script_permission("/b.md", "x.js"), None);
+        settings.set_script_permission("/a.md", "x.js", Some(false));
+        assert_eq!(settings.script_permission("/a.md", "x.js"), Some(false));
+        settings.set_script_permission("/a.md", "x.js", None);
+        assert_eq!(settings.script_permission("/a.md", "x.js"), None);
     }
 
     #[test]

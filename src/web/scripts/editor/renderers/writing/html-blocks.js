@@ -118,7 +118,7 @@ export function renderHtmlBlock(renderer, node, element, isFocused) {
 /**
  * The nodes an HTML fragment parses to, with the sources of its images
  * and media given as the renderer gives them to the elements it makes,
- * and each `<video>` and `<audio>` given `controls`.
+ * each `<video>` and `<audio>` given `controls`, and no event handlers.
  * @param {Editor} editor
  * @param {string} html
  * @returns {DocumentFragment}
@@ -138,6 +138,11 @@ function literalHtml(editor, html) {
   }
   for (const frame of template.content.querySelectorAll(`iframe`)) {
     sandboxSameOriginFrame(frame);
+  }
+  for (const element of template.content.querySelectorAll(`*`)) {
+    for (const name of element.getAttributeNames()) {
+      if (name.startsWith(`on`)) element.removeAttribute(name);
+    }
   }
   return template.content;
 }
@@ -277,9 +282,10 @@ function renderFakeDetails(renderer, node, element, isFocused) {
 
 /**
  * Parses HTML attributes from an opening tag string and applies them
- * to a DOM element (excluding the tag name itself). The `src` and
- * `poster` of a `<video>` or `<audio>` go through `displaySrc`, and a
- * `<video>` or `<audio>` gets `controls`.
+ * to a DOM element (excluding the tag name itself), leaving out event
+ * handlers: the only script a document runs is a `<script src>` that was
+ * allowed. The `src` and `poster` of a `<video>` or `<audio>` go through
+ * `displaySrc`, and a `<video>` or `<audio>` gets `controls`.
  *
  * @param {Editor} editor
  * @param {HTMLElement} el - The element to apply attributes to
@@ -302,6 +308,7 @@ function applyHtmlAttributes(editor, el, openingTag) {
 
   const media = el instanceof HTMLVideoElement || el instanceof HTMLAudioElement;
   for (const attr of parsed.attributes) {
+    if (attr.name.startsWith(`on`)) continue;
     const source = media && (attr.name === `src` || attr.name === `poster`);
     el.setAttribute(attr.name, source ? displaySrc(attr.value) : attr.value);
   }

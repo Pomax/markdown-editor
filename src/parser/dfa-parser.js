@@ -8,6 +8,7 @@
  */
 
 import { tokenize } from './dfa-tokenizer.js';
+import { collectScripts, noteRejectedScript, scriptSource } from './script-source.js';
 import { SyntaxNode } from './syntax-node.js';
 import { SyntaxTree } from './syntax-tree.js';
 
@@ -225,14 +226,16 @@ export function collectStyles(tree) {
 class DFAParser {
   /**
    * Parses a whole document, as {@link DFAParser#parse} does, with the CSS
-   * of every style block moved into the tree's style element, and each
-   * link in a heading replaced by the link's text.
+   * of every style block moved into the tree's style element, every
+   * script moved into the tree's scripts, and each link in a heading
+   * replaced by the link's text.
    * @param {string} markdown
    * @returns {Promise<SyntaxTree>}
    */
   async parseDocument(markdown) {
     const tree = await this.parse(markdown);
     collectStyles(tree);
+    collectScripts(tree);
     tree.unlinkHeadings();
     return tree;
   }
@@ -1018,10 +1021,11 @@ class DFAParser {
 
   /**
    * Parses an HTML block element. Consumes everything from the opening
-   * tag through the matching closing tag.
+   * tag through the matching closing tag. A script element without a
+   * `src` is consumed and makes no node.
    *
    * @param {{tokens: DFAToken[], pos: number, line: number}} ctx
-   * @returns {Promise<SyntaxNode>}
+   * @returns {Promise<SyntaxNode|null>}
    */
   async parseHtmlBlock(ctx) {
     const startLine = ctx.line;
@@ -1102,6 +1106,11 @@ class DFAParser {
       if (ctx.pos < ctx.tokens.length && ctx.tokens[ctx.pos].type === `NEWLINE`) {
         ctx.line++;
         ctx.pos++;
+      }
+
+      if (lowerTagName === `script` && !scriptSource(openingTag)) {
+        noteRejectedScript(`no-src`);
+        return null;
       }
 
       const node = new SyntaxNode(`html-block`, ``);

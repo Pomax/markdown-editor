@@ -195,8 +195,9 @@ pub(crate) fn show_open_dialog(window: &WebviewWindow, options: Value) -> Option
     real_open_dialog(window, options)
 }
 
-/// Shows an open-file dialog on the application window and returns the
-/// chosen path.
+/// Shows an open-file dialog on the application window, in the folder the
+/// options give as `defaultPath` when they give one, and returns the chosen
+/// path.
 fn real_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     let parent = crate::application_window(window.app_handle());
@@ -206,6 +207,9 @@ fn real_open_dialog(window: &WebviewWindow, options: Value) -> Option<String> {
         .set_parent(parent.as_ref().unwrap_or(window));
     if let Some(title) = options.get("title").and_then(Value::as_str) {
         builder = builder.set_title(title);
+    }
+    if let Some(folder) = options.get("defaultPath").and_then(Value::as_str) {
+        builder = builder.set_directory(folder);
     }
     builder = add_dialog_filters(builder, &options);
     builder.blocking_pick_file().and_then(file_path_to_string)
@@ -653,6 +657,34 @@ pub async fn media_browse(kind: String, window: WebviewWindow) -> Value {
     choose_file(&window, title, name, &extensions)
 }
 
+/// `script:browse`: opens a file dialog to choose a script, a `.js` file.
+/// The dialog opens in the folder of the calling window's document, as a
+/// document names its scripts relative to that folder.
+#[tauri::command]
+pub async fn script_browse(window: WebviewWindow, app: AppHandle) -> Value {
+    let folder = document_of(&window, &app)
+        .and_then(|tab_id| crate::documents::file_path_of(&app, &tab_id))
+        .and_then(|path| {
+            std::path::Path::new(&path)
+                .parent()
+                .map(|folder| folder.to_string_lossy().into_owned())
+        });
+    let options = json!({
+        "type": "open",
+        "title": "Select Script",
+        "defaultPath": folder,
+        "filters": [
+            { "name": "Scripts", "extensions": ["js"] },
+            { "name": "All Files", "extensions": ["*"] }
+        ],
+        "properties": ["openFile"]
+    });
+    match show_open_dialog(&window, options) {
+        Some(file_path) => json!({ "success": true, "filePath": file_path }),
+        None => json!({ "success": false }),
+    }
+}
+
 /// Shows the open-file dialog with a filter for the given extensions, and
 /// returns the file chosen.
 fn choose_file(window: &WebviewWindow, title: &str, name: &str, extensions: &[&str]) -> Value {
@@ -925,7 +957,8 @@ pub fn settings_get(key: String, settings: State<'_, Settings>) -> Value {
 /// `settings:set`: stores a value and returns `{ success }`, and sends the
 /// setting to every other document's page, and the spare window's, with
 /// `settings:apply`. Storing
-/// the redo setting also updates the menu and the Edit Style window.
+/// the redo setting also updates the menu and the Edit Style window, and
+/// storing the scripts setting the top row's Allow Scripts button.
 #[tauri::command]
 pub fn settings_set(key: String, value: Value, window: WebviewWindow, app: AppHandle) -> Value {
     app.state::<Settings>()
@@ -946,6 +979,9 @@ pub fn settings_set(key: String, value: Value, window: WebviewWindow, app: AppHa
     if key == REDO_WITH_SHIFT_Z {
         crate::menu_builder::refresh_menu(&app);
         crate::style_editor::apply_redo_setting(&app);
+    }
+    if key == crate::scripts::SETTING {
+        crate::scripts::show_in_top_row(&app);
     }
     if key == "sectionNumbering" || key == "tocNumbering" {
         crate::menu_builder::refresh_menu(&app);

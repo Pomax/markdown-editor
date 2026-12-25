@@ -77,6 +77,10 @@ const EXPECTED_MEMBERS = [
   `openStyleEditor`,
   `loadStyleEditor`,
   `closeStyleEditor`,
+  `scriptPermissions`,
+  `decideScript`,
+  `scrubScripts`,
+  `browseForScript`,
   `drawMermaid`,
   `settings`,
 ];

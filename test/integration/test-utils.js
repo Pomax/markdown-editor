@@ -1196,7 +1196,7 @@ export async function clickTab(app, which) {
 
 /**
  * A button of the app's top row: `file-new`, `file-open`, `file-save`,
- * `edit-style` or `view-switch`.
+ * `allow-scripts`, `edit-style` or `view-switch`.
  * @param {TauriApp} app
  * @param {string} id
  * @returns {Promise<DrawnButton>}
