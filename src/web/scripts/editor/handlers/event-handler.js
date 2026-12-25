@@ -18,6 +18,12 @@ const { pageToBackendBridge } = window;
 const DRAWN_BLOCKS = `.md-math-block:not([data-has-focus]), [data-node-id]:has(> .md-mermaid)`;
 
 /**
+ * How many times in a row the caret is moved on out of a details block's
+ * own drawing after one arrow key.
+ */
+const MOVES_ON_PER_ARROW = 3;
+
+/**
  * Whether `later` comes after `earlier` in the document, outside it.
  * @param {Node} earlier
  * @param {Node} later
@@ -565,6 +571,31 @@ export class EventHandler extends EventHandlerData {
   }
 
   /**
+   * When the plain arrow key just pressed left the caret in what a details
+   * block draws around its blocks, such as its disclosure triangle, which
+   * belongs to no block of text, moves the caret on the way the key went:
+   * a line for Up and Down, a character for Left and Right. The selection
+   * change of that move is then handled as the key's own.
+   * @returns {boolean} Whether the caret was moved on.
+   */
+  leaveDetailsDrawing() {
+    const arrow = this.editor.arrowMove;
+    const selection = window.getSelection();
+    if (!arrow || !selection?.isCollapsed || arrow.movedOn >= MOVES_ON_PER_ARROW) return false;
+    const { anchorNode, anchorOffset } = selection;
+    if (!anchorNode) return false;
+    const element = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
+    if (!element?.closest(`[data-node-id]`)?.classList.contains(`html-details`)) return false;
+    arrow.movedOn++;
+    selection.modify(
+      `move`,
+      arrow.forward ? `forward` : `backward`,
+      arrow.byLine ? `line` : `character`,
+    );
+    return selection.anchorNode !== anchorNode || selection.anchorOffset !== anchorOffset;
+  }
+
+  /**
    * When the plain arrow key just pressed moved the caret past drawn math
    * or a drawn mermaid diagram, which hold no caret, puts the tree cursor
    * in the nearest such block instead, as a click on it does: at the
@@ -605,6 +636,7 @@ export class EventHandler extends EventHandlerData {
     if (this.editor.viewMode === `source`) return;
     if (this.editor.isRendering) return;
     if (document.activeElement === this.editor.container) {
+      if (this.leaveDetailsDrawing()) return;
       if (this.enterSkippedDrawnBlock()) {
         this.editor.editorInteractionPending = false;
         this.updateActiveBlock();
