@@ -26,6 +26,7 @@ mod menu_builder;
 mod mermaid_bundle;
 mod mermaid_renderer;
 mod message_box;
+mod scripts;
 mod settings_manager;
 mod style_editor;
 #[cfg(feature = "test-hooks")]
@@ -170,6 +171,9 @@ fn main() {
             style_editor::style_editor_close,
             style_editor::style_editor_ready,
             style_editor::style_editor_changed,
+            scripts::scripts_permissions,
+            scripts::scripts_decide,
+            scripts::scripts_scrub,
             mermaid_renderer::mermaid_draw,
             mermaid_renderer::mermaid_renderer_ready,
             mermaid_renderer::mermaid_drawn,
@@ -187,6 +191,7 @@ fn main() {
             app.manage(std::sync::Mutex::new(menu_builder::MenuBuilder::default()));
             app.manage(WindowTrackerState::default());
             app.manage(style_editor::StyleEditorState::default());
+            app.manage(scripts::ScriptsState::default());
             app.manage(mermaid_renderer::MermaidRendererState::default());
             app.manage(std::sync::Mutex::new(settings));
             init_file_manager(app);

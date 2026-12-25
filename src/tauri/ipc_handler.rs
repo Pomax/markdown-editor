@@ -925,7 +925,8 @@ pub fn settings_get(key: String, settings: State<'_, Settings>) -> Value {
 /// `settings:set`: stores a value and returns `{ success }`, and sends the
 /// setting to every other document's page, and the spare window's, with
 /// `settings:apply`. Storing
-/// the redo setting also updates the menu and the Edit Style window.
+/// the redo setting also updates the menu and the Edit Style window, and
+/// storing the scripts setting the top row's Allow Scripts button.
 #[tauri::command]
 pub fn settings_set(key: String, value: Value, window: WebviewWindow, app: AppHandle) -> Value {
     app.state::<Settings>()
@@ -946,6 +947,9 @@ pub fn settings_set(key: String, value: Value, window: WebviewWindow, app: AppHa
     if key == REDO_WITH_SHIFT_Z {
         crate::menu_builder::refresh_menu(&app);
         crate::style_editor::apply_redo_setting(&app);
+    }
+    if key == crate::scripts::SETTING {
+        crate::scripts::show_in_top_row(&app);
     }
     if key == "sectionNumbering" || key == "tocNumbering" {
         crate::menu_builder::refresh_menu(&app);

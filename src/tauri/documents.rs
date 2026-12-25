@@ -295,6 +295,9 @@ pub enum Operation {
     /// Reload the active document's page, and load the document's file into
     /// it as it is on disk.
     Reload,
+    /// Give a document a new page, without the scripts that ran in its page,
+    /// and load the document into it as it is.
+    Scrub(String),
 }
 
 /// Where operations are sent to the operations thread.
@@ -390,6 +393,7 @@ fn perform(app: &AppHandle, operation: Operation) {
             show(app, &tab_id);
         }
         Operation::Reload => reload(app),
+        Operation::Scrub(tab_id) => scrub(app, &tab_id),
     }
 }
 
@@ -437,11 +441,75 @@ fn reload(app: &AppHandle) {
         },
         None => String::new(),
     };
+    load_in_new_page(app, &document, page, &content, false, None);
+}
+
+/// What a document's page holds: the document's markdown, whether it has
+/// unsaved changes, and its undo history.
+const DOCUMENT_TO_KEEP: &str = "window.__documentToKeep()";
+
+/// Takes the scripts that have run out of a document's page, which only a
+/// new page does: its page reports where the document is at and gives the
+/// document as it is, unsaved changes and undo history included, is
+/// reloaded, and then loads that document, in its view, with the cursor and
+/// the table of contents where they were, and takes the undo history back.
+/// The scripts that are allowed run again in the new page. A document whose
+/// page does not give it is left as it is.
+fn scrub(app: &AppHandle, tab_id: &str) {
+    let Some(page) = window_of(app, tab_id) else {
+        return;
+    };
+    let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
+    let evaluate = |code: &str| {
+        crate::web_contents::execute_javascript_within(
+            &page,
+            web_contents.inner(),
+            code,
+            Some(CONTENT_LIMIT),
+        )
+    };
+    let _ = evaluate("window.__flushOpenFiles?.()");
+    let Ok(held) = evaluate(DOCUMENT_TO_KEEP) else {
+        return;
+    };
+    let Some(content) = held["content"].as_str() else {
+        return;
+    };
+    let Some(document) = with(app, |documents| documents.get(tab_id).cloned()) else {
+        return;
+    };
+    let history = held["history"]
+        .is_object()
+        .then(|| held["history"].to_string());
+    load_in_new_page(
+        app,
+        &document,
+        page.clone(),
+        content,
+        held["unsaved"] == true,
+        history.as_deref(),
+    );
+}
+
+/// Reloads a document's page, bypassing the cache, and loads content into
+/// the new page as the document, in the document's view, with the cursor
+/// and the table of contents where they were, with unsaved changes or
+/// none, and with an undo history, as JSON, or an empty one. The Edit Style
+/// window is closed.
+fn load_in_new_page(
+    app: &AppHandle,
+    document: &Document,
+    page: tauri::WebviewWindow,
+    content: &str,
+    unsaved: bool,
+    history: Option<&str>,
+) {
     let (sender, loaded) = channel();
     *RELOADING.lock().expect("reloading lock") = Some((document.window.clone(), sender));
     crate::style_editor::close(app);
+    let reloaded = page.clone();
     on_main(app, move |_| {
-        crate::webview_settings::reload_ignoring_cache(&page);
+        crate::webview_settings::reload_ignoring_cache(&reloaded);
     });
     if loaded.recv_timeout(RELOAD_LIMIT).is_ok() && wait_until_ready(app, &document.window) {
         set_file(app, &document.tab_id, document.file_path.clone(), false);
@@ -450,11 +518,27 @@ fn reload(app: &AppHandle) {
             app,
             &document.tab_id,
             document.file_path.as_deref(),
-            &content,
+            content,
             &document.position["cursorPath"],
             &document.position["tocHeadingPath"],
             document.view_mode.clone(),
         );
+        let web_contents = app.state::<crate::ipc_handler::WebContentsState>();
+        let evaluate = |code: &str| {
+            let _ = crate::web_contents::execute_javascript_within(
+                &page,
+                web_contents.inner(),
+                code,
+                Some(CONTENT_LIMIT),
+            );
+        };
+        if let Some(history) = history {
+            evaluate(&format!("window.__keepUndoHistory({history})"));
+        }
+        if unsaved {
+            evaluate("window.editorAPI.setUnsavedChanges(true)");
+            set_file(app, &document.tab_id, document.file_path.clone(), true);
+        }
     }
     *RELOADING.lock().expect("reloading lock") = None;
     ask(
@@ -1039,7 +1123,8 @@ pub fn document_changed(document: Value, window: tauri::WebviewWindow, app: AppH
 }
 
 /// Fills the tab bar's tabs and the View menu's file list from the
-/// documents, has the top row show the active document's view, rebuilds the
+/// documents, has the top row show the active document's view and whether
+/// it has scripts, rebuilds the
 /// menu, writes the `openFiles` setting, unless no document has a file,
 /// which leaves a saved session to restore, watches the documents' files
 /// for changes made outside the app, and keeps an open Edit Style window on
@@ -1083,6 +1168,7 @@ pub fn refresh(app: &AppHandle) {
     crate::file_manager::watch_files(app, &files);
     crate::app_bars::set_tabs(app, tabs);
     crate::app_bars::set_view_mode(app, view.as_deref());
+    crate::scripts::show_in_top_row(app);
     app.state::<crate::menu_builder::MenuState>()
         .lock()
         .expect("menu lock")

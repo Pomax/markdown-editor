@@ -144,6 +144,10 @@ Why should you not be able to embed audio or video elements in your document? It
 
 If it's a regular HTML element, odds are "yeah that should work fine", the spec [has a list of elements that'll work](https://github.github.com/gfm/#html-blocks) and if they don't, that's a bug in the editor.
 
+#### What about scripts?
+
+A document can load scripts with `<script src="...">`, and none of them run until you say so. Open a document that uses scripts and you get asked, per script, whether to never allow it for this document, not allow it this time, allow it this time, or always allow it for this document. "This time" lasts until you close the app, the other two are remembered for that document. The "Allow Scripts" button next to "Edit Style" shows every script the document uses, with the option you picked. Stop allowing a script that's already running and the document gets rerun without it.
+
 #### What about custom elements?
 
 Still working on it. I need them myself, because [I kinda use them a lot](https://pomax.github.io/bezierinfo), so I don't expect those to stay missing for very long. Those need scripts to work, which requires a rewrite to properly isolate documents from each other so scripts in one doc don't affect content in another document.

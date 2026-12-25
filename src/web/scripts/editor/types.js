@@ -366,6 +366,11 @@ export class AppData {
    * was not on screen, until the page is shown.
    */
   changedWhileHidden = false;
+  /**
+   * Whether the user is still to be asked about the scripts of a document
+   * that was loaded while the page was not on screen.
+   */
+  scriptsUnasked = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   changedNoticeTimer;
 }

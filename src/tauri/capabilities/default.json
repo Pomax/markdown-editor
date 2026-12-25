@@ -45,6 +45,9 @@
     "allow-style-editor-open",
     "allow-style-editor-load",
     "allow-style-editor-close",
+    "allow-scripts-permissions",
+    "allow-scripts-decide",
+    "allow-scripts-scrub",
     "allow-mermaid-draw"
   ]
 }

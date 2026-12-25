@@ -85,6 +85,7 @@ export class MenuHandler extends MenuHandlerData {
         this.handlePreferences();
         break;
       case `view:toggle`:
+      case `scripts:show`:
       case `file:changed`:
         document.dispatchEvent(new CustomEvent(action));
         break;

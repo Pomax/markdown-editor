@@ -98,6 +98,9 @@ class App extends AppData {
     });
     document.addEventListener(`style:closed`, () => this.shownLayer?.styleEditor.closed());
 
+    // The app's Allow Scripts button shows the document's scripts
+    document.addEventListener(`scripts:show`, () => this.shownLayer?.scripts.show());
+
     // The app's view switch and the view shortcut switch the view
     document.addEventListener(`view:toggle`, () => this.toggleViewMode());
 
@@ -385,7 +388,9 @@ class App extends AppData {
    * `document:open`: loads content into the document, from a file or none,
    * in the view given, with the cursor at the cursor path given, if any,
    * and the block it is in at the top of the view, and with the table of
-   * contents at the heading path given, if any.
+   * contents at the heading path given, if any. The document's allowed
+   * scripts are run, and the user is asked about those nothing was chosen
+   * for, now when the page is on screen and otherwise once it is shown.
    * @param {DocumentRequest} detail
    */
   async openDocument({ filePath, content, cursorPath, tocHeadingPath, viewMode }) {
@@ -415,6 +420,8 @@ class App extends AppData {
     }
     editor.updateWindowTitle();
     this.reportDocument();
+    this.scriptsUnasked = !this.shown;
+    layer.scripts.refresh({ ask: this.shown });
   }
 
   /**
@@ -439,9 +446,10 @@ class App extends AppData {
   /**
    * `document:shown`: the page has been shown. It takes the search bar's
    * state of the document shown before, puts the keyboard focus and the
-   * selection back in the editor once the page has been drawn, and shows
-   * the notice that the document's file was changed outside the app when it
-   * was while the page was not on screen.
+   * selection back in the editor once the page has been drawn, shows the
+   * notice that the document's file was changed outside the app when it
+   * was while the page was not on screen, and asks about the document's
+   * scripts when it was loaded while the page was not on screen.
    * @param {DocumentRequest} detail
    */
   shownDocument({ search }) {
@@ -451,6 +459,10 @@ class App extends AppData {
     if (this.changedWhileHidden) {
       this.changedWhileHidden = false;
       this.showChangedNotice();
+    }
+    if (this.scriptsUnasked) {
+      this.scriptsUnasked = false;
+      this.shownLayer?.scripts.refresh({ ask: true });
     }
     this.scheduleReport();
   }
@@ -566,6 +578,30 @@ class App extends AppData {
         empty: editor.getMarkdown().trim() === ``,
         unsaved: editor.hasUnsavedChanges,
       };
+    };
+
+    // Expose the document as it is, undo history included, and a way to
+    // put that history back, which the backend uses to move the document
+    // into a new page without the scripts that ran in this one.
+    /** @type {any} */ (window).__documentToKeep = () => {
+      const editor = this.editor;
+      if (!editor) return null;
+      return {
+        content: editor.getMarkdown(),
+        unsaved: editor.hasUnsavedChanges,
+        history: {
+          undo: editor.undoManager.undoStack,
+          redo: editor.undoManager.redoStack,
+        },
+      };
+    };
+    /** @type {any} */ (window).__keepUndoHistory = (
+      /** @type {{ undo: Change[], redo: Change[] }} */ history,
+    ) => {
+      const manager = this.editor?.undoManager;
+      if (!manager) return;
+      manager.undoStack = history.undo;
+      manager.redoStack = history.redo;
     };
 
     // Expose file path and cursor info as globals so integration tests
