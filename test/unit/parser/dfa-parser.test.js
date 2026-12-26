@@ -334,14 +334,13 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.children.length, 1);
       assert.strictEqual(tree.children[0].type, `code-block`);
       assert.strictEqual(tree.children[0].content, `code`);
-      assert.strictEqual(tree.children[0].attributes.fenceCount, 4);
     });
 
     it(`should parse a four-backtick fence with language`, async () => {
       const tree = await parser.parse(`\`\`\`\`js\ncode\n\`\`\`\``);
       assert.strictEqual(tree.children[0].type, `code-block`);
       assert.strictEqual(tree.children[0].attributes.language, `js`);
-      assert.strictEqual(tree.children[0].attributes.fenceCount, 4);
+      assert.strictEqual(tree.children[0].content, `code`);
     });
 
     it(`should treat three backticks inside a four-backtick fence as literal text`, async () => {
@@ -371,16 +370,22 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.children[0].type, `paragraph`);
     });
 
-    it(`should round-trip a four-backtick code block`, async () => {
-      const md = `\`\`\`\`\ncode with \`\`\` inside\n\`\`\`\``;
+    it(`should round-trip a four-backtick code block whose content has a line of three backticks`, async () => {
+      const md = `\`\`\`\`\n\`\`\`\ncode\n\`\`\`\n\`\`\`\``;
       const tree = await parser.parse(md);
+      assert.strictEqual(tree.children[0].attributes.fenceCount, 4);
       assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
-    it(`should round-trip a six-backtick code block`, async () => {
-      const md = `\`\`\`\`\`\`\n\`\`\`\`\` inside\n\`\`\`\`\`\``;
-      const tree = await parser.parse(md);
-      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
+    it(`should write a four-backtick code block with fences of three when no line of its content ends in backticks`, async () => {
+      const tree = await parser.parse(`\`\`\`\`\ncode with \`\`\` inside\n\`\`\`\``);
+      assert.strictEqual(tree.children[0].attributes.fenceCount, 3);
+      assert.strictEqual(tree.toMarkdown(), `\`\`\`\ncode with \`\`\` inside\n\`\`\`\n`);
+    });
+
+    it(`should write a six-backtick code block with fences of three when no line of its content ends in backticks`, async () => {
+      const tree = await parser.parse(`\`\`\`\`\`\`\n\`\`\`\`\` inside\n\`\`\`\`\`\``);
+      assert.strictEqual(tree.toMarkdown(), `\`\`\`\n\`\`\`\`\` inside\n\`\`\`\n`);
     });
 
     it(`should parse text after a closed four-backtick fence`, async () => {
@@ -397,10 +402,10 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.children.length, 3);
       assert.strictEqual(tree.children[0].type, `paragraph`);
       assert.strictEqual(tree.children[1].type, `code-block`);
-      assert.strictEqual(tree.children[1].attributes.fenceCount, 4);
       assert.strictEqual(tree.children[1].content, `code with \`\`\` in it\nand more \`\`\` here`);
       assert.strictEqual(tree.children[2].type, `paragraph`);
-      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
+      // No line of the content ends in backticks, so it is written with fences of three.
+      assert.strictEqual(tree.toMarkdown(), `${md.replaceAll(`\`\`\`\`\n`, `\`\`\`\n`)}\n`);
     });
 
     it(`a ten-backtick fence keeps nine backticks inside it as literal text`, async () => {
@@ -409,10 +414,11 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.children.length, 3);
       assert.strictEqual(tree.children[0].type, `paragraph`);
       assert.strictEqual(tree.children[1].type, `code-block`);
-      assert.strictEqual(tree.children[1].attributes.fenceCount, 10);
       assert.strictEqual(tree.children[1].content, `This is code, with \`\`\`\`\`\`\`\`\` in it`);
       assert.strictEqual(tree.children[2].type, `paragraph`);
-      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
+      // No line of the content ends in backticks, so it is written with fences of three.
+      const tenBackticks = `\``.repeat(10);
+      assert.strictEqual(tree.toMarkdown(), `${md.replaceAll(`${tenBackticks}\n`, `\`\`\`\n`)}\n`);
     });
   });
 
