@@ -300,7 +300,6 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.children.length, 1);
       assert.strictEqual(tree.children[0].type, `code-block`);
       assert.strictEqual(tree.children[0].content, `code here`);
-      assert.strictEqual(tree.children[0].attributes.fenceCount, 3);
     });
 
     it(`should parse a code block with language`, async () => {
@@ -355,7 +354,6 @@ describe(`DFAParser`, () => {
       assert.strictEqual(tree.children.length, 1);
       assert.strictEqual(tree.children[0].type, `code-block`);
       assert.strictEqual(tree.children[0].content, `\`\`\`\n\`\`\`\`\nstill code`);
-      assert.strictEqual(tree.children[0].attributes.fenceCount, 5);
     });
 
     it(`should not treat backticks at EOF as a code fence`, async () => {
@@ -373,13 +371,13 @@ describe(`DFAParser`, () => {
     it(`should round-trip a four-backtick code block whose content has a line of three backticks`, async () => {
       const md = `\`\`\`\`\n\`\`\`\ncode\n\`\`\`\n\`\`\`\``;
       const tree = await parser.parse(md);
-      assert.strictEqual(tree.children[0].attributes.fenceCount, 4);
+      assert.strictEqual(tree.children[0].fenceCount, 4);
       assert.strictEqual(tree.toMarkdown(), `${md}\n`);
     });
 
     it(`should write a four-backtick code block with fences of three when no line of its content ends in backticks`, async () => {
       const tree = await parser.parse(`\`\`\`\`\ncode with \`\`\` inside\n\`\`\`\``);
-      assert.strictEqual(tree.children[0].attributes.fenceCount, 3);
+      assert.strictEqual(tree.children[0].fenceCount, 3);
       assert.strictEqual(tree.toMarkdown(), `\`\`\`\ncode with \`\`\` inside\n\`\`\`\n`);
     });
 

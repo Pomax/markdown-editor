@@ -220,7 +220,7 @@ export class ClipboardHandler extends ClipboardHandlerData {
           .join(`\n`);
       case `code-block`: {
         const lang = node.attributes.language || ``;
-        const fence = `\``.repeat(node.attributes.fenceCount || 3);
+        const fence = `\``.repeat(node.fenceCount);
         return `${fence}${lang}\n${content}\n${fence}`;
       }
       case `list-item`: {

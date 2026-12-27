@@ -58,8 +58,7 @@ export async function handleBackspace(ops) {
     const left = node.content.substring(0, ops.editor.syntaxTree.treeCursor.offset - 1);
     const right = node.content.substring(ops.editor.syntaxTree.treeCursor.offset);
     const newContent = left + right;
-    const oldType = node.type;
-    const oldPrefixLen = ops.editor.getPrefixLength(node.type, node.attributes);
+    const oldPrefixLen = ops.editor.getPrefixLength(node);
 
     // Code-block content is raw code — skip re-parsing.
     if (node.isRawBlock()) {
@@ -97,7 +96,7 @@ export async function handleBackspace(ops) {
     // Backspace removes one character before the cursor, so the
     // absolute position moves back by one (left is already trimmed).
     const absPos = oldPrefixLen + left.length;
-    const newPrefixLen = ops.editor.getPrefixLength(node.type, node.attributes);
+    const newPrefixLen = ops.editor.getPrefixLength(node);
     ops.editor.syntaxTree.treeCursor = {
       nodeId: node.id,
       offset: Math.max(0, absPos - newPrefixLen),

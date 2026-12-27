@@ -152,7 +152,7 @@ function markdownToQuoteBodyOffset(quote, markdownOffset) {
  * @param {SyntaxTree} tree
  * @param {TreeCursor} cursor
  * @param {(type: string, content: string, attrs: NodeAttributes) => string} buildMarkdownLine
- * @param {(type: string, attrs?: NodeAttributes) => number} getPrefixLength
+ * @param {(node: SyntaxNode) => number} getPrefixLength
  * @returns {number} Absolute offset, or -1 if the node was not found.
  */
 export function cursorToAbsoluteOffset(tree, cursor, buildMarkdownLine, getPrefixLength) {
@@ -191,7 +191,7 @@ export function cursorToAbsoluteOffset(tree, cursor, buildMarkdownLine, getPrefi
           // Cursor is inside the syntax prefix (source view).
           return pos + cursor.prefixOffset;
         } else {
-          const prefix = getPrefixLength(node.type, node.attributes);
+          const prefix = getPrefixLength(node);
           return pos + prefix + node.markdownOffset(contentOffsetOf(node, cursor));
         }
       }
@@ -259,7 +259,7 @@ export function cursorToAbsoluteOffset(tree, cursor, buildMarkdownLine, getPrefi
  *
  * @param {SyntaxTree} tree
  * @param {number} absoluteOffset
- * @param {(type: string, attrs?: NodeAttributes) => number} getPrefixLength
+ * @param {(node: SyntaxNode) => number} getPrefixLength
  * @returns {TreeCursor | undefined} The cursor, or undefined if offset is out of range.
  */
 export function absoluteOffsetToCursor(tree, absoluteOffset, getPrefixLength) {
@@ -346,7 +346,7 @@ export function absoluteOffsetToCursor(tree, absoluteOffset, getPrefixLength) {
         }
 
         // Leaf node — the offset falls within this node's content.
-        const prefix = getPrefixLength(node.type, node.attributes);
+        const prefix = getPrefixLength(node);
         if (absoluteOffset - pos < prefix) {
           // Cursor is inside the syntax prefix (source view).
           return {

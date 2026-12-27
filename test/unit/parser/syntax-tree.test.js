@@ -122,7 +122,7 @@ describe(`toHTML`, () => {
 
   it(`should write a code block as what the code serializer makes of it`, () => {
     const code = new SyntaxNode(`code-block`, `let a = 1;`);
-    code.attributes = { language: `js`, fenceCount: 3 };
+    code.attributes = { language: `js` };
     assert.strictEqual(htmlOf([code]), `<pre><code>[code js:let a = 1;]</code></pre>`);
   });
 
@@ -132,7 +132,7 @@ describe(`toHTML`, () => {
 
   it(`should write a mermaid code block as what the chart serializer makes of it`, () => {
     const chart = new SyntaxNode(`code-block`, `graph TD`);
-    chart.attributes = { language: `mermaid`, fenceCount: 3 };
+    chart.attributes = { language: `mermaid` };
     assert.strictEqual(htmlOf([chart]), `<svg>[chart graph TD]</svg>`);
   });
 
@@ -282,7 +282,7 @@ describe(`SyntaxNode`, () => {
 
     it(`should convert code-block to markdown`, () => {
       const node = new SyntaxNode(`code-block`, `const x = 1;`);
-      node.attributes = { language: `javascript`, fenceCount: 3 };
+      node.attributes = { language: `javascript` };
       const expected = `\`\`\`javascript\nconst x = 1;\n\`\`\``;
       assert.strictEqual(node.toMarkdown(), expected);
     });
@@ -294,7 +294,6 @@ describe(`SyntaxNode`, () => {
       );
       node.attributes = { language: `` };
       assert.strictEqual(node.fenceCount, 3);
-      assert.strictEqual(node.attributes.fenceCount, 3);
       assert.strictEqual(
         node.toMarkdown(),
         `\`\`\`\n\`\`\` nested\n\`\`\`\` not at the end\n\`code\` too\n\`\`\``,
@@ -306,7 +305,6 @@ describe(`SyntaxNode`, () => {
       node.attributes = { language: `` };
       node.content = `outer\n\`\`\`js\ninner\n\`\`\``;
       assert.strictEqual(node.fenceCount, 4);
-      assert.strictEqual(node.attributes.fenceCount, 4);
       assert.strictEqual(node.toMarkdown(), `\`\`\`\`\nouter\n\`\`\`js\ninner\n\`\`\`\n\`\`\`\``);
 
       // Parsed again from its markdown, it is the same one code block.
@@ -330,17 +328,6 @@ describe(`SyntaxNode`, () => {
       node.content = `outer`;
       assert.strictEqual(node.fenceCount, 3);
       assert.strictEqual(node.toMarkdown(), `\`\`\`\nouter\n\`\`\``);
-    });
-
-    it(`should drop a fenceCount given in a node's attributes, and give none to a node that is not a code-block`, () => {
-      const code = new SyntaxNode(`code-block`, `code`);
-      code.attributes = { language: ``, fenceCount: 7 };
-      assert.strictEqual(code.attributes.fenceCount, 3);
-      assert.deepStrictEqual(Object.keys(code.attributes), [`language`]);
-
-      const paragraph = new SyntaxNode(`paragraph`, `text \`\`\``);
-      assert.strictEqual(paragraph.fenceCount, undefined);
-      assert.strictEqual(paragraph.attributes.fenceCount, undefined);
     });
 
     it(`should convert unordered list-item to markdown`, () => {

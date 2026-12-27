@@ -36,9 +36,7 @@ export function separatorBetween(previous, next) {
 }
 
 /**
- * Backticks that end a line: one or more of them with nothing after them
- * on the line but spaces, tabs or a carriage return. The backticks are the
- * first group.
+ * Backticks at the end of a line, with only whitespace after them.
  * @type {RegExp}
  */
 const BACKTICKS_AT_LINE_END = /(`+)[ \t\r]*$/gm;
@@ -100,11 +98,9 @@ export class SyntaxNode {
     this.children = [];
 
     /**
-     * Additional attributes for the node (backing field for the
-     * `attributes` accessor).
+     * Additional attributes for the node.
      * @type {NodeAttributes}
      */
-    this.__attributes = {};
     this.attributes = {};
 
     /**
@@ -152,44 +148,13 @@ export class SyntaxNode {
     }
   }
 
-  /** @returns {NodeAttributes} */
-  get attributes() {
-    return this.__attributes;
-  }
-
   /**
-   * Sets the node's attributes. Their `fenceCount` is not a stored value:
-   * every read of it gives this node's `fenceCount` at that moment, and a
-   * `fenceCount` in the attributes given here is dropped.
-   * @param {NodeAttributes} attributes
-   */
-  set attributes(attributes) {
-    Object.defineProperty(attributes, `fenceCount`, {
-      get: () => this.fenceCount,
-      enumerable: false,
-      configurable: true,
-    });
-    this.__attributes = attributes;
-  }
-
-  /**
-   * How many backticks each fence of this code block has, worked out from
-   * its content on every read, and undefined for any other node.
-   *
-   * A line of the content that ends in as many backticks as the fences
-   * have closes the block when the markdown is parsed, and the rest of the
-   * content lands outside it. Other markdown readers close the block on a
-   * line that ends in more backticks too. The closing fence of a code
-   * block pasted into this one is such a line.
-   *
-   * So the fences have one backtick more than the most that any line of
-   * the content ends in, and never fewer than three: content with a
-   * three-backtick fence in it has fences of four, and fences of three
-   * again once that fence is removed from it.
-   * @returns {number | undefined}
+   * The fence length this node needs as a code block: one backtick more
+   * than the longest run of backticks that ends a line of its content,
+   * since such a line would close the block, and at least three.
+   * @returns {number}
    */
   get fenceCount() {
-    if (this.type !== `code-block`) return undefined;
     let mostBackticksAtLineEnd = 0;
     for (const [, backticks] of this.__content.matchAll(BACKTICKS_AT_LINE_END)) {
       mostBackticksAtLineEnd = Math.max(mostBackticksAtLineEnd, backticks.length);
@@ -389,7 +354,7 @@ export class SyntaxNode {
         return SyntaxNode.quoteMarkdown(SyntaxNode.blocksToMarkdown(this.children));
       case `code-block`: {
         const lang = this.attributes.language || ``;
-        const fence = `\``.repeat(this.attributes.fenceCount || 3);
+        const fence = `\``.repeat(this.fenceCount);
         return `${fence}${lang}\n${this.content}\n${fence}`;
       }
       case `math-block`:

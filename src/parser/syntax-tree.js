@@ -450,9 +450,7 @@ export class SyntaxTree {
         };
         break;
       case `code-block`:
-        if (!node.attributes.language) {
-          node.attributes = { language: `` };
-        }
+        node.attributes = { language: node.attributes.language || `` };
         break;
       default:
         node.attributes = {};

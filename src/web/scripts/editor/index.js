@@ -782,14 +782,14 @@ export class Editor extends EditorData {
   }
 
   /**
-   * Returns the character length of the syntax prefix for a given node type.
+   * Returns the character length of a node's syntax prefix.
    * E.g. heading1 → 2 (`# `), heading2 → 3 (`## `), paragraph → 0.
    *
-   * @param {string} type
-   * @param {NodeAttributes} [attributes]
+   * @param {SyntaxNode} node
    * @returns {number}
    */
-  getPrefixLength(type, attributes) {
+  getPrefixLength(node) {
+    const { type, attributes } = node;
     switch (type) {
       case `heading1`:
         return 2;
@@ -804,16 +804,15 @@ export class Editor extends EditorData {
       case `heading6`:
         return 7;
       case `list-item`: {
-        const indent = `  `.repeat(attributes?.indent || 0);
-        const marker = attributes?.ordered ? `1. ` : `- `;
-        const checkbox = typeof attributes?.checked === `boolean` ? `[ ] ` : ``;
+        const indent = `  `.repeat(attributes.indent || 0);
+        const marker = attributes.ordered ? `1. ` : `- `;
+        const checkbox = typeof attributes.checked === `boolean` ? `[ ] ` : ``;
         return indent.length + marker.length + checkbox.length;
       }
       case `code-block`: {
-        const ticks = `\``.repeat(attributes?.fenceCount || 3);
-        const lang = attributes?.language || ``;
+        const lang = attributes.language || ``;
         // Opening fence line: ```lang\n
-        return ticks.length + lang.length + 1;
+        return node.fenceCount + lang.length + 1;
       }
       case `math-block`:
         // Opening line: \[\n

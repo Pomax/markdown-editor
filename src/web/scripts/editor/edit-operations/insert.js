@@ -59,7 +59,7 @@ export async function insertTextAtCursor(ops, text) {
   }
 
   const oldType = node.type;
-  const oldPrefixLen = ops.editor.getPrefixLength(node.type, node.attributes);
+  const oldPrefixLen = ops.editor.getPrefixLength(node);
 
   // Insert the text into the node's content at the cursor offset
   const left = node.content.substring(0, ops.editor.syntaxTree.treeCursor.offset);
@@ -85,10 +85,9 @@ export async function insertTextAtCursor(ops, text) {
   // Normalize Windows \r\n to \n before checking.
   const normalizedText = text.replace(/\r\n/g, `\n`).replace(/\r/g, `\n`);
   if (normalizedText.includes(`\n`)) {
-    const prefixLen = ops.editor.getPrefixLength(oldType, node.attributes);
     const mdPrefix = ops.editor
       .buildMarkdownLine(oldType, ``, node.attributes)
-      .substring(0, prefixLen);
+      .substring(0, oldPrefixLen);
     const normalizedContent = left + normalizedText + right;
     const combined = mdPrefix + normalizedContent;
 
@@ -183,7 +182,7 @@ export async function insertTextAtCursor(ops, text) {
   // Compute cursor position: the absolute position in the full
   // markdown line advances by the inserted text length.
   const absPos = oldPrefixLen + left.length + text.length;
-  const newPrefixLen = ops.editor.getPrefixLength(node.type, node.attributes);
+  const newPrefixLen = ops.editor.getPrefixLength(node);
   ops.editor.syntaxTree.treeCursor = {
     nodeId: node.id,
     offset: Math.max(0, absPos - newPrefixLen),
