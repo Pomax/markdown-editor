@@ -56,14 +56,14 @@ export function readmeWithVersion(readme, version) {
 }
 
 /**
- * Whether a RELEASE_LOG.md has a `## v<version>` section for the given
- * version.
+ * Whether a RELEASE_LOG.md has a `#* v<version>` line for the given
+ * version, with any count of `#`.
  * @param {string} log
  * @param {string} version
  * @returns {boolean}
  */
 export function releaseLogHasVersion(log, version) {
-  return log.split(`\n`).includes(`## v${version}`);
+  return log.split(`\n`).some((line) => line.match(/^#* (.*)$/)?.[1] === `v${version}`);
 }
 
 /**
@@ -74,7 +74,7 @@ function syncVersion() {
   const version = process.env.npm_new_version ?? ``;
   const releaseLog = readFileSync(join(root, `RELEASE_LOG.md`), `utf-8`);
   if (!releaseLogHasVersion(releaseLog, version)) {
-    console.error(`RELEASE_LOG.md has no "## v${version}" section yet.\n`);
+    console.error(`RELEASE_LOG.md has no "v${version}" heading yet.\n`);
     process.exit(1);
   }
   const manifest = join(root, `Cargo.toml`);

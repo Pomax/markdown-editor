@@ -3,6 +3,7 @@
  *
  * Verifies that:
  * - A link in writing mode shows the pointer
+ * - A link in writing mode has its URL as its title
  * - Clicking a link in writing mode does NOT navigate away
  * - Clicking a link opens the link edit modal pre-filled
  * - Editing the link via the modal updates the parse tree
@@ -248,6 +249,15 @@ test(`a link in writing mode shows the pointer`, async () => {
   await loadContent(page, LINK_MD);
   await setWritingView(page);
   await expect(shown(`[data-node-id].md-paragraph a`)).toHaveCSS(`cursor`, `pointer`);
+});
+
+test(`a link in writing mode has its URL as its title`, async () => {
+  await loadContent(page, LINK_MD);
+  await setWritingView(page);
+  await expect(shown(`[data-node-id].md-paragraph a`)).toHaveAttribute(
+    `title`,
+    `https://example.com`,
+  );
 });
 
 test.describe(`Ctrl-click, or Cmd-click on macOS, on a link`, () => {

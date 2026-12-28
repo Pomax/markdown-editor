@@ -129,6 +129,7 @@ function renderSyntaxNodeChildren(editor, children, container) {
         const a = document.createElement(`a`);
         a.dataset.nodeId = child.id;
         a.href = child.attributes.href ?? ``;
+        a.title = child.attributes.href ?? ``;
         renderSyntaxNodeChildren(editor, child.children, a);
         container.appendChild(a);
         container.appendChild(document.createTextNode(``));
@@ -220,6 +221,7 @@ function appendSegments(editor, segments, container) {
       case `link`: {
         const a = document.createElement(`a`);
         a.href = seg.href ?? ``;
+        a.title = seg.href ?? ``;
         appendSegments(editor, seg.children ?? [], a);
         container.appendChild(a);
         container.appendChild(document.createTextNode(``));

@@ -76,8 +76,15 @@ describe(`sync-version`, () => {
     assert.strictEqual(releaseLogHasVersion(log, `3.0.0`), true);
   });
 
+  it(`finds the release log's section for a version with any count of #`, () => {
+    const log = `# v3.0.0\n\n### v4.0.0\n\n######## v2.0.0\n`;
+    assert.strictEqual(releaseLogHasVersion(log, `4.0.0`), true);
+    assert.strictEqual(releaseLogHasVersion(log, `3.0.0`), true);
+    assert.strictEqual(releaseLogHasVersion(log, `2.0.0`), true);
+  });
+
   it(`finds no release log section for a version it does not have`, () => {
-    const log = `# Release Log\n\n## v3.1.0\n\nFixes since v3.0.0.\n\n### v3.2.0\n`;
+    const log = `# Release Log\n\n## v3.1.0\n\nFixes since v3.0.0.\n\nv3.2.0\n`;
     assert.strictEqual(releaseLogHasVersion(log, `3.2.0`), false);
     assert.strictEqual(releaseLogHasVersion(log, `3.0.0`), false);
     assert.strictEqual(releaseLogHasVersion(log, `3.1`), false);
