@@ -5,7 +5,7 @@
 ### v4.0.0
 
 - **major overhaul**: each document is now its own window, which means...
-- **script support**: `<script>` is now supported, which of course includes custom element.
+- **script support**: `<script>` is now supported, which of course includes custom elements.
 - **file change notice**: if you (or someone/something) edit(s) a file that's open in the  editor, you'll get a notice about that. You can either reload the doc (and lose your changes, because I'm not adding three way diffing ...for now?) or ignore it and just save over it. How dare someone be editing your files?
 - **open links**: you can now control/command click links to open them in your browser.
 - **maintenance**: a bunch of bugs were found, and fixed, if you find new bugs please let me know.
@@ -28,7 +28,7 @@
 ### v3.5.0
 
 - **Charts!**: mermaid support via mermaid.js
-- **Editing control**: you gett incremental "select all" behaviour rather than just "immediately select the entire document no matter how big it is".
+- **Editing control**: you get incremental "select all" behaviour rather than just "immediately select the entire document no matter how big it is".
 - **MacOS**:
   - force-disable typing autosuggestion - you know what you wanted to type.
   - The app did not register as a markdown editor so open-with/double click in finder did not work.
@@ -59,7 +59,7 @@
 
 ### v3.2.0
 
-- **Now with ath**: LaTeX math support (blocks only for now)
+- **Now with math**: LaTeX math support (blocks only for now)
 - **Customization**: the floating button bar that can be docked top/right/bottom/left or even just disabled
 
 ### v3.1.0
@@ -69,7 +69,7 @@
 ### v3.0.0
 
 - **Now using Tauri**: this is a port from Electron (Node.js) to Tauri (Rust + native webview) which turns the app from an idiotic 300MB into something around five. Not five hundred, just five.
-- **Release streamlining**: At the same time, the releases are now simply the application, without the OS or version baked into the file name. Windows users get an .exe, MacOS users get a .dmg, and Linux users get a .deb file because the release CI builds it on Ubunutu. If you are on a different platform, you'll want to compile it yourself: see the [README.md](./README.md) for instructions on that.
+- **Release streamlining**: At the same time, the releases are now simply the application, without the OS or version baked into the file name. Windows users get an .exe, MacOS users get a .dmg, and Linux users get a .deb file because the release CI builds it on Ubuntu. If you are on a different platform, you'll want to compile it yourself: see the [README.md](./README.md) for instructions on that.
 
 ## v2.x
 
@@ -167,7 +167,7 @@
 - **Click-outside-to-defocus**: Clicking outside the editor in focused view clears the cursor and hides all markdown syntax, showing a clean preview of the document.
 - **Trailing paragraph invariant**: Documents ending in an HTML container block automatically get an empty trailing paragraph so the user can always add content after it.
 - **Session restore**: Previously open files are remembered across sessions and reopened on launch.
-- **Toolbar and TOC mousedown guards**: Clicking toolbar buttons and TOC links no longer causes a momentary editor defocus, preventing cursor loss during interactions.
+- **Toolbar and TOC mouse-down guards**: Clicking toolbar buttons and TOC links no longer causes a momentary editor defocus, preventing cursor loss during interactions.
 - **Startup focus**: Loading a document now gives the editor DOM focus immediately, so the first element is properly editable without requiring a click.
 - **Backspace/delete at HTML block boundaries**: Backspace at the start of a node after an HTML block and delete at the end of a node before an HTML block are handled correctly in both view modes.
 - **Preferences**: New content setting to control whether `<details>` blocks start open or closed.

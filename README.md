@@ -19,12 +19,12 @@ So this does what I need, which makes it better than any other markdown editor o
 This editor is released as a single executable. The current download links are:
 
 - For Windows: [Markdown-Editor.exe](https://github.com/Pomax/markdown-editor/releases/download/v4.0.0/Markdown-Editor.exe)
-- For MacOS: [Markdown-Editor.dmg](https://github.com/Pomax/markdown-editor/releases/download/v4.0.0/Markdown-Editor.dmg) (in traditional Apple nonsense, you'll need to hit up settings -> privacy and security -> open anyway if MacOS lies and pretends the .dmb is damaged. Apple is just _really fucking bad_ at operating systems)
+- For MacOS: [Markdown-Editor.dmg](https://github.com/Pomax/markdown-editor/releases/download/v4.0.0/Markdown-Editor.dmg) (in traditional Apple nonsense, you'll need to hit up settings -> privacy and security -> open anyway if MacOS lies and pretends the .dmg is damaged. Apple is just _really fucking bad_ at operating systems)
 - For (Debian/Ubuntu) Linux: [Markdown-Editor.deb](https://github.com/Pomax/markdown-editor/releases/download/v4.0.0/Markdown-Editor.deb)
 
 Previous versions can be found over on the [Releases](https://github.com/Pomax/markdown-editor/releases/latest) page.
 
-Alternatively, of course, you can just clone the repo, install all the dependencies, and then run the start script from the `scripts` directory.
+Alternatively, of course, you can just clone the repo, install all the dependencies, and then run the build and run scripts from the `scripts` directory.
 
 ## Running from source
 
@@ -85,7 +85,7 @@ The build will have placed the application in the `dist` folder, inside the plat
 
 And it should go without saying (but I'm saying it anyway) that you need to have run a build first if you're using the run script.
 
-## "Something's weird"
+## "Something's weird!"
 
 Yep, figured as much. Please file an issue, and one of three things will happen:
 
