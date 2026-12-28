@@ -1,5 +1,5 @@
 /**
- * @fileoverview Integration tests for Edit > Images > Gather.
+ * @fileoverview Integration tests for Utilities > Gather Images.
  *
  * Each test works in its own folders inside the test's output folder: an
  * unsaved document is asked to be saved first; an image outside the
@@ -71,20 +71,20 @@ async function messageSince(shown) {
 }
 
 /**
- * Chooses Edit > Images > Gather, confirming the gather.
+ * Chooses Utilities > Gather Images, confirming the gather.
  * @returns {Promise<number>} How many message boxes had been shown before.
  */
 async function gather() {
   const shown = (await app.messageBoxes()).length;
   await app.setMessageBoxResponse(1);
-  await app.menu.click([`Edit`, `Images`, `Gather`]);
+  await app.menu.click([`Utilities`, `Gather Images`]);
   return shown;
 }
 
 test(`asks to save an unsaved document first`, async () => {
   await loadContent(page, `![pic](pic.png)\n`);
   await app.setMessageBoxResponse(0);
-  await app.menu.click([`Edit`, `Images`, `Gather`]);
+  await app.menu.click([`Utilities`, `Gather Images`]);
 
   await expect.poll(() => lastMessage()).toBe(`Please save your document first`);
   const box = await lastMessageBox();

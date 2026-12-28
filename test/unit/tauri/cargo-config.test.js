@@ -81,9 +81,9 @@ describe(`Cargo configuration`, () => {
   it(`builds the release for size: stripped, link-time optimized, aborting on panic`, () => {
     const profile = cargo.match(/\[profile\.release\]\n((?:[^[\n].*\n)*)/)?.[1] ?? ``;
     assert.match(profile, /^strip = "symbols"$/m);
-    assert.match(profile, /^lto = true$/m);
+    assert.match(profile, /^lto = "fat"$/m);
     assert.match(profile, /^codegen-units = 1$/m);
-    assert.match(profile, /^opt-level = "s"$/m);
+    assert.match(profile, /^opt-level = "z"$/m);
     assert.match(profile, /^panic = "abort"$/m);
   });
 

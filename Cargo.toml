@@ -78,7 +78,7 @@ test-hooks = ["dep:objc2-app-kit", "dep:objc2-core-graphics", "dep:ashpd", "dep:
 
 [profile.release]
 strip = "symbols"
-lto = true
+lto = "fat"
 codegen-units = 1
-opt-level = "s"
+opt-level = "z"
 panic = "abort"

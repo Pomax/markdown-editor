@@ -892,6 +892,16 @@ export class SyntaxTree {
   }
 
   /**
+   * Has every node replace the HTML entities in its content with the
+   * characters they stand for.
+   */
+  convertHtmlEntities() {
+    for (const node of this.children) {
+      node.convertHtmlEntities();
+    }
+  }
+
+  /**
    * Returns the plain visible text of the entire document with all
    * formatting and syntax stripped.  Used by the search system for
    * writing-view matching.

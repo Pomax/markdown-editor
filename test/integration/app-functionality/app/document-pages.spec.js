@@ -203,7 +203,7 @@ for (const { name, open, selector } of [
   {
     name: `the word count dialog`,
     /** @param {import('../../tauri-app.js').TauriApp} app */
-    open: async (app) => app.menu.click([`File`, `Utilities`, `Word Count`]),
+    open: async (app) => app.menu.click([`Utilities`, `Word Count`]),
     selector: `dialog.word-count-dialog`,
   },
 ]) {

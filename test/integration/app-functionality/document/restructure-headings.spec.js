@@ -1,5 +1,5 @@
 /**
- * @fileoverview Integration tests for File > Restructure > Headings.
+ * @fileoverview Integration tests for Utilities > Restructure Headings.
  * Verifies that headings are promoted so that the top-most level becomes `#`.
  */
 
