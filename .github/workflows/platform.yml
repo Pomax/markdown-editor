@@ -1,7 +1,8 @@
 name: platform
 
-# Everything CI tests on one platform: the checks, and then each group of
-# specs in a job of its own. A platform waits for no other platform.
+# Everything CI tests on one platform, as one chain: the checks, and then
+# each group of specs in a job of its own, one after another. A platform
+# waits for no other platform.
 
 on:
   workflow_call:
@@ -48,13 +49,16 @@ jobs:
 
   # Each group of specs (a project in playwright.config.js) in a job of its
   # own, against the test app the checks job built: a group with a spec
-  # that fails is re-run alone.
+  # that fails is re-run alone. The groups run one after another, in the
+  # order they are listed, so a platform never runs more than one job at a
+  # time, and a group that fails does not stop the groups after it.
   specs:
     needs: checks
     name: ${{ matrix.group }}
     runs-on: ${{ inputs.os }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         group: [browser, app, app-menus, app-windows, app-tabs, document, toolbar, toolbar-formatting, toolbar-blocks, toolbar-bar, content, interaction, interaction-source, interaction-hotkeys, interaction-clicks]
     steps:
