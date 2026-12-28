@@ -23,6 +23,20 @@ const config = {
  */
 const SOLO_SPECS = [`**/app/search.spec.js`, `**/document/view-switching.spec.js`, `**/content/inline-image.spec.js`];
 
+/**
+ * The groups of related specs, by name. Each group is a project of its
+ * own, so that CI runs each group in a job of its own, with
+ * `--project <name>`, and a failure means running only that group again.
+ */
+const SPEC_GROUPS = {
+  browser: `**/test/browser/*.spec.js`,
+  app: `**/app-functionality/app/*.spec.js`,
+  document: `**/app-functionality/document/*.spec.js`,
+  toolbar: `**/app-functionality/toolbar/*.spec.js`,
+  content: `**/user-interaction/content/*.spec.js`,
+  interaction: `**/user-interaction/interaction/*.spec.js`,
+};
+
 if (CI_RUN) {
   Object.assign(config, {
     retries: 1,
@@ -49,6 +63,11 @@ export default defineConfig({
       testMatch: SOLO_SPECS,
       workers: 1,
     },
+    ...Object.entries(SPEC_GROUPS).map(([name, testMatch]) => ({
+      name,
+      use: { ...devices[`Desktop Firefox`] },
+      testMatch,
+    })),
   ],
   use: {
     trace: `on-first-retry`,
