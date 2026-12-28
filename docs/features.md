@@ -260,19 +260,23 @@ flowchart LR
 
 There are a few "things" that don't really fit a specific category...
 
-### Word counting.
+### Convert HTML entities
 
-There a little word count utility that shows you your document word count, as well as the word count if you ignore code blocks, because those two things are not the same kind of writing.
-
-### Heading restructuring.
-
-Ever written a document with an h2 and then you accidentally put an h4 under that instead of h3? Aside from being a silly mistake, that also breaks a susprising number of things that try to show or convert markdown, so having a way to restructure your headings so that there's never a gap is pretty useful.
+Unicode exists, you should use it... is what I would say if keyboards actually made typing things easy. Instead, HTML entities exist and they're a heck of a lot easier to type but, uh, what if we just add a little util that turns those into "the actual text they are"? Once you're done writing, just run an HTML entity replacement to get rid of all those "and semi-colon" things and just have normal, proper text.
 
 ### Image gathering.
 
 You're working on a document, you've dragged a million images into it, and then you realize they're all from random folders on your computer and you don't want to have to move all of those and update the links becaue are you fricken kidding me I don't need another day job?
 
 Click "gather images", and you're done, all images used in your document now live alongside your document in the same folder. Sure, you may still want to rename them but at least the most painful part's a one-click solution, and you renaming them is something you can do in the editor by just clicking an image and changing its filename. No need for "renaming in your file manager, then finding that entry in your document, then changing the string in source mode", just click, look at image, go "this should be called ...", as it should be.
+
+### Heading restructuring.
+
+Ever written a document with an h2 and then you accidentally put an h4 under that instead of h3? Aside from being a silly mistake, that also breaks a susprising number of things that try to show or convert markdown, so having a way to restructure your headings so that there's never a gap is pretty useful.
+
+### Word counting.
+
+There a little word count utility that shows you your document word count, as well as the word count if you ignore code blocks, because those two things are not the same kind of writing.
 
 ## Oh yeah, and you get dev tools.
 
