@@ -44,9 +44,21 @@ jobs:
           components: rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: npm ci --ignore-scripts && npm run postinstall && npm run lint && npm run test:unit && npm run test:rust
+      - run: npm run build:test-app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-app-${{ runner.os }}
+          path: |
+            target/test/debug/markdown-editor
+            target/test/debug/markdown-editor.exe
+            target/test/debug/*-runner
+            target/test/debug/*-runner.exe
+          if-no-files-found: error
+          retention-days: 1
 
   # Each group of specs (a project in playwright.config.js) in a job of its
-  # own, per platform: a group with a spec that fails is re-run alone.
+  # own, per platform, against the test app its platform's checks job
+  # built: a group with a spec that fails is re-run alone.
   specs:
     needs: checks
     name: ${{ matrix.group }} (${{ matrix.os }})
@@ -66,10 +78,6 @@ jobs:
           cache: npm
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb openbox
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: rustfmt
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - if: runner.os == 'Windows'
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: pwsh
@@ -80,7 +88,12 @@ jobs:
           displayplacer "id:$(displayplacer list | grep -m1 'Persistent screen id' | cut -d' ' -f4) res:1600x1200"
           displayplacer list | grep -m1 'Resolution:'
       - run: npm ci --ignore-scripts && npm run postinstall && npm run setup
-      - run: npm run build:test-app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: test-app-${{ runner.os }}
+          path: target/test/debug
+      - if: runner.os != 'Windows'
+        run: chmod +x target/test/debug/*
       - run: npx playwright test --project "$GROUP"
         shell: bash
         env:
