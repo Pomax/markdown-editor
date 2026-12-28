@@ -175,7 +175,10 @@ interface PageToBackendBridge {
     setSetting(key: string, value: any): Promise<{ success: boolean }>;
     browseForImage(): Promise<{ success: boolean; filePath?: string }>;
     browseForMedia(kind: 'video' | 'audio'): Promise<{ success: boolean; filePath?: string }>;
-    renameImage(oldPath: string, newName: string): Promise<{ success: boolean; newPath?: string; message?: string }>;
+    renameImage(src: string, newName: string, documentPath: string): Promise<{ success: boolean; newPath?: string; message?: string }>;
+    pasteImage(documentPath: string, fileName: string, bytes: number[]): Promise<{ success: boolean; message?: string }>;
+    pasteClipboardImage(documentPath: string, fileName: string): Promise<{ image: boolean; success: boolean; message?: string }>;
+    deleteImage(src: string, documentPath: string): Promise<{ success: boolean; message?: string }>;
     toRelativeImagePath(imagePath: string, documentPath: string): Promise<string>;
     setWindowMinimum(width: number, height: number, viewportWidth: number, viewportHeight: number): Promise<void>;
     getPathForFile(file: File): string;
@@ -188,7 +191,23 @@ interface PageToBackendBridge {
     openStyleEditor(css: string, id: number): Promise<void>;
     loadStyleEditor(css: string, id: number): Promise<void>;
     closeStyleEditor(): Promise<void>;
+    /** Gives the backend the `src` of each script the page's document has: whether the settings allow scripts, whether a choice can be kept for the document, and what was chosen for each script, in order. */
+    scriptPermissions(scripts: string[]): Promise<{ allowed: boolean; canKeep: boolean; choices: ScriptChoice[] }>;
+    /** Gives the backend the user's choice for a script of the page's document; whether it was taken. */
+    decideScript(src: string, choice: ScriptChoice): Promise<boolean>;
+    /** Has the backend give the document a new page, without the scripts that ran in this one, with the document in it as it is. */
+    scrubScripts(): Promise<void>;
+    /** Has the user choose a script, a `.js` file. */
+    browseForScript(): Promise<{ success: boolean; filePath?: string }>;
 }
+
+/**
+ * What the user chose for a script of a document: to follow the app's
+ * scripts setting, which is what a script has while nothing else was
+ * chosen for it, never or always for the document, or not or allowed for
+ * this time, until the app closes.
+ */
+type ScriptChoice = 'global' | 'never' | 'deny-once' | 'allow-once' | 'always';
 
 /**
  * What one of the backend's document menu actions (`document:create`,
@@ -249,8 +268,6 @@ interface HTMLSerializers {
 interface NodeAttributes {
     /** Language for code blocks. */
     language?: string;
-    /** Number of backticks in the code fence (3 or more). */
-    fenceCount?: number;
     /** Indentation level for list items. */
     indent?: number;
     /** Whether a list is ordered. */

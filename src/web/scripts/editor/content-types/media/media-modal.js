@@ -2,7 +2,8 @@
  * @fileoverview The modal dialog for inserting or editing an image, a
  * video or an audio element. It takes a path typed or browsed for, a new
  * file name, a class and a style, for an image also alt text and an
- * optional link URL, and previews the file.
+ * optional link URL, and previews the file.  Editing an element, it also
+ * has a Delete button.
  */
 
 /// <reference path="../../../../../types.d.ts" />
@@ -89,6 +90,7 @@ export class MediaModal extends BaseModal {
                     </div>
                 </div>
                 <footer class="${p}-dialog-footer">
+                    <button type="button" class="${p}-btn ${p}-btn--delete">Delete</button>
                     <button type="button" class="${p}-btn ${p}-btn--cancel">Cancel</button>
                     <button type="submit" class="${p}-btn ${p}-btn--insert">Insert</button>
                 </footer>
@@ -104,6 +106,10 @@ export class MediaModal extends BaseModal {
     if (browseBtn) {
       browseBtn.addEventListener(`click`, () => this.browse());
     }
+
+    this.dialog
+      .querySelector(`.${this.prefix}-btn--delete`)
+      ?.addEventListener(`click`, () => this.closeWithResult({ delete: true }));
 
     // Preview on src change
     const srcInput = /** @type {HTMLInputElement} */ (
@@ -135,6 +141,9 @@ export class MediaModal extends BaseModal {
     const classInput = this.getInput(`${p}-class`);
     const styleInput = this.getInput(`${p}-style`);
     const insertBtn = this.getInsertBtn();
+    const deleteBtn = /** @type {HTMLButtonElement | null | undefined} */ (
+      this.dialog?.querySelector(`.${p}-btn--delete`)
+    );
     const heading = this.getHeading();
 
     if (existing?.src || existing?.alt || existing?.href) {
@@ -145,6 +154,7 @@ export class MediaModal extends BaseModal {
       classInput.value = existing.className ?? ``;
       styleInput.value = existing.style ?? ``;
       if (insertBtn) insertBtn.textContent = `Update`;
+      if (deleteBtn) deleteBtn.hidden = false;
       if (heading) heading.textContent = `Edit ${this.name}`;
     } else {
       srcInput.value = ``;
@@ -154,6 +164,7 @@ export class MediaModal extends BaseModal {
       classInput.value = ``;
       styleInput.value = ``;
       if (insertBtn) insertBtn.textContent = `Insert`;
+      if (deleteBtn) deleteBtn.hidden = true;
       if (heading) heading.textContent = `Insert ${this.name}`;
     }
 

@@ -1,12 +1,13 @@
 //! The `media` protocol, through which the page loads local image, audio
-//! and video files, served over HTTP on the loopback interface (see
-//! `serve_loopback`). A request's path is `/` followed by the file's path,
-//! percent-encoded. Only files with an image, audio or video extension
-//! are served; every response says what it holds and carries
-//! `X-Content-Type-Options: nosniff` and `Content-Security-Policy:
-//! sandbox`, so no served file can run script, and none carries a CORS
-//! header, so a page script cannot read a file's bytes. Byte-range
-//! requests are answered, so media can seek.
+//! and video files, and the local scripts of a document, served over HTTP
+//! on the loopback interface (see `serve_loopback`). A request's path is
+//! `/` followed by the file's path, percent-encoded. Only files with an
+//! image, audio or video extension, or `.js`, are served; every response
+//! says what it holds and carries `X-Content-Type-Options: nosniff`, and
+//! none but a script's carries a CORS header, so a page script cannot read
+//! another file's bytes. A script's carries one because a module script
+//! does not load without it. Byte-range requests are answered, so media
+//! can seek.
 
 /// The most bytes one response carries for a range with no end, so a
 /// large video is read a part at a time.
@@ -39,6 +40,9 @@ const TYPES: [(&str, &str); 24] = [
     ("ogv", "video/ogg"),
     ("mov", "video/quicktime"),
 ];
+
+/// The `Content-Type` of a script, a file with the `js` extension.
+const SCRIPT_TYPE: &str = "text/javascript";
 
 /// The `Content-Type` of a response that holds no file.
 const NO_FILE_TYPE: &str = "text/plain; charset=utf-8";
@@ -86,6 +90,9 @@ pub fn content_type(path: &str) -> Option<&'static str> {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let (_, extension) = name.rsplit_once('.')?;
     let extension = extension.to_ascii_lowercase();
+    if extension == "js" {
+        return Some(SCRIPT_TYPE);
+    }
     TYPES
         .iter()
         .find(|(known, _)| *known == extension)
@@ -259,14 +266,17 @@ fn no_file(status: u16, extra: Vec<(&'static str, String)>) -> Reply {
     }
 }
 
-/// A response's headers: its `Content-Type`, the two that keep a served
-/// file from running script, and any extra ones.
+/// A response's headers: its `Content-Type`, the one that keeps a served
+/// file from being taken for another type, for a script the one that lets
+/// a page on another origin load it as a module, and any extra ones.
 fn headers(content_type: &str, extra: Vec<(&'static str, String)>) -> Vec<(&'static str, String)> {
     let mut headers = vec![
         ("Content-Type", content_type.to_string()),
         ("X-Content-Type-Options", "nosniff".to_string()),
-        ("Content-Security-Policy", "sandbox".to_string()),
     ];
+    if content_type == SCRIPT_TYPE {
+        headers.push(("Access-Control-Allow-Origin", "*".to_string()));
+    }
     headers.extend(extra);
     headers
 }
@@ -382,6 +392,20 @@ mod tests {
     }
 
     #[test]
+    fn media_protocol_serves_a_js_file_as_a_script_a_module_can_load() {
+        let files = Memory(HashMap::from([(
+            "/notes/element.js".to_string(),
+            b"export {};".to_vec(),
+        )]));
+        let reply = reply("/%2Fnotes%2Felement.js", None, &files);
+        assert_eq!(reply.status, 200);
+        assert_eq!(header(&reply, "Content-Type"), Some("text/javascript"));
+        assert_eq!(header(&reply, "Access-Control-Allow-Origin"), Some("*"));
+        assert_eq!(reply.body, b"export {};");
+        assert_eq!(content_type("element.mjs"), None);
+    }
+
+    #[test]
     fn media_protocol_answers_a_missing_file_with_404() {
         let reply = reply("/C%3A%5Cimages%5Cmissing.png", None, &files());
         assert_eq!(reply.status, 404);
@@ -439,7 +463,6 @@ mod tests {
         for reply in &replies {
             assert!(header(reply, "Content-Type").is_some(), "{reply:?}");
             assert_eq!(header(reply, "X-Content-Type-Options"), Some("nosniff"));
-            assert_eq!(header(reply, "Content-Security-Policy"), Some("sandbox"));
             assert!(
                 reply
                     .headers

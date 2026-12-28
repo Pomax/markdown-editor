@@ -399,7 +399,10 @@ export class WritingRenderer extends WritingRendererData {
       const nextToList =
         (idx > 0 && siblings[idx - 1].type === `list-item`) ||
         (idx < siblings.length - 1 && siblings[idx + 1].type === `list-item`);
-      if (node.type === `list-item` || nextToList) {
+      // A node after one that waits for its list run to be re-rendered has
+      // no element to go after yet, so it is rendered with that run.
+      const afterWaiting = idx > 0 && listTouched.has(siblings[idx - 1].id);
+      if (node.type === `list-item` || nextToList || afterWaiting) {
         listTouched.add(nodeId);
         continue;
       }

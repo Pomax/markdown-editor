@@ -13,8 +13,8 @@
  * report the position and the maximized state the app last heard from the
  * window manager, which reach it some time after the window shows, so the
  * bounds a launch restores are read until they are the restored ones. The
- * tests run in order, each launch seeing the settings the previous one
- * saved.
+ * tests run in order, each with one launch, which sees the settings the
+ * previous one saved.
  */
 
 import fs from 'node:fs';
@@ -307,30 +307,32 @@ test(`the saved bounds are restored on the next launch`, async () => {
   }
 });
 
-test(`a maximized window is restored maximized, with the bounds it restores to`, async () => {
-  const first = await launchMeasured();
-  const { workArea } = await windowState(first.app);
-  const moved = movedInWorkArea(workArea);
+test(`a maximized window is saved as maximized, with the bounds it restores to`, async () => {
+  const { app } = await launchMeasured();
   try {
-    await first.app.maximize();
-    await expect
-      .poll(async () => (await first.app.settings.get(`windowBounds`))?.isMaximized)
-      .toBe(true);
-    const saved = await first.app.settings.get(`windowBounds`);
+    const { workArea } = await windowState(app);
+    const moved = movedInWorkArea(workArea);
+    await app.maximize();
+    await expect.poll(async () => (await app.settings.get(`windowBounds`))?.isMaximized).toBe(true);
+    const saved = await app.settings.get(`windowBounds`);
     expect({ width: saved.width, height: saved.height }).toEqual({
       width: moved.width,
       height: moved.height,
     });
   } finally {
-    await closeApp(first.app);
+    await closeApp(app);
   }
+});
 
-  const second = await launchMeasured();
+test(`a window saved as maximized is restored maximized on the next launch, with the bounds it restores to`, async () => {
+  const { app } = await launchMeasured();
   try {
+    const { workArea } = await windowState(app);
+    const moved = movedInWorkArea(workArea);
     if (SHOWN) {
       await expect
         .poll(async () => {
-          const { maximized, width, height } = await windowState(second.app);
+          const { maximized, width, height } = await windowState(app);
           return { maximized, width, height };
         })
         .toEqual({
@@ -339,10 +341,10 @@ test(`a maximized window is restored maximized, with the bounds it restores to`,
           height: Math.round(workArea.height),
         });
     }
-    const state = await windowState(second.app);
+    const state = await windowState(app);
     expect(state.maximized).toBe(true);
     expect(state.visible).toBe(SHOWN);
-    const restoresTo = SHOWN ? await second.app.settings.get(`windowBounds`) : state;
+    const restoresTo = SHOWN ? await app.settings.get(`windowBounds`) : state;
     expect({ width: restoresTo.width, height: restoresTo.height }).toEqual({
       width: moved.width,
       height: moved.height,
@@ -354,6 +356,6 @@ test(`a maximized window is restored maximized, with the bounds it restores to`,
       });
     }
   } finally {
-    await closeApp(second.app);
+    await closeApp(app);
   }
 });

@@ -8,10 +8,13 @@
  * its edit modal, which rewrites its source, or that of its
  * `<source>`, keeps its other attributes, and works inline too; clicking
  * a video that can play, outside its controls, opens that modal and
- * leaves it paused; and clicking an audio element's play button plays it
- * and opens no modal.
+ * leaves it paused; clicking an audio element's play button plays it
+ * and opens no modal; and the red Delete button of the video and audio
+ * modals removes the element, written as a block or inline, with the block
+ * it leaves empty, and its file from disk.
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
@@ -20,8 +23,10 @@ import {
   clickInEditor,
   closeApp,
   launchApp,
+  openDocumentWith,
   projectRoot,
   setWritingView,
+  topLevelBlocks,
 } from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
@@ -206,4 +211,80 @@ test(`clicking the play button of an audio element plays it and opens no modal`,
     .poll(() => audio.evaluate((/** @type {HTMLAudioElement} */ element) => element.paused))
     .toBe(false);
   await expect(page.locator(`.audio-dialog[open]`)).toHaveCount(0);
+});
+
+/**
+ * Where a click on a video or audio element opens its modal, as in the
+ * tests above.
+ * @type {Record<string, { position: { x: number, y: number }, force?: boolean }>}
+ */
+const MODAL_CLICK = {
+  video: { position: { x: 150, y: 20 } },
+  audio: { position: { x: 90, y: 10 }, force: true },
+};
+
+/**
+ * Puts a copy of the sound fixture named `media.wav` next to a file, writes
+ * a document holding `content` to the file, and opens it in the writing
+ * view.
+ * @param {string} file
+ * @param {string} content
+ */
+async function openDocumentWithMedia(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.copyFileSync(
+    path.join(projectRoot, `test`, `fixtures`, `sound.wav`),
+    path.join(path.dirname(file), `media.wav`),
+  );
+  await setWritingView(page);
+  await openDocumentWith(app, page, file, content);
+}
+
+/**
+ * Clicks Delete in the open modal of a kind, after checking that it is red.
+ * @param {string} kind
+ */
+async function clickRedDelete(kind) {
+  const button = page.locator(`.${kind}-dialog[open] .${kind}-btn--delete`);
+  expect(await button.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
+    `rgb(220, 38, 38)`,
+  );
+  await button.click();
+}
+
+for (const [kind, name] of [
+  [`video`, `Video`],
+  [`audio`, `Audio`],
+]) {
+  test(`the red Delete button of the ${kind} modal removes a ${kind} block and its file from disk`, async ({}, testInfo) => {
+    const file = testInfo.outputPath(`delete-${kind}-block.md`);
+    await openDocumentWithMedia(file, `some text\n\n<${kind} src="./media.wav"></${kind}>\n`);
+    await page.locator(`.editor ${kind}`).click(MODAL_CLICK[kind]);
+    await expect(page.locator(`.${kind}-dialog[open] .${kind}-dialog-header h2`)).toHaveText(
+      `Edit ${name}`,
+    );
+
+    await clickRedDelete(kind);
+
+    await expect.poll(markdown).not.toContain(`<${kind}`);
+    await expect.poll(() => topLevelBlocks(page)).toEqual([`some text`]);
+    await expect.poll(() => fs.existsSync(path.join(path.dirname(file), `media.wav`))).toBe(false);
+  });
+}
+
+test(`the red Delete button of the audio modal removes an inline audio element from its paragraph and its file from disk`, async ({}, testInfo) => {
+  const file = testInfo.outputPath(`delete-inline-audio.md`);
+  await openDocumentWithMedia(
+    file,
+    `some text\n\nAn inline <audio src="./media.wav"></audio> element.\n`,
+  );
+  await page.locator(`.editor audio`).click(MODAL_CLICK.audio);
+  await expect(page.locator(`.audio-dialog[open] .audio-dialog-header h2`)).toHaveText(
+    `Edit Audio`,
+  );
+
+  await clickRedDelete(`audio`);
+
+  await expect.poll(() => topLevelBlocks(page)).toEqual([`some text`, `An inline  element.`]);
+  await expect.poll(() => fs.existsSync(path.join(path.dirname(file), `media.wav`))).toBe(false);
 });

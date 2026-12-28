@@ -1,7 +1,7 @@
 //! The app's own bars, drawn by the app itself above and below the page's
 //! webview: the top row, with the New, Open and Save buttons at its left
-//! and the Edit Style button and the view switch at its right, and the tab
-//! bar, with a tab for each open document.
+//! and the Allow Scripts button, the Edit Style button and the view switch
+//! at its right, and the tab bar, with a tab for each open document.
 //!
 //! The bars are laid out and painted here in CSS pixels, through the
 //! `Canvas` a platform gives them, and what the pointer does on them is
@@ -584,6 +584,7 @@ enum Action {
     OpenFile,
     SaveFile,
     ToggleStyleEditor,
+    ShowScripts,
     ToggleView,
     SelectTab(String),
     CloseTab(String),
@@ -654,15 +655,17 @@ fn paint_tooltip(canvas: &mut dyn Canvas, tooltip: &Tooltip) {
 }
 
 /// The buttons of the top row, from left to right.
-const TOP_BUTTONS: usize = 5;
+const TOP_BUTTONS: usize = 6;
 
 /// How many of the top row's buttons, counted from the left, are the file
 /// buttons: New, Open and Save.
 const FILE_BUTTONS: usize = 3;
 
-/// Where the Edit Style button and the view switch are among the buttons.
-const EDIT_STYLE: usize = 3;
-const VIEW_SWITCH: usize = 4;
+/// Where the Allow Scripts button, the Edit Style button and the view
+/// switch are among the buttons.
+const ALLOW_SCRIPTS: usize = 3;
+const EDIT_STYLE: usize = 4;
+const VIEW_SWITCH: usize = 5;
 
 /// The labels of the file buttons, which their tooltips show.
 const FILE_LABELS: [&str; FILE_BUTTONS] = ["New File", "Open File", "Save File"];
@@ -673,13 +676,16 @@ const TOP_BUTTON_NAMES: [&str; TOP_BUTTONS] = [
     "file-new",
     "file-open",
     "file-save",
+    "allow-scripts",
     "edit-style",
     "view-switch",
 ];
 
-/// The top row.
+/// The top row. The Allow Scripts button is in it while the app's settings
+/// allow scripts.
 struct TopRow {
     view_mode: ViewMode,
+    scripts_allowed: bool,
     width: f64,
     minimum: f64,
     rects: [Rect; TOP_BUTTONS],
@@ -694,6 +700,7 @@ impl TopRow {
     fn new() -> Self {
         TopRow {
             view_mode: ViewMode::Writing,
+            scripts_allowed: false,
             width: 0.0,
             minimum: 0.0,
             rects: [Rect::default(); TOP_BUTTONS],
@@ -705,40 +712,58 @@ impl TopRow {
         }
     }
 
+    /// Whether a button is in the row: the Allow Scripts button only while
+    /// the app's settings allow scripts.
+    fn shown(&self, button: usize) -> bool {
+        button != ALLOW_SCRIPTS || self.scripts_allowed
+    }
+
     /// Whether a button can be clicked: the Edit Style button only in
     /// writing view.
     fn enabled(&self, button: usize) -> bool {
         button != EDIT_STYLE || self.view_mode == ViewMode::Writing
     }
 
-    /// The text of the Edit Style button or the view switch.
+    /// The text of the Allow Scripts button, the Edit Style button or the
+    /// view switch.
     fn text(&self, button: usize) -> &'static str {
-        if button == EDIT_STYLE {
-            "Edit Style"
-        } else {
-            self.view_mode.switch_text()
+        match button {
+            ALLOW_SCRIPTS => "Allow Scripts",
+            EDIT_STYLE => "Edit Style",
+            _ => self.view_mode.switch_text(),
         }
     }
 
     /// Lays the row out at a width: the file buttons from the left, and the
-    /// Edit Style button and the view switch at the right. The narrowest
-    /// the row can be is with every button in it and the view switch at
-    /// its wider text.
+    /// Allow Scripts button, when it is in the row, the Edit Style button
+    /// and the view switch at the right. The narrowest the row can be is
+    /// with every button in it and the view switch at its wider text.
     fn layout(&mut self, width: f64, measure: &dyn Measure) {
         let button_width = |text: &str| measure.text_width(text, BUTTON_FONT) + 18.0;
         let switch = button_width(self.text(VIEW_SWITCH));
         let style = button_width(self.text(EDIT_STYLE));
+        let scripts = if self.shown(ALLOW_SCRIPTS) {
+            button_width(self.text(ALLOW_SCRIPTS)) + 4.0
+        } else {
+            0.0
+        };
         let switch_x = width - 16.0 - switch;
+        let style_x = switch_x - 4.0 - style;
         self.width = width;
         self.rects = [
             Rect::new(16.0, 8.0, 36.0, 32.0),
             Rect::new(56.0, 8.0, 36.0, 32.0),
             Rect::new(96.0, 8.0, 36.0, 32.0),
-            Rect::new(switch_x - 4.0 - style, 8.0, style, 32.0),
+            if scripts > 0.0 {
+                Rect::new(style_x - scripts, 8.0, scripts - 4.0, 32.0)
+            } else {
+                Rect::default()
+            },
+            Rect::new(style_x, 8.0, style, 32.0),
             Rect::new(switch_x, 8.0, switch, 32.0),
         ];
         let widest_switch = button_width("Writing View").max(button_width("Source View"));
-        self.minimum = (16.0 + 116.0 + style + 4.0 + widest_switch + 16.0).ceil();
+        self.minimum = (16.0 + 116.0 + scripts + style + 4.0 + widest_switch + 16.0).ceil();
     }
 
     fn button_at(&self, x: f64, y: f64) -> Option<usize> {
@@ -799,6 +824,7 @@ impl TopRow {
             0 => Action::NewFile,
             1 => Action::OpenFile,
             2 => Action::SaveFile,
+            ALLOW_SCRIPTS => Action::ShowScripts,
             EDIT_STYLE => Action::ToggleStyleEditor,
             _ => Action::ToggleView,
         }
@@ -869,8 +895,10 @@ impl TopRow {
         for button in 0..FILE_BUTTONS {
             self.paint_file_button(canvas, button, now);
         }
-        for button in [EDIT_STYLE, VIEW_SWITCH] {
-            self.paint_text_button(canvas, button);
+        for button in [ALLOW_SCRIPTS, EDIT_STYLE, VIEW_SWITCH] {
+            if self.shown(button) {
+                self.paint_text_button(canvas, button);
+            }
         }
     }
 
@@ -921,6 +949,7 @@ impl TopRow {
     #[cfg(feature = "test-hooks")]
     fn describe(&self) -> Value {
         let buttons: Vec<Value> = (0..TOP_BUTTONS)
+            .filter(|button| self.shown(*button))
             .map(|button| {
                 let file = button < FILE_BUTTONS;
                 json!({
@@ -1715,6 +1744,7 @@ fn run(app: &AppHandle, actions: Vec<Action>) {
             }
             Action::SaveFile => send("file:save"),
             Action::ToggleStyleEditor => crate::style_editor::toggle(app),
+            Action::ShowScripts => send("scripts:show"),
             Action::ToggleView => send("view:toggle"),
             Action::SelectTab(id) => {
                 crate::documents::run(app, crate::documents::Operation::Switch(id))
@@ -1768,6 +1798,13 @@ pub fn set_view_mode(app: &AppHandle, mode: Option<&str>) {
         ViewMode::Writing
     };
     with(|bars| bars.top.view_mode = mode);
+    let _ = app.run_on_main_thread(host::redraw);
+}
+
+/// Has the top row hold the Allow Scripts button while the app's settings
+/// allow scripts.
+pub fn set_scripts(app: &AppHandle, allowed: bool) {
+    with(|bars| bars.top.scripts_allowed = allowed);
     let _ = app.run_on_main_thread(host::redraw);
 }
 

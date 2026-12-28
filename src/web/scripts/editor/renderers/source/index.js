@@ -214,6 +214,7 @@ export class SourceRendererV2 extends SourceRendererV2Data {
 
         const newTree = await parser.parseDocument(normalised);
         editor.syntaxTree.updateUsing(newTree);
+        editor.nameScriptsRelative();
 
         // Ensure there is at least one node so the editor is never empty
         if (editor.syntaxTree.children.length === 0) {

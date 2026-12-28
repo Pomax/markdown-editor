@@ -79,6 +79,13 @@ export class TauriApp {
     this.clipboard = {
       /** @param {string} text */
       writeText: (text) => this.#send(`clipboard.writeText`, { text }),
+      /**
+       * @param {number} width
+       * @param {number} height
+       * @param {number[]} rgba
+       */
+      writeImage: (width, height, rgba) =>
+        this.#send(`clipboard.writeImage`, { width, height, rgba }),
       /** @returns {Promise<string>} */
       readText: () => this.#send(`clipboard.readText`),
     };

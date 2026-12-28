@@ -21,7 +21,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -31,7 +31,7 @@ import { chromium, expect, test } from '@playwright/test';
 import { TEST_APP_BINARY } from '../../scripts/build-test-app.js';
 import { startServer, stopServer } from './test-http-server.js';
 import { WebviewPage } from './webview-page.js';
-import { MacInput, MacInspector } from './mac-webview.js';
+import { MacInput, MacInspector, passErrors } from './mac-webview.js';
 import { TauriApp } from './tauri-app.js';
 import { WebKitInspector } from './webkit-inspector.js';
 import {
@@ -739,8 +739,9 @@ async function startOnMac({ extraArgs, visible, keepWindowSize, settingsDir, cle
       TESTING_SETTINGS_DIR: settingsDir,
       ...(visible ? { TESTING_VISIBLE: `1` } : {}),
     },
-    stdio: [`pipe`, `pipe`, `inherit`],
+    stdio: [`pipe`, `pipe`, `pipe`],
   });
+  passErrors(child.stderr, (text) => process.stderr.write(text));
   started.add(child);
   cleanup.push(() => child.kill());
   const exited = new Promise((resolve) => child.once(`exit`, resolve));
@@ -1132,6 +1133,34 @@ export async function openDocument(app, page, filePath) {
 }
 
 /**
+ * Writes a document holding `content` to a file, in a folder that is made
+ * when it is not there, and opens it as `openDocument` does. The file's
+ * name is to be one no open document has.
+ * @param {TauriApp} app
+ * @param {import('@playwright/test').Page} page
+ * @param {string} filePath
+ * @param {string} content
+ */
+export async function openDocumentWith(app, page, filePath, content) {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, content);
+  await openDocument(app, page, filePath);
+}
+
+/**
+ * The content of each of the shown document's top-level blocks.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>}
+ */
+export function topLevelBlocks(page) {
+  return page.evaluate(() =>
+    /** @type {any} */ (window).__editor.syntaxTree.children.map(
+      (/** @type {any} */ node) => node.content,
+    ),
+  );
+}
+
+/**
  * Presses and releases the left button at the middle of a box of one of
  * the app's bars.
  * @param {TauriApp} app
@@ -1167,7 +1196,7 @@ export async function clickTab(app, which) {
 
 /**
  * A button of the app's top row: `file-new`, `file-open`, `file-save`,
- * `edit-style` or `view-switch`.
+ * `allow-scripts`, `edit-style` or `view-switch`.
  * @param {TauriApp} app
  * @param {string} id
  * @returns {Promise<DrawnButton>}

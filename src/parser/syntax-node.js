@@ -36,6 +36,12 @@ export function separatorBetween(previous, next) {
 }
 
 /**
+ * Backticks at the end of a line, with only whitespace after them.
+ * @type {RegExp}
+ */
+const BACKTICKS_AT_LINE_END = /(`+)[ \t\r]*$/gm;
+
+/**
  * Counter for generating unique node IDs.
  * @type {number}
  */
@@ -140,6 +146,20 @@ export class SyntaxNode {
     if (INLINE_CONTENT_TYPES.has(this.type)) {
       this.buildInlineChildren();
     }
+  }
+
+  /**
+   * The fence length this node needs as a code block: one backtick more
+   * than the longest run of backticks that ends a line of its content,
+   * since such a line would close the block, and at least three.
+   * @returns {number}
+   */
+  get fenceCount() {
+    let mostBackticksAtLineEnd = 0;
+    for (const [, backticks] of this.__content.matchAll(BACKTICKS_AT_LINE_END)) {
+      mostBackticksAtLineEnd = Math.max(mostBackticksAtLineEnd, backticks.length);
+    }
+    return Math.max(3, mostBackticksAtLineEnd + 1);
   }
 
   /**
@@ -334,7 +354,7 @@ export class SyntaxNode {
         return SyntaxNode.quoteMarkdown(SyntaxNode.blocksToMarkdown(this.children));
       case `code-block`: {
         const lang = this.attributes.language || ``;
-        const fence = `\``.repeat(this.attributes.fenceCount || 3);
+        const fence = `\``.repeat(this.fenceCount);
         return `${fence}${lang}\n${this.content}\n${fence}`;
       }
       case `math-block`:

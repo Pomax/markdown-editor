@@ -69,7 +69,7 @@ test.describe(`Code-block early conversion — writing view`, () => {
     expect(markdown).toContain(`\`\`\`js\n`);
   });
 
-  test(`typing \`\`\`\` + Enter creates a code block with fenceCount 4`, async () => {
+  test(`typing \`\`\`\` + Enter creates a code block, written with fences of three while it is empty`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
     await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
@@ -84,10 +84,10 @@ test.describe(`Code-block early conversion — writing view`, () => {
     await expect(codeBlock).toBeVisible();
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toContain(`\`\`\`\`\n`);
+    expect(markdown.startsWith(`\`\`\`\n`)).toBe(true);
   });
 
-  test(`typing \`\`\`\`\`\`js + Enter creates a code block with fenceCount 6 and language`, async () => {
+  test(`typing \`\`\`\`\`\`js + Enter creates a code block with that language, written with fences of three while it is empty`, async () => {
     await page.evaluate(() => window.editorAPI?.setContent(``));
     await page.waitForSelector(`.editor [data-node-id]`);
     await setWritingView(page);
@@ -102,7 +102,7 @@ test.describe(`Code-block early conversion — writing view`, () => {
     await expect(codeBlock).toBeVisible();
 
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toContain(`\`\`\`\`\`\`js\n`);
+    expect(markdown.startsWith(`\`\`\`js\n`)).toBe(true);
   });
 
   test(`Enter inside a code block inserts a newline`, async () => {

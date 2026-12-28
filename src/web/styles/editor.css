@@ -178,9 +178,8 @@
         }
     }
 
-    /* Math, in a box at the 13px size of preformatted text. */
+    /* Math, in a box, at the size of the document's own text. */
     .katex-display {
-        font-size: 13px;
         margin: 0 0 var(--spacing-sm);
         padding: 0.85em 0 0.85em var(--math-block-indent);
         border: 1px solid lightgray;
@@ -190,9 +189,9 @@
             margin-bottom: 0;
         }
 
-        /* 0.85 of the size KaTeX gives its math. */
+        /* The document's text size, not the 1.21em KaTeX gives its math. */
         > .katex {
-            font-size: calc(0.85 * 1.21em);
+            font-size: 1em;
             text-align: left;
         }
     }

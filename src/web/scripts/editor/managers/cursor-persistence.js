@@ -152,7 +152,7 @@ function markdownToQuoteBodyOffset(quote, markdownOffset) {
  * @param {SyntaxTree} tree
  * @param {TreeCursor} cursor
  * @param {(type: string, content: string, attrs: NodeAttributes) => string} buildMarkdownLine
- * @param {(type: string, attrs?: NodeAttributes) => number} getPrefixLength
+ * @param {(node: SyntaxNode) => number} getPrefixLength
  * @returns {number} Absolute offset, or -1 if the node was not found.
  */
 export function cursorToAbsoluteOffset(tree, cursor, buildMarkdownLine, getPrefixLength) {
@@ -191,7 +191,7 @@ export function cursorToAbsoluteOffset(tree, cursor, buildMarkdownLine, getPrefi
           // Cursor is inside the syntax prefix (source view).
           return pos + cursor.prefixOffset;
         } else {
-          const prefix = getPrefixLength(node.type, node.attributes);
+          const prefix = getPrefixLength(node);
           return pos + prefix + node.markdownOffset(contentOffsetOf(node, cursor));
         }
       }
@@ -259,7 +259,7 @@ export function cursorToAbsoluteOffset(tree, cursor, buildMarkdownLine, getPrefi
  *
  * @param {SyntaxTree} tree
  * @param {number} absoluteOffset
- * @param {(type: string, attrs?: NodeAttributes) => number} getPrefixLength
+ * @param {(node: SyntaxNode) => number} getPrefixLength
  * @returns {TreeCursor | undefined} The cursor, or undefined if offset is out of range.
  */
 export function absoluteOffsetToCursor(tree, absoluteOffset, getPrefixLength) {
@@ -278,9 +278,9 @@ export function absoluteOffsetToCursor(tree, absoluteOffset, getPrefixLength) {
       const md = node.toMarkdown();
       const nodeEnd = pos + md.length;
 
-      // An offset in the style element's markdown goes to the start of the
-      // block after it.
-      if (node === tree.style) {
+      // An offset in the markdown of a script or of the style element goes
+      // to the start of the block after it.
+      if (tree.keepsApart(node)) {
         if (absoluteOffset <= nodeEnd && i + 1 < nodes.length) {
           absoluteOffset = nodeEnd + separatorFor(node, nodes[i + 1]).length;
         }
@@ -346,7 +346,7 @@ export function absoluteOffsetToCursor(tree, absoluteOffset, getPrefixLength) {
         }
 
         // Leaf node — the offset falls within this node's content.
-        const prefix = getPrefixLength(node.type, node.attributes);
+        const prefix = getPrefixLength(node);
         if (absoluteOffset - pos < prefix) {
           // Cursor is inside the syntax prefix (source view).
           return {

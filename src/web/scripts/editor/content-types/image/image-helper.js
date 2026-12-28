@@ -1,6 +1,8 @@
 /**
  * @fileoverview Image-related helpers: inserting/updating image nodes,
- * opening the image edit modal, rewriting paths to relative form.
+ * deleting images, taking markup and blocks out of the document, moving an
+ * image, video or audio file to the recycle bin, opening the image edit
+ * modal, rewriting paths to relative form.
  */
 
 /// <reference path="../../../../../types.d.ts" />
@@ -223,6 +225,82 @@ export class ImageHelper extends ImageHelperData {
   }
 
   /**
+   * Removes an image from the document, as `removeMarkup` removes markup,
+   * and moves its file to the recycle bin.
+   * @param {SyntaxNode} block
+   * @param {ImageSpan} span
+   */
+  async deleteImage(block, span) {
+    this.removeMarkup(block, span.start, span.end);
+    await this.trashFile(span.data.src ?? ``);
+  }
+
+  /**
+   * Removes the markup from `start` to `end` from a block's content, with
+   * the cursor where it was.  A block that leaves empty is taken out as
+   * `removeBlock` takes it out.
+   * @param {SyntaxNode} block
+   * @param {number} start
+   * @param {number} end
+   */
+  removeMarkup(block, start, end) {
+    if (!this.editor.syntaxTree) return;
+    const before = this.editor.syntaxTree.toMarkdown();
+    block.content = block.content.slice(0, start) + block.content.slice(end);
+    if (block.content.trim() === ``) {
+      this.removeBlock(block, before);
+      return;
+    }
+    this.editor.syntaxTree.treeCursor = { nodeId: block.id, offset: start };
+    this.editor.recordAndRender(before, { updated: [block.id] });
+  }
+
+  /**
+   * Takes a block out of the document, with the cursor at the end of the
+   * block before it, or else at the start of the block after it.  When a
+   * block comes before it, an empty paragraph after it is taken out too.  A
+   * block with neither gives its place to an empty paragraph.
+   * @param {SyntaxNode} block
+   * @param {string} before - The document's markdown before the edit.
+   */
+  removeBlock(block, before) {
+    const tree = this.editor.syntaxTree;
+    if (!tree) return;
+    const siblings = this.editor.getSiblings(block);
+    const index = siblings.indexOf(block);
+    const previous = siblings[index - 1];
+    const next = siblings[index + 1];
+    if (!previous && !next) {
+      const paragraph = new SyntaxNode(`paragraph`, ``);
+      this.editor.replaceBlock(block, [paragraph]);
+      tree.treeCursor = { nodeId: paragraph.id, offset: 0 };
+      this.editor.recordAndRender(before, { added: [paragraph.id], removed: [block.id] });
+      return;
+    }
+    siblings.splice(index, 1);
+    block.parent = undefined;
+    const removed = [block.id];
+    if (previous && next?.type === `paragraph` && next.content.trim() === ``) {
+      siblings.splice(index, 1);
+      next.parent = undefined;
+      removed.push(next.id);
+    }
+    const leaf = previous ? previous.lastLeaf() : /** @type {SyntaxNode} */ (next).firstLeaf();
+    tree.treeCursor = { nodeId: leaf.id, offset: previous ? leaf.content.length : 0 };
+    this.editor.recordAndRender(before, { removed });
+  }
+
+  /**
+   * Moves the file an image, video or audio source names to the recycle
+   * bin, a relative source resolved against the document's folder.
+   * @param {string} src
+   */
+  async trashFile(src) {
+    if (!pageToBackendBridge) return;
+    await pageToBackendBridge.deleteImage(src, this.editor.currentFilePath ?? ``);
+  }
+
+  /**
    * Returns the shared ImageModal instance, creating it lazily.
    * Both the toolbar and editor use this to avoid duplicate dialogs.
    * @returns {ImageModal}
@@ -236,7 +314,7 @@ export class ImageHelper extends ImageHelperData {
 
   /**
    * Opens the image modal pre-filled with an image's data, and puts the
-   * edited image in its place in its block's markdown.
+   * edited image in its place in its block's markdown, or deletes it.
    * Used when clicking an image in writing mode.
    * @param {SyntaxNode} node - The image's node
    */
@@ -247,6 +325,11 @@ export class ImageHelper extends ImageHelperData {
 
     const result = await this.getImageModal().open(span.data);
     if (!result) return;
+
+    if (result.delete) {
+      await this.deleteImage(block, span);
+      return;
+    }
 
     const src = await this.sourceAfterModal(result);
     this.replaceImage(block, span, { ...result, src });
@@ -268,8 +351,9 @@ export class ImageHelper extends ImageHelperData {
       const originalFilename = this.extractFilename(src);
       if (result.rename !== originalFilename) {
         const renameResult = await pageToBackendBridge.renameImage(
-          this.resolveImagePath(src),
+          src,
           result.rename,
+          this.editor.currentFilePath ?? ``,
         );
         if (renameResult.success && renameResult.newPath) {
           src = this.replaceFilename(src, result.rename);
@@ -307,17 +391,5 @@ export class ImageHelper extends ImageHelperData {
     const lastSlash = Math.max(src.lastIndexOf(`/`), src.lastIndexOf(`\\`));
     if (lastSlash === -1) return newName;
     return src.substring(0, lastSlash + 1) + newName;
-  }
-
-  /**
-   * Resolves an image src to an absolute file path for rename operations.
-   * Decodes URI encoding.
-   * @param {string} src
-   * @returns {string}
-   */
-  resolveImagePath(src) {
-    let resolved = decodeURIComponent(src);
-    resolved = resolved.replace(/\//g, `\\`);
-    return resolved;
   }
 }

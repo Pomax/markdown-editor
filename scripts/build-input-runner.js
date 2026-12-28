@@ -1,57 +1,31 @@
 /**
- * @fileoverview Builds the input runner for the real-input tests of the
- * platform it runs on, the crate's `win-runner` binary on Windows, its
- * `mac-runner` binary on macOS and its `x11-runner` binary on Linux, into
- * the test build's target directory
- * with the test build's features, so it shares that build's compiled
- * dependencies and neither build undoes the other. What the build leaves
- * behind is deleted once it is done.
+ * @fileoverview Has the input runner for the real-input tests of the
+ * platform it runs on built, the crate's `win-runner` binary on Windows,
+ * its `mac-runner` binary on macOS and its `x11-runner` binary on Linux, by
+ * the test build, which builds the runners with the app: a build of the
+ * runner by itself is made in another environment than the test build's,
+ * and each of the two then compiles again what the other compiled. Then
+ * waits for what the runner needs before the tests start.
  */
 
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { removeBuildLeftovers } from './build-leftovers.js';
-import { TEST_TARGET_DIR } from './build-test-app.js';
+import { buildTestApp, INPUT_RUNNER_BINARY } from './build-test-app.js';
+
+export { INPUT_RUNNER_BINARY };
 
 const thisFile = fileURLToPath(import.meta.url);
-const root = join(dirname(thisFile), `..`);
 
 /**
- * The name of the platform's runner binary.
- * @type {string}
+ * Builds the runner, with the test build, unless that build is current.
+ * @returns {Promise<void>}
  */
-const RUNNER_NAME =
-  process.platform === `darwin`
-    ? `mac-runner`
-    : process.platform === `linux`
-      ? `x11-runner`
-      : `win-runner`;
-
-/**
- * The built runner's path.
- * @type {string}
- */
-export const INPUT_RUNNER_BINARY = join(
-  TEST_TARGET_DIR,
-  `debug`,
-  process.platform === `win32` ? `${RUNNER_NAME}.exe` : RUNNER_NAME,
-);
-
-/**
- * Builds the runner.
- */
-export function buildInputRunner() {
-  const manifest = join(root, `Cargo.toml`);
-  const result = spawnSync(
-    `cargo`,
-    [`build`, `--manifest-path`, manifest, `--bin`, RUNNER_NAME, `--features`, `test-hooks`],
-    { stdio: `inherit`, env: { ...process.env, CARGO_TARGET_DIR: TEST_TARGET_DIR } },
-  );
-  removeBuildLeftovers();
-  if (result.status !== 0) {
-    throw new Error(`building ${RUNNER_NAME} failed`);
+export async function buildInputRunner() {
+  await buildTestApp();
+  if (!existsSync(INPUT_RUNNER_BINARY)) {
+    throw new Error(`the test build did not build ${INPUT_RUNNER_BINARY}`);
   }
 }
 
@@ -138,6 +112,6 @@ export function waitForPermissions() {
 }
 
 if (process.argv[1] === thisFile) {
-  buildInputRunner();
+  await buildInputRunner();
   waitForPermissions();
 }

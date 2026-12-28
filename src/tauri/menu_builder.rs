@@ -1202,16 +1202,10 @@ fn handle_exit(app: &AppHandle) {
     }
 }
 
-/// Help > Reload: clears what the heading number items chose, and has the
-/// reload operation start over with the active document's window, reloaded
-/// bypassing the cache, and then restore the open files saved in the
-/// settings.
+/// Help > Reload: has the reload operation reload the active document's
+/// page, bypassing the cache, and load the document's file into it as it is
+/// on disk.
 pub fn handle_reload(app: &AppHandle) {
-    app.state::<MenuState>()
-        .lock()
-        .expect("menu lock")
-        .numbering_toggles = NumberingToggles::default();
-    refresh_menu(app);
     crate::documents::run(app, crate::documents::Operation::Reload);
 }
 

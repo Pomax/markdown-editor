@@ -1,8 +1,8 @@
 /**
  * @fileoverview Browser tests for parsing fenced code blocks: a fence of
  * more backticks than a sequence inside the block keeps that sequence as
- * literal text, and the markdown loaded is the markdown the editor gives
- * back.
+ * literal text, and the editor gives the markdown back with the fences
+ * the block's content needs.
  */
 
 import { expect, test } from '@playwright/test';
@@ -74,8 +74,11 @@ test.describe(`Code-block parsing`, () => {
     await page.evaluate((content) => window.editorAPI?.setContent(content), md);
     await page.waitForSelector(`.editor [data-node-id]`);
 
+    // No line of the code block's content ends in backticks, so the editor
+    // gives it back with fences of three.
     const markdown = await page.evaluate(() => window.editorAPI?.getContent() ?? ``);
-    expect(markdown).toBe(`${md}\n`);
+    const tenBackticks = `\``.repeat(10);
+    expect(markdown).toBe(`${md.replaceAll(`${tenBackticks}\n`, `\`\`\`\n`)}\n`);
 
     const nodes = await page.evaluate(() => {
       const e = /** @type {any} */ (window).__editor;

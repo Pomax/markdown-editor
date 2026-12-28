@@ -90,7 +90,7 @@ export class EditorData {
   isRendering = false;
   /** @type {boolean} */
   editorInteractionPending = false;
-  /** @type {{ blockId: string | undefined, forward: boolean } | undefined} */
+  /** @type {{ blockId: string | undefined, forward: boolean, byLine: boolean, caretMovesToBlock: number } | undefined} */
   arrowMove;
   /** @type {TreeRange | undefined} */
   treeRange;
@@ -359,6 +359,24 @@ export class AppData {
    * @type {{ toc: boolean, sections: boolean }}
    */
   numbering = { toc: true, sections: true };
+  /** Whether the page is the one on screen, as the backend last said. */
+  shown = false;
+  /**
+   * Whether the document's file was changed outside the app while the page
+   * was not on screen, until the page is shown.
+   */
+  changedWhileHidden = false;
+  /**
+   * Why each script element was rejected that the user has not been told
+   * of yet.
+   * @type {import('../../../parser/script-source.js').ScriptRejection[]}
+   */
+  rejectedScripts = [];
+  /**
+   * The timer that removes each notice in the page, by the notice's id.
+   * @type {Map<string, ReturnType<typeof setTimeout>>}
+   */
+  noticeTimers = new Map();
 }
 
 export class WritingRendererData {

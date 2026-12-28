@@ -122,7 +122,7 @@ describe(`toHTML`, () => {
 
   it(`should write a code block as what the code serializer makes of it`, () => {
     const code = new SyntaxNode(`code-block`, `let a = 1;`);
-    code.attributes = { language: `js`, fenceCount: 3 };
+    code.attributes = { language: `js` };
     assert.strictEqual(htmlOf([code]), `<pre><code>[code js:let a = 1;]</code></pre>`);
   });
 
@@ -132,7 +132,7 @@ describe(`toHTML`, () => {
 
   it(`should write a mermaid code block as what the chart serializer makes of it`, () => {
     const chart = new SyntaxNode(`code-block`, `graph TD`);
-    chart.attributes = { language: `mermaid`, fenceCount: 3 };
+    chart.attributes = { language: `mermaid` };
     assert.strictEqual(htmlOf([chart]), `<svg>[chart graph TD]</svg>`);
   });
 
@@ -282,23 +282,52 @@ describe(`SyntaxNode`, () => {
 
     it(`should convert code-block to markdown`, () => {
       const node = new SyntaxNode(`code-block`, `const x = 1;`);
-      node.attributes = { language: `javascript`, fenceCount: 3 };
+      node.attributes = { language: `javascript` };
       const expected = `\`\`\`javascript\nconst x = 1;\n\`\`\``;
       assert.strictEqual(node.toMarkdown(), expected);
     });
 
-    it(`should convert code-block with four-backtick fence to markdown`, () => {
-      const node = new SyntaxNode(`code-block`, `\`\`\` nested`);
-      node.attributes = { language: ``, fenceCount: 4 };
-      const expected = `\`\`\`\`\n\`\`\` nested\n\`\`\`\``;
-      assert.strictEqual(node.toMarkdown(), expected);
+    it(`should write a code-block with fences of three when no line of its content ends in backticks`, () => {
+      const node = new SyntaxNode(
+        `code-block`,
+        `\`\`\` nested\n\`\`\`\` not at the end\n\`code\` too`,
+      );
+      node.attributes = { language: `` };
+      assert.strictEqual(node.fenceCount, 3);
+      assert.strictEqual(
+        node.toMarkdown(),
+        `\`\`\`\n\`\`\` nested\n\`\`\`\` not at the end\n\`code\` too\n\`\`\``,
+      );
     });
 
-    it(`should default fenceCount to 3 when missing`, () => {
-      const node = new SyntaxNode(`code-block`, `code`);
+    it(`should give a code-block one backtick more in its fences than the most that a line of its content ends in`, async () => {
+      const node = new SyntaxNode(`code-block`, `outer`);
       node.attributes = { language: `` };
-      const expected = `\`\`\`\ncode\n\`\`\``;
-      assert.strictEqual(node.toMarkdown(), expected);
+      node.content = `outer\n\`\`\`js\ninner\n\`\`\``;
+      assert.strictEqual(node.fenceCount, 4);
+      assert.strictEqual(node.toMarkdown(), `\`\`\`\`\nouter\n\`\`\`js\ninner\n\`\`\`\n\`\`\`\``);
+
+      // Parsed again from its markdown, it is the same one code block.
+      const reparsed = (await parser.parseDocument(`${node.toMarkdown()}\n\nafter`)).children;
+      assert.deepStrictEqual(
+        reparsed.map((child) => child.type),
+        [`code-block`, `paragraph`],
+      );
+      assert.strictEqual(reparsed[0].content, node.content);
+
+      // Spaces after the backticks do not stop a line from ending in them.
+      node.content = `outer\n\`\`\`\`\`\ninner\n\`\`\`\`\`  `;
+      assert.strictEqual(node.fenceCount, 6);
+    });
+
+    it(`should give a code-block fences of three again once the backticks that needed more are removed`, () => {
+      const seventeenBackticks = `\``.repeat(17);
+      const node = new SyntaxNode(`code-block`, `outer\n${seventeenBackticks}`);
+      node.attributes = { language: `` };
+      assert.strictEqual(node.fenceCount, 18);
+      node.content = `outer`;
+      assert.strictEqual(node.fenceCount, 3);
+      assert.strictEqual(node.toMarkdown(), `\`\`\`\nouter\n\`\`\``);
     });
 
     it(`should convert unordered list-item to markdown`, () => {

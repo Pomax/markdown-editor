@@ -102,6 +102,12 @@ const DEFAULT_TOC_NUMBERING = true;
  */
 const DEFAULT_REDO_WITH_SHIFT_Z = true;
 
+/**
+ * Default setting for whether a document's scripts can be allowed to run.
+ * @type {boolean}
+ */
+const DEFAULT_ALLOW_SCRIPTS = true;
+
 import { PreferencesModalData } from '../../editor/types.js';
 import { isMac } from '../toolbar/toolbar-button.js';
 
@@ -155,6 +161,7 @@ export class PreferencesModal extends PreferencesModalData {
                             <li><a href="" class="preferences-nav-link" data-section="pref-images">Image Handling</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-margins">Margins</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-page-width">Page Width</a></li>
+                            <li><a href="" class="preferences-nav-link" data-section="pref-scripts">Scripts</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-toc">Table of Contents</a></li>
                             <li><a href="" class="preferences-nav-link" data-section="pref-undo">Undo</a></li>
                         </ul>
@@ -310,6 +317,16 @@ export class PreferencesModal extends PreferencesModalData {
                                     <option value="px">px</option>
                                 </select>
                             </div>
+                        </div>
+                    </fieldset>
+                    <fieldset class="preferences-fieldset" id="pref-scripts">
+                        <legend>Scripts</legend>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="allow-scripts">
+                                <span>Allow scripts</span>
+                            </label>
+                            <p class="preferences-hint">When enabled, a document's scripts run, unless another choice was made for a script with the Allow Scripts button. When disabled, no script in any document runs.</p>
                         </div>
                     </fieldset>
                     <fieldset class="preferences-fieldset" id="pref-toc">
@@ -777,6 +794,11 @@ export class PreferencesModal extends PreferencesModalData {
       DEFAULT_SECTION_NUMBERING,
     );
 
+    this.getInput(this.dialog, `allow-scripts`).checked = this.loadFlag(
+      `allowScripts`,
+      DEFAULT_ALLOW_SCRIPTS,
+    );
+
     // Load undo settings
     this.getInput(this.dialog, `redo-with-shift-z`).checked = this.loadRedoWithShiftZ();
 
@@ -1007,6 +1029,7 @@ export class PreferencesModal extends PreferencesModalData {
     const redoWithShiftZ = this.getInput(this.dialog, `redo-with-shift-z`).checked;
     const tocNumbering = this.getInput(this.dialog, `toc-numbering`).checked;
     const sectionNumbering = this.getInput(this.dialog, `section-numbering`).checked;
+    const allowScripts = this.getInput(this.dialog, `allow-scripts`).checked;
 
     /** @type {AppSettings} */
     const changed = {
@@ -1024,6 +1047,7 @@ export class PreferencesModal extends PreferencesModalData {
       highlightActiveElement,
       detailsClosed,
       sectionNumbering,
+      allowScripts,
       redoWithShiftZ,
     };
     Object.assign(this.settings, changed);

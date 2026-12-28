@@ -1,0 +1,140 @@
+/**
+ * Allow Scripts dialog styles.
+ */
+
+.scripts-dialog {
+    border: var(--border);
+    border-radius: var(--radius-xl);
+    padding: 0;
+    width: min(640px, var(--dialog-max-width));
+    box-shadow: var(--shadow-dialog);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-family);
+    overflow: hidden;
+
+    &::backdrop {
+        background: var(--color-backdrop);
+    }
+}
+
+.scripts-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--spacing-md) var(--spacing-lg);
+    border-bottom: var(--border);
+
+    h2 {
+        margin: 0;
+        font-size: var(--font-size-lg);
+        font-weight: var(--font-weight-semibold);
+    }
+}
+
+.scripts-dialog-close {
+    background: none;
+    border: none;
+    font-size: var(--font-size-xl);
+    line-height: 1;
+    cursor: pointer;
+    color: var(--color-text-secondary);
+    padding: var(--spacing-xs);
+    border-radius: var(--radius-md);
+
+    &:hover {
+        color: var(--color-text);
+        background: var(--color-bg-secondary);
+    }
+}
+
+.scripts-dialog-body {
+    padding: var(--spacing-lg);
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.scripts-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    /* A list without scripts says so. */
+    &:empty::after {
+        content: "This document has no scripts.";
+        font-size: 0.9375rem;
+        color: var(--color-text-secondary);
+    }
+}
+
+.scripts-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-md);
+    padding: var(--spacing-sm) 0;
+    padding-inline: var(--spacing-sm);
+    border-bottom: var(--border);
+    border-radius: var(--radius-md);
+    cursor: default;
+
+    &:last-child {
+        border-bottom: none;
+    }
+
+    &[aria-selected="true"] {
+        background: var(--color-bg-secondary);
+        outline: var(--border);
+    }
+}
+
+.scripts-dialog-footer-gap {
+    flex: 1;
+}
+
+.scripts-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.scripts-src {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-md);
+}
+
+.scripts-choice {
+    flex: none;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border: var(--border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-family);
+    font-size: var(--font-size-md);
+}
+
+.scripts-dialog-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-md) var(--spacing-lg);
+    border-top: var(--border);
+}
+
+.scripts-btn {
+    padding: var(--spacing-xs) var(--spacing-lg);
+    border: var(--border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-family);
+    font-size: var(--font-size-md);
+    cursor: pointer;
+
+    &:hover {
+        background: var(--color-bg-secondary);
+    }
+}
