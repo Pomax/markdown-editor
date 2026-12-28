@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-15, ubuntu-latest]
-        group: [browser, app, app-menus, app-windows, app-tabs, document, toolbar, content, interaction]
+        group: [browser, app, app-menus, app-windows, app-tabs, document, toolbar, toolbar-formatting, toolbar-blocks, toolbar-bar, content, interaction, interaction-source, interaction-hotkeys, interaction-clicks]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
