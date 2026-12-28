@@ -86,6 +86,22 @@ test.describe(`Math blocks in the writing view`, () => {
     ]);
   });
 
+  test(`math is drawn at the size of the document's own text`, async () => {
+    await setWritingView(page);
+    await loadContent(page, `\\[\n\\text{words} x\n\\]\n\nafter`);
+
+    const editor = page.locator(`.editor`);
+    const paragraph = editor.locator(`.md-paragraph`, { hasText: `after` });
+    await clickInEditor(page, paragraph);
+
+    /** @param {import('@playwright/test').Locator} locator */
+    const sizeOf = (locator) => locator.evaluate((el) => getComputedStyle(el).fontSize);
+
+    const documentSize = await sizeOf(paragraph);
+    expect(await sizeOf(editor.locator(`.md-math-block .katex .text`))).toBe(documentSize);
+    expect(await sizeOf(editor.locator(`.md-math-block .katex .mathnormal`))).toBe(documentSize);
+  });
+
   test(`math is drawn from the left of its block`, async () => {
     await setWritingView(page);
     await loadContent(page, `\\[\nx\n\\]\n\nafter`);
