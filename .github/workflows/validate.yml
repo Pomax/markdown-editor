@@ -19,23 +19,23 @@ jobs:
     needs: check-label
     uses: $/.github/workflows/zizmor.yml
 
-  # Each platform on its own (.github/workflows/platform.yml): its checks,
+  # Each platform on its own (platform.yml): its checks,
   # and then each group of specs in a job of its own. No platform waits for
   # another.
   windows:
     needs: [check-label, zizmor]
-    uses: ./.github/workflows/platform.yml
+    uses: $/.github/workflows/platform.yml
     with:
       os: windows-latest
 
   macos:
     needs: [check-label, zizmor]
-    uses: ./.github/workflows/platform.yml
+    uses: $/.github/workflows/platform.yml
     with:
       os: macos-15
 
   linux:
     needs: [check-label, zizmor]
-    uses: ./.github/workflows/platform.yml
+    uses: $/.github/workflows/platform.yml
     with:
       os: ubuntu-latest
