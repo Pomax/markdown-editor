@@ -670,6 +670,10 @@ const VIEW_SWITCH: usize = 5;
 /// The labels of the file buttons, which their tooltips show.
 const FILE_LABELS: [&str; FILE_BUTTONS] = ["New File", "Open File", "Save File"];
 
+/// How far below the middle of its button each file button's icon is drawn,
+/// in CSS pixels.
+const ICON_DROPS: [f64; FILE_BUTTONS] = [0.0, 0.0, 1.0];
+
 /// The names the test hooks give the buttons.
 #[cfg(feature = "test-hooks")]
 const TOP_BUTTON_NAMES: [&str; TOP_BUTTONS] = [
@@ -914,7 +918,7 @@ impl TopRow {
         }
         let scale = 18.0 / 24.0;
         let left = rect.x + (rect.width - 18.0) / 2.0;
-        let top = rect.y + (rect.height - 18.0) / 2.0;
+        let top = rect.y + (rect.height - 18.0) / 2.0 + ICON_DROPS[button];
         for outline in &ICON_OUTLINES[button] {
             canvas.stroke(&placed(outline, left, top, scale), 2.0 * scale, ICON);
         }

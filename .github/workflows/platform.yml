@@ -17,7 +17,9 @@ permissions:
 
 jobs:
   # Lint, unit tests and Rust tests, and the build of the test app that the
-  # spec jobs run. The spec jobs wait for this to pass.
+  # spec jobs run. The spec jobs wait for this to pass, and get the test app
+  # and the node_modules folder from it: node_modules as one tar file, which
+  # keeps the modes and links of its files.
   checks:
     runs-on: ${{ inputs.os }}
     steps:
@@ -44,6 +46,14 @@ jobs:
             target/test/debug/markdown-editor.exe
             target/test/debug/*-runner
             target/test/debug/*-runner.exe
+          if-no-files-found: error
+          retention-days: 1
+      - run: tar -cf node_modules.tar node_modules
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: node-modules-${{ runner.os }}
+          path: node_modules.tar
           if-no-files-found: error
           retention-days: 1
 
@@ -80,7 +90,13 @@ jobs:
           displayplacer list
           displayplacer "id:$(displayplacer list | grep -m1 'Persistent screen id' | cut -d' ' -f4) res:1600x1200"
           displayplacer list | grep -m1 'Resolution:'
-      - run: npm ci --ignore-scripts && npm run postinstall && npm run setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: node-modules-${{ runner.os }}
+      - run: tar -xf node_modules.tar
+        shell: bash
+      - if: matrix.group == 'browser'
+        run: npm run setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: test-app-${{ runner.os }}

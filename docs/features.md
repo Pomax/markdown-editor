@@ -6,7 +6,7 @@ This editor (well, "proof of concept of an editor") was written to do what I (Po
 
 ### Cross platform.
 
-This editor has precompiled releases for Windows (.exe), MacOS (.dmg), and Debian-based Linux (.deb), and can be manually compiled from source on pretty much any other flavour of Linux. It's a markdown editor, being specific to a single OS would be complete nonsense.
+This editor has precompiled releases for Windows (.exe), MacOS (.dmg), and Debian-based Linux (.deb), and can be manually compiled from source on pretty much any other flavour of Linux. It's a markdown editor, being specific to a single OS would be really weird.
 
 ### Small
 
@@ -23,7 +23,7 @@ Electron is one hell of a drug. It'd have been fine if it were a shared lib that
 
 And look, no one who ever wanted to "just edit a markdown document" went "Sure they're big but it's an entire desktop publishing suite, which is exactly what I want to edit this near-plain-text document". So this editor is small. It takes up 4ish MB. And that's _still_ at least twice what I think an editor like this should be.
 
-And yes, of course, if you're on Linux you may need to install the GTK Webview component which means the "total footprint" is more than a few MB, but that's at least a normal, shared library. Heck, more likely than not you already have it installed because other applications rely on it, too.
+*(And yes, of course, if you're on Linux you may need to install the GTK Webview component which means the "total footprint" is more than a few MB, but that's at least a normal, shared library. Heck, more likely than not you already have it installed because other applications rely on it, too)*
 
 ### Standalone.
 
