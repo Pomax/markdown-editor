@@ -10,8 +10,10 @@
 
 import { expect, test } from '@playwright/test';
 import {
+  END,
   HOME,
   MOD,
+  clickInEditor,
   closeApp,
   launchApp,
   loadContent,
@@ -185,7 +187,7 @@ test(`typing "this &larr; a" shows an arrow with the caret after what was typed`
   });
   expect(await treeCursorTextAround(page, 20, 20)).toEqual({
     type: `paragraph`,
-    before: `this &larr;`,
+    before: `this ←`,
     after: ``,
   });
 
@@ -199,7 +201,7 @@ test(`typing "this &larr; a" shows an arrow with the caret after what was typed`
   });
   expect(await treeCursorTextAround(page, 20, 20)).toEqual({
     type: `paragraph`,
-    before: `this &larr; a`,
+    before: `this ← a`,
     after: ``,
   });
 
@@ -209,5 +211,43 @@ test(`typing "this &larr; a" shows an arrow with the caret after what was typed`
 
   await setSourceView(page);
   const srcText = await page.locator(`.editor textarea`).inputValue();
-  expect(srcText).toContain(`this &larr; a`);
+  expect(srcText).toContain(`this ← a`);
+});
+
+test(`an HTML entity typed in inline code stays as typed, and one typed after it becomes its character`, async () => {
+  await typeAndGetCursor(page, `\`&amp;\` &amp;`);
+  expect(await treeCursorTextAround(page, 20, 20)).toEqual({
+    type: `paragraph`,
+    before: `\`&amp;\` &`,
+    after: ``,
+  });
+});
+
+test(`an HTML entity typed in a code block stays as typed`, async () => {
+  const fence = `\`\`\``;
+  await loadContent(page, `${fence}\ncode\n${fence}`);
+  await setWritingView(page);
+  await clickInEditor(page, page.locator(`.editor [data-node-id]`).first());
+  await page.keyboard.press(END);
+  for (const ch of ` &rarr;`) {
+    await page.keyboard.press(ch === ` ` ? `Space` : ch);
+    await page.waitForTimeout(50);
+  }
+  await expect
+    .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
+    .toContain(`code &rarr;`);
+});
+
+test(`an HTML entity typed in a table cell becomes its character`, async () => {
+  await loadContent(page, `| a |\n| --- |\n| b |`);
+  await setWritingView(page);
+  await clickInEditor(page, page.locator(`.editor td`).first());
+  await page.keyboard.press(END);
+  for (const ch of `&rarr;`) {
+    await page.keyboard.press(ch);
+    await page.waitForTimeout(50);
+  }
+  await expect
+    .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
+    .toContain(`| b\u2192 |`);
 });

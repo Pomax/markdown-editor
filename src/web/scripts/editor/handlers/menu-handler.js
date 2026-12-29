@@ -95,9 +95,6 @@ export class MenuHandler extends MenuHandlerData {
       case `file:restructureHeadings`:
         this.editor.restructureHeadings();
         break;
-      case `utilities:convertHtmlEntities`:
-        this.editor.convertHtmlEntities();
-        break;
       case `element:changeType`:
         this.handleChangeType(args[0]);
         break;

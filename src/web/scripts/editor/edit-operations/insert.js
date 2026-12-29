@@ -1,5 +1,35 @@
 /// <reference path="../../../../types.d.ts" />
 
+import { decodeHTMLEntity, tokenizeInline } from '../../../../parser/inline-tokenizer.js';
+
+/**
+ * The text left of the cursor and the text to insert there. Where a typed
+ * `;` completes an HTML entity, these are the text before the entity and
+ * the text the entity stands for.
+ * @param {string} left - The content before the cursor
+ * @param {string} text - The text being inserted
+ * @param {string} right - The content after the cursor
+ * @returns {{ left: string, text: string }}
+ */
+export function withCompletedEntity(left, text, right) {
+  if (text !== `;`) return { left, text };
+  // Text after a backtick that has no closing backtick yet is inline code
+  // that is still being typed.
+  if (left.split(`\``).length % 2 === 0) return { left, text };
+  const end = left.length + 1;
+  let position = 0;
+  for (const token of tokenizeInline(left + text + right)) {
+    position += token.raw.length;
+    if (position < end) continue;
+    if (position > end || token.type !== `html-entity`) break;
+    return {
+      left: left.slice(0, end - token.raw.length),
+      text: decodeHTMLEntity(token.raw),
+    };
+  }
+  return { left, text };
+}
+
 /**
  * Inserts text at the current tree cursor position, re-parses the affected
  * line to detect type changes (e.g. `# ` → heading), and re-renders.
@@ -45,12 +75,16 @@ export async function insertTextAtCursor(ops, text) {
   ) {
     const { cellRow, cellCol, offset } = ops.editor.syntaxTree.treeCursor;
     const cellText = ops.editor.tableManager.getTableCellText(node, cellRow, cellCol);
-    const left = cellText.substring(0, offset);
     const right = cellText.substring(offset);
-    ops.editor.tableManager.setTableCellText(node, cellRow, cellCol, left + text + right);
+    const { left, text: inserted } = withCompletedEntity(
+      cellText.substring(0, offset),
+      text,
+      right,
+    );
+    ops.editor.tableManager.setTableCellText(node, cellRow, cellCol, left + inserted + right);
     ops.editor.syntaxTree.treeCursor = {
       nodeId: node.id,
-      offset: left.length + text.length,
+      offset: left.length + inserted.length,
       cellRow,
       cellCol,
     };
@@ -62,8 +96,9 @@ export async function insertTextAtCursor(ops, text) {
   const oldPrefixLen = ops.editor.getPrefixLength(node);
 
   // Insert the text into the node's content at the cursor offset
-  const left = node.content.substring(0, ops.editor.syntaxTree.treeCursor.offset);
+  let left = node.content.substring(0, ops.editor.syntaxTree.treeCursor.offset);
   const right = node.content.substring(ops.editor.syntaxTree.treeCursor.offset);
+  if (!node.isRawBlock()) ({ left, text } = withCompletedEntity(left, text, right));
   const newContent = left + text + right;
 
   // Code-block content is raw code, not markdown — skip re-parsing

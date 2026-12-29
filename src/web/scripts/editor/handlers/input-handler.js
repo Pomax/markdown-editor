@@ -10,6 +10,7 @@
 
 import { isMac } from '../../utility/toolbar/toolbar-button.js';
 import { applyTextareaEdit } from '../formatters/source-formatter.js';
+import { withCompletedEntity } from '../edit-operations/insert.js';
 import { isRedoKey, isUndoKey } from '../managers/undo-manager.js';
 import { InputHandlerData } from '../types.js';
 import { holdsExactly, isShortcut } from './keyboard-handler.js';
@@ -109,6 +110,37 @@ export class InputHandler extends InputHandlerData {
           applyTextareaEdit(textarea, selectionStart, selectionEnd, `\t`, caret, caret);
         }
         return;
+      }
+      // A typed `;` that completes an HTML entity outside a fenced code
+      // block puts the entity's text in the entity's place.
+      const textarea = this.editor.sourceRendererV2.textarea;
+      if (
+        textarea &&
+        event.key === `;` &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        (isMac || !event.altKey)
+      ) {
+        const { value, selectionStart, selectionEnd } = textarea;
+        const lineStart = value.lastIndexOf(`\n`, selectionStart - 1) + 1;
+        const nextBreak = value.indexOf(`\n`, selectionEnd);
+        const lineEnd = nextBreak === -1 ? value.length : nextBreak;
+        const fences = value
+          .slice(0, lineStart)
+          .split(`\n`)
+          .filter((line) => /^ {0,3}(```|~~~)/.test(line)).length;
+        const { left, text } = withCompletedEntity(
+          value.slice(lineStart, selectionStart),
+          event.key,
+          value.slice(selectionEnd, lineEnd),
+        );
+        if (fences % 2 === 0 && text !== event.key) {
+          event.preventDefault();
+          const entityStart = lineStart + left.length;
+          const caret = entityStart + text.length;
+          applyTextareaEdit(textarea, entityStart, selectionEnd, text, caret, caret);
+          return;
+        }
       }
       await this.handleHistoryKey(event);
       return;

@@ -172,6 +172,10 @@ Note that disallowing a script that's already running will force the document to
 
 [I kinda use those a lot](https://pomax.github.io/bezierinfo), so as long as you're using the correct syntax to load the JS necessary to set up your custom element, it should work fine. Just be aware that document render passes may "reset" your custom elements.
 
+### You don't want HTML entities
+
+Unicode exists, you should use it... is what I would say if keyboards actually made typing things easy. Instead, HTML entities exist and they're a heck of a lot easier to type, but once you finish typing them, they immediately get converted to their actual text form. Because you're writing text. That's the point.
+
 ## "I thought this was part of Markdown?"
 
 Markdown, and especially Github flavored markdown, is pretty great, but it's also missing some super obvious things that the rest of the world went "okay but we need this" over, so this editor actually supports some extensions:
@@ -259,10 +263,6 @@ flowchart LR
 ## Assorted utilities:
 
 There are a few "things" that don't really fit a specific category...
-
-### Convert HTML entities
-
-Unicode exists, you should use it... is what I would say if keyboards actually made typing things easy. Instead, HTML entities exist and they're a heck of a lot easier to type but, uh, what if we just add a little util that turns those into "the actual text they are"? Once you're done writing, just run an HTML entity replacement to get rid of all those "and semi-colon" things and just have normal, proper text.
 
 ### Image gathering.
 

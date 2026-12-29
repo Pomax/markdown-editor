@@ -911,6 +911,7 @@ export class Editor extends EditorData {
     // always produce exactly one blank line between blocks.
     const normalised = markdown.replace(/\n{3,}/g, `\n\n`);
     this.syntaxTree = await parser.parseDocument(normalised);
+    this.syntaxTree.convertHtmlEntities();
     this.nameScriptsRelative();
 
     // Ensure there is at least one node so the editor is never empty
@@ -1598,23 +1599,6 @@ export class Editor extends EditorData {
     });
 
     this.renderNodesAndPlaceCursor({ updated: updatedIds });
-    this.setUnsavedChanges(true);
-  }
-
-  /**
-   * Replaces every HTML entity in the document's markdown with the
-   * character it stands for.
-   */
-  convertHtmlEntities() {
-    if (!this.syntaxTree) return;
-
-    const before = this.getMarkdown();
-    this.syntaxTree.convertHtmlEntities();
-    const after = this.getMarkdown();
-    if (after === before) return;
-
-    this.undoManager.recordChange({ type: `convertHtmlEntities`, before, after });
-    this.fullRenderAndPlaceCursor();
     this.setUnsavedChanges(true);
   }
 
