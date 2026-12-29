@@ -2,15 +2,22 @@
  * @fileoverview Unit test for scripts/build-test-app.js: the test build is
  * current, and is not built again, when it has been built, what it built is
  * there, and no file or folder it is built from has changed since; a file
- * changed, added or removed since makes it not current.
+ * changed, added or removed since makes it not current. The environment
+ * the test build is built in has the test target directory and the
+ * compiler's warnings as errors, and scripts/test-rust.js builds the Rust
+ * tests in it.
  */
 
 import assert from 'node:assert';
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildIsCurrent } from '../../../scripts/build-test-app.js';
+import {
+  TEST_TARGET_DIR,
+  buildIsCurrent,
+  testBuildEnvironment,
+} from '../../../scripts/build-test-app.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`);
 const project = join(root, `test-results`, `build-test-app`);
@@ -86,5 +93,19 @@ describe(`build-test-app`, () => {
   it(`is not current when a file was added to or removed from a folder it is built from since`, () => {
     changedAt(join(source, `web`), BUILT_AT + 10);
     assert.strictEqual(isCurrent(), false);
+  });
+});
+
+describe(`the test builds' environment`, () => {
+  it(`has the test target directory, and the compiler's warnings as errors`, () => {
+    const environment = testBuildEnvironment();
+    assert.strictEqual(environment.CARGO_TARGET_DIR, TEST_TARGET_DIR);
+    assert.match(environment.RUSTFLAGS ?? ``, /(^| )-D warnings$/);
+  });
+
+  it(`is the environment the Rust tests are built in`, () => {
+    const script = readFileSync(join(root, `scripts`, `test-rust.js`), `utf-8`);
+    assert.match(script, /env: testBuildEnvironment\(\)/);
+    assert.doesNotMatch(script, /RUSTFLAGS/);
   });
 });

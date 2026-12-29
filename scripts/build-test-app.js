@@ -4,7 +4,9 @@
  * Uses @tauri-apps/cli's Node API so no .cmd shim is spawned, and a cargo
  * target directory of its own (target/test, inside Cargo's target/, which
  * the lint and ignore rules already skip) so dev and test builds do not
- * recompile over each other. What the build leaves behind is deleted once
+ * recompile over each other. The compiler's warnings are errors. The Rust
+ * tests (test-rust.js) are built in the same directory with the same
+ * compiler flags. What the build leaves behind is deleted once
  * it is done. The same build builds the crate's input runners, which have
  * the test-hooks feature too. Nothing is built when the build is current:
  * when no file or folder it is built from has changed since it was last
@@ -27,6 +29,24 @@ const root = join(dirname(thisFile), `..`);
  * @type {string}
  */
 export const TEST_TARGET_DIR = join(root, `target`, `test`);
+
+/**
+ * The compiler flags the test builds are built with: the ones the
+ * environment has, and the compiler's warnings as errors.
+ * @type {string}
+ */
+const TEST_RUSTFLAGS = `${process.env.RUSTFLAGS ?? ``} -D warnings`.trim();
+
+/**
+ * The environment the test build and the Rust tests are built in: the
+ * current one, with the test target directory and the test builds'
+ * compiler flags. Cargo compiles a crate both depend on once for both when
+ * both build it in the same directory with the same flags.
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function testBuildEnvironment() {
+  return { ...process.env, CARGO_TARGET_DIR: TEST_TARGET_DIR, RUSTFLAGS: TEST_RUSTFLAGS };
+}
 
 /**
  * The built test executable's path for the current platform.
@@ -131,7 +151,7 @@ export async function buildTestApp() {
     return;
   }
   const started = new Date();
-  process.env.CARGO_TARGET_DIR = TEST_TARGET_DIR;
+  Object.assign(process.env, testBuildEnvironment());
   try {
     await run(
       [`build`, `--debug`, `--no-bundle`, `--features`, `test-hooks`, ...removeUnusedCommands()],
