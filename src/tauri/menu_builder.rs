@@ -277,7 +277,6 @@ pub fn build_utilities_menu() -> Value {
     json!({
         "label": "&Utilities",
         "submenu": [
-            item_plain("Convert HTML Entities", "utilities:convertHtmlEntities"),
             item_plain("Gather Images", "edit:gatherImages"),
             item_plain("Restructure Headings", "file:restructureHeadings"),
             item_plain("Word Count", "file:wordCount"),
@@ -1906,21 +1905,15 @@ mod tests {
         let shown = labels(&menu);
         assert_eq!(
             shown,
-            vec![
-                "Convert HTML Entities",
-                "Gather Images",
-                "Restructure Headings",
-                "Word Count",
-            ]
+            vec!["Gather Images", "Restructure Headings", "Word Count"]
         );
         let mut sorted = shown.clone();
         sorted.sort();
         assert_eq!(shown, sorted);
         let submenu = menu["submenu"].as_array().unwrap();
-        assert_eq!(submenu[0]["action"], "utilities:convertHtmlEntities");
-        assert_eq!(submenu[1]["action"], "edit:gatherImages");
-        assert_eq!(submenu[2]["action"], "file:restructureHeadings");
-        assert_eq!(submenu[3]["action"], "file:wordCount");
+        assert_eq!(submenu[0]["action"], "edit:gatherImages");
+        assert_eq!(submenu[1]["action"], "file:restructureHeadings");
+        assert_eq!(submenu[2]["action"], "file:wordCount");
     }
 
     #[test]

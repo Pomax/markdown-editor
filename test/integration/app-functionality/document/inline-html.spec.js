@@ -153,3 +153,29 @@ test(`&nbsp;, <br> and <span> in a table cell show in writing view`, async () =>
   await expect(span).toHaveAttribute(`style`, `border-top:1px solid black;`);
   expect(await span.evaluate((el) => el.textContent)).toBe(`wing area`);
 });
+
+test(`loading a document replaces each HTML entity with its character, and keeps code as written`, async () => {
+  const fence = `\`\`\``;
+  const written = [
+    `# Head &amp; tail`,
+    `Fish &amp; chips &rarr; &#169; &#x2014;`,
+    `> quoted &rarr; text`,
+    `- item &amp; more`,
+    `| a &amp; b | c |\n| --- | --- |\n| d &rarr; e | f |`,
+    `inline \`&amp;\` code`,
+    `${fence}\n&amp; stays\n${fence}`,
+  ].join(`\n\n`);
+  const loaded = [
+    `# Head & tail`,
+    `Fish & chips \u2192 \u00a9 \u2014`,
+    `> quoted \u2192 text`,
+    `- item & more`,
+    `| a & b | c |\n| --- | --- |\n| d \u2192 e | f |`,
+    `inline \`&amp;\` code`,
+    `${fence}\n&amp; stays\n${fence}`,
+  ].join(`\n\n`);
+  await loadContent(page, written);
+  await expect
+    .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
+    .toContain(loaded);
+});

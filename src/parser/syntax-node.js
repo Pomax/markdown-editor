@@ -1068,7 +1068,7 @@ export class SyntaxNode {
       const cells = line
         .split(`|`)
         .filter((_, idx, arr) => idx > 0 && idx < arr.length - 1)
-        .map((cell) => cell.trim());
+        .map((cell) => cell.replace(/^[ \t]+|[ \t]+$/g, ``));
       return [{ head: i === 0, cells }];
     });
   }

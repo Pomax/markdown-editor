@@ -106,6 +106,30 @@ test.describe(`Source textarea content`, () => {
     const value = await getTextareaValue(page);
     expect(value).toContain(`hello world\n appended`);
   });
+
+  test(`an HTML entity typed in the textarea becomes its character, and stays as typed in a code block`, async () => {
+    await loadContent(page, `hello world`);
+    await setSourceView(page);
+    const textarea = page.locator(`.editor.source-view-v2 textarea`);
+    await textarea.focus();
+    await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
+      el.setSelectionRange(5, 5);
+    });
+    await page.keyboard.type(` &rarr;`);
+    await expect.poll(() => getTextareaValue(page)).toContain(`hello \u2192 world`);
+
+    await setWritingView(page);
+    const fence = `\`\`\``;
+    await loadContent(page, `${fence}\ncode\n${fence}`);
+    await setSourceView(page);
+    await textarea.focus();
+    await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => {
+      const end = el.value.indexOf(`code`) + 4;
+      el.setSelectionRange(end, end);
+    });
+    await page.keyboard.type(` &rarr;`);
+    await expect.poll(() => getTextareaValue(page)).toContain(`code &rarr;`);
+  });
 });
 
 test.describe(`Source round-trip without edits`, () => {

@@ -154,12 +154,7 @@ function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
       item(PREFERENCES, `CmdOrCtrl+,`),
     ]),
     submenu(`View`, view),
-    submenu(`Utilities`, [
-      item(`Convert HTML Entities`),
-      item(`Gather Images`),
-      item(`Restructure Headings`),
-      item(`Word Count`),
-    ]),
+    submenu(`Utilities`, [item(`Gather Images`), item(`Restructure Headings`), item(`Word Count`)]),
     submenu(`Help`, [
       item(`Reload`, `CmdOrCtrl+Shift+R`),
       SEPARATOR,
@@ -426,28 +421,6 @@ test(`Restructure Headings renumbers the headings`, async () => {
   await app.menu.click([`Utilities`, `Restructure Headings`]);
   await expect.poll(() => editorContent()).toMatch(/^# Second$/m);
   expect(await editorContent()).toMatch(/^## Third$/m);
-});
-
-test(`Convert HTML Entities replaces each entity with its character`, async () => {
-  const fence = `\`\`\``;
-  const written = [
-    `Fish &amp; chips &rarr; &#169; &#x2014; &bogus; done`,
-    `> quoted &rarr; [link &amp; text](a.md)`,
-    `| a &amp; b | c |\n| --- | --- |\n| d &rarr; e | f |`,
-    `${fence}\n&amp; stays\n${fence}`,
-  ].join(`\n\n`);
-  const converted = [
-    `Fish & chips \u2192 \u00a9 \u2014 &bogus; done`,
-    `> quoted \u2192 [link & text](a.md)`,
-    `| a & b | c |\n| --- | --- |\n| d \u2192 e | f |`,
-    `${fence}\n&amp; stays\n${fence}`,
-  ].join(`\n\n`);
-  await loadContent(page, written);
-  await setWritingView(page);
-  await app.menu.click([`Utilities`, `Convert HTML Entities`]);
-  await expect.poll(() => editorContent()).toContain(converted);
-  await app.menu.click([`Edit`, `Undo`]);
-  await expect.poll(() => editorContent()).toContain(written);
 });
 
 for (const { state, withShiftZ } of REDO_SETTINGS) {
