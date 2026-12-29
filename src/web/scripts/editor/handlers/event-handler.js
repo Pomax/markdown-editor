@@ -71,12 +71,16 @@ export class EventHandler extends EventHandlerData {
 
   /**
    * Presents the active block once the pointer is released, after the
-   * click belonging to this release has been dispatched.
+   * click belonging to this release has been dispatched, unless a plain
+   * arrow key has been pressed since: its selectionchange presents the
+   * active block, with the tree cursor where the key moved the caret.
    */
   handlePointerUp() {
     if (!this.pointerIsDown) return;
     this.pointerIsDown = false;
-    setTimeout(() => this.updateActiveBlock());
+    setTimeout(() => {
+      if (!this.editor.arrowMove) this.updateActiveBlock();
+    });
   }
 
   /**

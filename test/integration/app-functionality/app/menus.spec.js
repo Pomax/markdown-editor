@@ -61,6 +61,9 @@ const PAGE_HANDLED = [
 /** @type {MenuEntry} */
 const SEPARATOR = { type: `separator` };
 
+/** The label of the entry Open Recent shows when there are no recent files. */
+const NO_RECENT_FILES = `No Recent Files`;
+
 /** The Edit menu's preferences item (`PREFERENCES_LABEL` in menu_builder.rs). */
 const PREFERENCES = process.platform === `darwin` ? `Settings…` : `Preferences`;
 
@@ -107,7 +110,7 @@ function submenu(label, entries) {
 function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
   const recent =
     recentFiles.length === 0
-      ? [{ label: `No Recent Files`, enabled: false }]
+      ? [{ label: NO_RECENT_FILES, enabled: false }]
       : [...recentFiles.map((file) => item(file)), SEPARATOR, item(`Clear Recent`)];
   const view = [
     item(`Writing View`, `CmdOrCtrl+1`),
@@ -134,8 +137,7 @@ function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
       SEPARATOR,
       item(`Close`, `CmdOrCtrl+W`),
       SEPARATOR,
-      submenu(`Restructure`, [item(`Headings`)]),
-      submenu(`Utilities`, [item(`Word Count`), { label: `Copy File Path`, enabled: !!filePath }]),
+      submenu(`Utilities`, [{ label: `Copy File Path`, enabled: !!filePath }]),
       SEPARATOR,
       item(`Exit`, process.platform === `darwin` ? `Cmd+Q` : `Alt+F4`),
     ]),
@@ -149,11 +151,15 @@ function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
       SEPARATOR,
       item(`Select All`, `CmdOrCtrl+A`),
       SEPARATOR,
-      submenu(`Images`, [item(`Gather`)]),
-      SEPARATOR,
       item(PREFERENCES, `CmdOrCtrl+,`),
     ]),
     submenu(`View`, view),
+    submenu(`Utilities`, [
+      item(`Convert HTML Entities`),
+      item(`Gather Images`),
+      item(`Restructure Headings`),
+      item(`Word Count`),
+    ]),
     submenu(`Help`, [
       item(`Reload`, `CmdOrCtrl+Shift+R`),
       SEPARATOR,
@@ -311,6 +317,16 @@ function changedEntries(before, after) {
 }
 
 /**
+ * The entries of the File menu's Open Recent submenu.
+ * @param {MenuEntry[]} menu
+ * @returns {MenuEntry[]}
+ */
+function recentEntries(menu) {
+  const file = menu.find((entry) => entry.label === `File`)?.submenu ?? [];
+  return file.find((entry) => entry.label === `Open Recent`)?.submenu ?? [];
+}
+
+/**
  * Asserts the built menu matches the expected template for the state,
  * waiting for the menu to be rebuilt, and showing how they differ when
  * it never matches.
@@ -398,7 +414,7 @@ test(`Preferences and Word Count open their dialogs`, async () => {
   await page.keyboard.press(`Escape`);
   await expect(page.locator(`dialog.preferences-dialog`)).toBeHidden();
 
-  await app.menu.click([`File`, `Utilities`, `Word Count`]);
+  await app.menu.click([`Utilities`, `Word Count`]);
   await expect(page.locator(`dialog.word-count-dialog`)).toBeVisible();
   await page.keyboard.press(`Escape`);
   await expect(page.locator(`dialog.word-count-dialog`)).toBeHidden();
@@ -407,9 +423,31 @@ test(`Preferences and Word Count open their dialogs`, async () => {
 test(`Restructure Headings renumbers the headings`, async () => {
   await loadContent(page, `## Second\n\nSome text\n\n### Third`);
   await setWritingView(page);
-  await app.menu.click([`File`, `Restructure`, `Headings`]);
+  await app.menu.click([`Utilities`, `Restructure Headings`]);
   await expect.poll(() => editorContent()).toMatch(/^# Second$/m);
   expect(await editorContent()).toMatch(/^## Third$/m);
+});
+
+test(`Convert HTML Entities replaces each entity with its character`, async () => {
+  const fence = `\`\`\``;
+  const written = [
+    `Fish &amp; chips &rarr; &#169; &#x2014; &bogus; done`,
+    `> quoted &rarr; [link &amp; text](a.md)`,
+    `| a &amp; b | c |\n| --- | --- |\n| d &rarr; e | f |`,
+    `${fence}\n&amp; stays\n${fence}`,
+  ].join(`\n\n`);
+  const converted = [
+    `Fish & chips \u2192 \u00a9 \u2014 &bogus; done`,
+    `> quoted \u2192 [link & text](a.md)`,
+    `| a & b | c |\n| --- | --- |\n| d \u2192 e | f |`,
+    `${fence}\n&amp; stays\n${fence}`,
+  ].join(`\n\n`);
+  await loadContent(page, written);
+  await setWritingView(page);
+  await app.menu.click([`Utilities`, `Convert HTML Entities`]);
+  await expect.poll(() => editorContent()).toContain(converted);
+  await app.menu.click([`Edit`, `Undo`]);
+  await expect.poll(() => editorContent()).toContain(written);
 });
 
 for (const { state, withShiftZ } of REDO_SETTINGS) {
@@ -548,4 +586,46 @@ test(`Exit closes the window`, async () => {
   const closed = page.waitForEvent(`close`);
   await app.menu.click([`File`, `Exit`]).catch(() => {});
   await closed;
+});
+
+test(`restoring ten files changes no more menu entries than differ`, async () => {
+  test.setTimeout(60_000);
+  const names = [
+    `bold-button`,
+    `details`,
+    `inline-html`,
+    `inputs`,
+    `list-items`,
+    `lorem`,
+    `many-sections`,
+    `nested`,
+    `toolbar-active`,
+    `images`,
+  ];
+  const files = names.map((name, index) => ({
+    filePath: path.join(projectRoot, `test`, `fixtures`, `${name}.md`),
+    active: index === names.length - 1,
+  }));
+  await closeApp(app);
+  const { app: restored } = await launchApp();
+  app = restored;
+  /** @type {MenuEntry[]} */
+  const before = await restored.menu.items();
+  await restored.menu.changes();
+  await restored.restoreOpenFiles(files);
+  await expect
+    .poll(async () => (await restored.documentsState()).length, { timeout: 30_000 })
+    .toBeGreaterThanOrEqual(names.length);
+  await new Promise((resolve) => setTimeout(resolve, 2 * CURSOR_REPORT_WAIT));
+  /** @type {MenuEntry[]} */
+  const after = await restored.menu.items();
+  // With no recent files before the restore, the `No Recent Files` entry
+  // is removed and the files' entries are added: one change more than the
+  // entries that differ, which are compared by position.
+  const placeholderRemoved =
+    recentEntries(before)[0]?.label === NO_RECENT_FILES &&
+    recentEntries(after)[0]?.label !== NO_RECENT_FILES;
+  expect(await restored.menu.changes()).toBeLessThanOrEqual(
+    changedEntries(before, after) + (placeholderRemoved ? 1 : 0),
+  );
 });

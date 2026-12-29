@@ -1602,6 +1602,23 @@ export class Editor extends EditorData {
   }
 
   /**
+   * Replaces every HTML entity in the document's markdown with the
+   * character it stands for.
+   */
+  convertHtmlEntities() {
+    if (!this.syntaxTree) return;
+
+    const before = this.getMarkdown();
+    this.syntaxTree.convertHtmlEntities();
+    const after = this.getMarkdown();
+    if (after === before) return;
+
+    this.undoManager.recordChange({ type: `convertHtmlEntities`, before, after });
+    this.fullRenderAndPlaceCursor();
+    this.setUnsavedChanges(true);
+  }
+
+  /**
    * Sets whether there are unsaved changes.
    * @param {boolean} hasChanges
    */

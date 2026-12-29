@@ -159,9 +159,9 @@ pub struct GatherPlan {
     pub copies: Vec<(String, String)>,
 }
 
-/// The whole menu template: File, Edit, View and Help, each label marking
-/// its first letter with `&` so that Alt plus that letter opens it on
-/// Windows.
+/// The whole menu template: File, Edit, View, Utilities and Help, each
+/// label marking its first letter with `&` so that Alt plus that letter
+/// opens it on Windows.
 pub fn build_menu(
     current_file_path: Option<&str>,
     recent_files: &[String],
@@ -173,6 +173,7 @@ pub fn build_menu(
         build_file_menu(current_file_path, recent_files),
         build_edit_menu(redo_with_shift_z),
         build_view_menu(open_files, numbering),
+        build_utilities_menu(),
         build_help_menu(),
     ])
 }
@@ -192,17 +193,7 @@ pub fn build_file_menu(current_file_path: Option<&str>, recent_files: &[String])
             separator(),
             item("Close", "CmdOrCtrl+W", "file:close"),
             separator(),
-            submenu(
-                "Restructure",
-                vec![item_plain("Headings", "file:restructureHeadings")],
-            ),
-            submenu(
-                "Utilities",
-                vec![
-                    item_plain("Word Count", "file:wordCount"),
-                    copy_path_item(current_file_path),
-                ],
-            ),
+            submenu("Utilities", vec![copy_path_item(current_file_path)]),
             separator(),
             exit_item(),
         ]
@@ -235,8 +226,6 @@ pub fn build_edit_menu(redo_with_shift_z: bool) -> Value {
             role_item("Paste", "CmdOrCtrl+V", "paste"),
             separator(),
             role_item("Select All", "CmdOrCtrl+A", "selectAll"),
-            separator(),
-            submenu("Images", vec![item_plain("Gather", "edit:gatherImages")]),
             separator(),
             item(PREFERENCES_LABEL, "CmdOrCtrl+,", "edit:preferences"),
         ]
@@ -281,6 +270,19 @@ pub fn build_view_menu(open_files: &[OpenFile], numbering: Numbering) -> Value {
 fn numbering_label(shown: bool, what: &str) -> String {
     let verb = if shown { "Hide" } else { "Show" };
     format!("{verb} {what}")
+}
+
+/// The Utilities menu template, its items in alphabetical order.
+pub fn build_utilities_menu() -> Value {
+    json!({
+        "label": "&Utilities",
+        "submenu": [
+            item_plain("Convert HTML Entities", "utilities:convertHtmlEntities"),
+            item_plain("Gather Images", "edit:gatherImages"),
+            item_plain("Restructure Headings", "file:restructureHeadings"),
+            item_plain("Word Count", "file:wordCount"),
+        ]
+    })
 }
 
 /// The Help menu template.
@@ -1245,7 +1247,7 @@ fn handle_about(app: &AppHandle) {
     }
 }
 
-/// Edit > Images > Gather: copies every image outside the document's
+/// Utilities > Gather Images: copies every image outside the document's
 /// folder into it and rewrites the references, asking for the document to
 /// be saved first when it has no file.
 fn handle_gather_images(app: &AppHandle) {
@@ -1835,7 +1837,6 @@ mod tests {
                 "<separator>",
                 "Close",
                 "<separator>",
-                "Restructure",
                 "Utilities",
                 "<separator>",
                 "Exit",
@@ -1849,10 +1850,10 @@ mod tests {
             submenu[2]["submenu"],
             json!([{ "label": "No Recent Files", "enabled": false }])
         );
-        let utilities = submenu[11]["submenu"].as_array().unwrap();
-        assert_eq!(utilities[1]["label"], "Copy File Path");
-        assert_eq!(utilities[1]["enabled"], false);
-        assert_eq!(submenu[13]["label"], "Exit");
+        let utilities = submenu[10]["submenu"].as_array().unwrap();
+        assert_eq!(utilities[0]["label"], "Copy File Path");
+        assert_eq!(utilities[0]["enabled"], false);
+        assert_eq!(submenu[12]["label"], "Exit");
     }
 
     #[test]
@@ -1867,8 +1868,8 @@ mod tests {
         assert_eq!(recent[1]["label"], "C:\\b.md");
         assert_eq!(recent[2]["type"], "separator");
         assert_eq!(recent[3]["label"], "Clear Recent");
-        let utilities = submenu[11]["submenu"].as_array().unwrap();
-        assert_eq!(utilities[1]["enabled"], true);
+        let utilities = submenu[10]["submenu"].as_array().unwrap();
+        assert_eq!(utilities[0]["enabled"], true);
     }
 
     #[test]
@@ -1887,8 +1888,6 @@ mod tests {
                 "<separator>",
                 "Select All",
                 "<separator>",
-                "Images",
-                "<separator>",
                 PREFERENCES_LABEL,
             ]
         );
@@ -1897,9 +1896,31 @@ mod tests {
         assert_eq!(submenu[3]["role"], "cut");
         assert_eq!(submenu[3]["accelerator"], "CmdOrCtrl+X");
         assert_eq!(submenu[7]["role"], "selectAll");
-        assert_eq!(submenu[9]["submenu"][0]["label"], "Gather");
-        assert_eq!(submenu[9]["submenu"][0]["action"], "edit:gatherImages");
-        assert_eq!(submenu[11]["accelerator"], "CmdOrCtrl+,");
+        assert_eq!(submenu[9]["accelerator"], "CmdOrCtrl+,");
+    }
+
+    #[test]
+    fn menu_builder_utilities_menu_items_in_alphabetical_order() {
+        let menu = build_utilities_menu();
+        assert_eq!(menu["label"], "&Utilities");
+        let shown = labels(&menu);
+        assert_eq!(
+            shown,
+            vec![
+                "Convert HTML Entities",
+                "Gather Images",
+                "Restructure Headings",
+                "Word Count",
+            ]
+        );
+        let mut sorted = shown.clone();
+        sorted.sort();
+        assert_eq!(shown, sorted);
+        let submenu = menu["submenu"].as_array().unwrap();
+        assert_eq!(submenu[0]["action"], "utilities:convertHtmlEntities");
+        assert_eq!(submenu[1]["action"], "edit:gatherImages");
+        assert_eq!(submenu[2]["action"], "file:restructureHeadings");
+        assert_eq!(submenu[3]["action"], "file:wordCount");
     }
 
     #[test]
@@ -2332,14 +2353,14 @@ mod tests {
             .iter()
             .map(|entry| entry["label"].as_str().unwrap())
             .collect();
-        assert_eq!(top, vec!["&File", "&Edit", "&View", "&Help"]);
+        assert_eq!(top, vec!["&File", "&Edit", "&View", "&Utilities", "&Help"]);
     }
 
     #[test]
     fn menu_builder_reads_the_access_letter_of_each_top_level_menu() {
         assert_eq!(
             top_level_letters(&build_menu(None, &[], &[], Numbering::default(), true)),
-            vec!['f', 'e', 'v', 'h']
+            vec!['f', 'e', 'v', 'u', 'h']
         );
     }
 

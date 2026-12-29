@@ -300,6 +300,26 @@ export class SyntaxNode {
   }
 
   /**
+   * Replaces each HTML entity in this node's content with the character
+   * it stands for, and has every child do the same.
+   */
+  convertHtmlEntities() {
+    if (INLINE_CONTENT_TYPES.has(this.type) || this.type === `table`) {
+      const decoder = document.createElement(`span`);
+      this.content = tokenizeInline(this.__content)
+        .map((token) => {
+          if (token.type !== `html-entity`) return token.raw;
+          decoder.innerHTML = token.raw;
+          return decoder.textContent;
+        })
+        .join(``);
+    }
+    for (const child of this.children) {
+      child.convertHtmlEntities();
+    }
+  }
+
+  /**
    * Removes a child node.
    * @param {SyntaxNode} child - The child node to remove
    * @returns {boolean} Whether the child was found and removed

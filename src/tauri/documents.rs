@@ -1086,7 +1086,9 @@ pub fn set_minimum(app: &AppHandle, window: &str, minimum: Value) -> bool {
 /// has unsaved changes, its view and where it is at. A report without a file
 /// path leaves the document's file as it is: the backend gives a document
 /// its file, and a page reports the state it had before it took in the file
-/// it was sent.
+/// it was sent. The app's tab bar, top row and menu are filled again only
+/// when the report changed the document's file, its unsaved changes or its
+/// view; any other report only saves the session.
 #[tauri::command]
 pub fn document_changed(document: Value, window: tauri::WebviewWindow, app: AppHandle) {
     if RELOADING
@@ -1101,10 +1103,15 @@ pub fn document_changed(document: Value, window: tauri::WebviewWindow, app: AppH
         return;
     };
     let tab_id = tab_id.as_str();
-    with(&app, |documents| {
+    let shown_changed = with(&app, |documents| {
         let Some(known) = documents.get_mut(tab_id) else {
-            return;
+            return false;
         };
+        let shown = (
+            known.file_path.clone(),
+            known.unsaved,
+            known.view_mode.clone(),
+        );
         if let Some(path) = document["filePath"]
             .as_str()
             .filter(|path| !path.is_empty())
@@ -1118,8 +1125,30 @@ pub fn document_changed(document: Value, window: tauri::WebviewWindow, app: AppH
         if document["position"].is_object() {
             known.position = document["position"].clone();
         }
+        shown
+            != (
+                known.file_path.clone(),
+                known.unsaved,
+                known.view_mode.clone(),
+            )
     });
-    refresh(&app);
+    if shown_changed {
+        refresh(&app);
+    } else {
+        save_session(&app);
+    }
+}
+
+/// Writes the `openFiles` setting from the documents, unless no document
+/// has a file, which leaves a saved session to restore.
+fn save_session(app: &AppHandle) {
+    let entries = with(app, |documents| documents.session_entries());
+    if !entries.is_empty() {
+        app.state::<crate::ipc_handler::Settings>()
+            .lock()
+            .expect("settings lock")
+            .set("openFiles", &Value::Array(entries));
+    }
 }
 
 /// Fills the tab bar's tabs and the View menu's file list from the
@@ -1130,7 +1159,7 @@ pub fn document_changed(document: Value, window: tauri::WebviewWindow, app: AppH
 /// for changes made outside the app, and keeps an open Edit Style window on
 /// the active document.
 pub fn refresh(app: &AppHandle) {
-    let (tabs, open_files, entries, view, files) = with(app, |documents| {
+    let (tabs, open_files, view, files) = with(app, |documents| {
         let active = documents.active_id().map(str::to_string);
         let is_active = |tab_id: &str| active.as_deref() == Some(tab_id);
         let tabs = documents
@@ -1163,7 +1192,7 @@ pub fn refresh(app: &AppHandle) {
             .iter()
             .filter_map(|document| document.file_path.clone())
             .collect();
-        (tabs, open_files, documents.session_entries(), view, files)
+        (tabs, open_files, view, files)
     });
     crate::file_manager::watch_files(app, &files);
     crate::app_bars::set_tabs(app, tabs);
@@ -1174,12 +1203,7 @@ pub fn refresh(app: &AppHandle) {
         .expect("menu lock")
         .open_files = open_files;
     crate::menu_builder::refresh_menu(app);
-    if !entries.is_empty() {
-        app.state::<crate::ipc_handler::Settings>()
-            .lock()
-            .expect("settings lock")
-            .set("openFiles", &Value::Array(entries));
-    }
+    save_session(app);
     crate::style_editor::follow_active(app);
 }
 
