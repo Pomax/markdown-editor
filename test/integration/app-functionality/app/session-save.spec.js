@@ -3,15 +3,24 @@
  *
  * Verifies that when the app flushes its open-files list (as it does on
  * close), the persisted data includes the correct cursor position and
- * the currently active ToC heading — and that reopening the app restores
- * both correctly.
+ * the currently active ToC heading, and that reopening the app restores
+ * both correctly. Also verifies that a restore never shows the files after
+ * the active one, which load behind it, and that each restored file's tab
+ * is there as the file is added.
  */
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-import { clickInEditor, closeApp, launchApp } from '../../test-utils.js';
+import {
+  activeTabLabel,
+  clickInEditor,
+  clickTab,
+  closeApp,
+  drawnTabs,
+  launchApp,
+} from '../../test-utils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -273,4 +282,48 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
   expect(tocAfter).toBe(savedHeadingText);
 
   ({ app, page } = app2);
+});
+
+test(`restoring shows no file after the active one, and gives each file its tab as it is added`, async ({}, testInfo) => {
+  testInfo.setTimeout(30_000);
+  const names = [`lorem`, `details`, `nested`, `list-items`];
+  const files = names.map((name) => path.join(FIXTURES_DIR, `${name}.md`));
+  const shownBefore = app.activeWindows.length;
+  const tabsBefore = (await drawnTabs(app)).length;
+
+  await app.restoreOpenFiles(files.map((filePath, index) => ({ filePath, active: index === 1 })));
+  /** @type {Set<number>} */
+  const tabCounts = new Set();
+  await expect
+    .poll(
+      async () => {
+        const count = (await drawnTabs(app)).length;
+        tabCounts.add(count);
+        return count;
+      },
+      { intervals: [5], timeout: 20_000 },
+    )
+    .toBe(tabsBefore + files.length);
+  expect([...tabCounts].length).toBeGreaterThan(2);
+
+  // The last file's page has its content while its window has not been shown.
+  const windows = (await app.documentsState()).slice(-files.length).map((file) => file.window);
+  const firstLine = (await readFile(files[3], `utf-8`)).trim().split(`\n`)[0];
+  await expect
+    .poll(
+      () => app.evaluate(`window.editorAPI?.getContent() ?? ""`, windows[3]).catch(() => ``),
+      { timeout: 20_000 },
+    )
+    .toContain(firstLine);
+  expect(app.activeWindows.slice(shownBefore)).toEqual([windows[0], windows[1]]);
+  expect(await activeTabLabel(app)).toBe(`details.md`);
+
+  await clickTab(app, `list-items.md`);
+  expect(app.activeWindows.at(-1)).toBe(windows[3]);
+  await expect
+    .poll(() => page.evaluate(() => window.editorAPI?.getContent() ?? ``))
+    .toContain(firstLine);
+
+  await clickTab(app, `details.md`);
+  expect(await activeTabLabel(app)).toBe(`details.md`);
 });

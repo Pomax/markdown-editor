@@ -39,9 +39,10 @@ jobs:
           path: crates.tar
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
 
-  # Each platform on its own (platform.yml), in one job: its checks, and
-  # then each group of specs. No platform waits for another.
+  # Each platform on its own (platform.yml), in two jobs: its build, with
+  # the checks, and then its specs. No platform waits for another.
   windows:
     needs: [check-label, zizmor, crates]
     uses: $/.github/workflows/platform.yml

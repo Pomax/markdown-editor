@@ -826,13 +826,22 @@ const startApp =
       : startOverDevtools;
 
 /**
+ * How much longer the test or hook that launches the app may take, in
+ * milliseconds: the time the three attempts of a launch can take together,
+ * each of which waits up to 15 seconds for the app.
+ */
+const LAUNCH_ALLOWANCE = 50_000;
+
+/**
  * Launches the Tauri test binary, attaches to its page, waits for the app
  * page to be ready, and sets a predictable viewport.
  *
  * Each launch gets its own DevTools port (on Linux, its own inspector
  * port and virtual display) and webview directory; the settings directory
  * is shared per spec file so its launches see the same settings, all
- * under test-results/. Retries up to three times.
+ * under test-results/. Retries up to three times, and gives the test or
+ * hook it is called from `LAUNCH_ALLOWANCE` more time, so that its
+ * timeout does not end a launch that is still being tried.
  *
  * With `visible`, the test build shows its window, for the real-input
  * specs, and the page keeps the window's own size, so a point on the page
@@ -853,6 +862,7 @@ export async function launchApp(
   const resultsDir = path.join(projectRoot, `test-results`);
   const settingsDir = path.join(resultsDir, `settings`, path.basename(test.info().file));
   const maxAttempts = 3;
+  test.info().setTimeout(test.info().timeout + LAUNCH_ALLOWANCE);
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     /** @type {(() => void)[]} */
     const cleanup = [];

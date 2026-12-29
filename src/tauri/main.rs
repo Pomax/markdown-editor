@@ -818,8 +818,11 @@ pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
 /// Restores open files from a previous session, on the operations thread:
 /// the files that can still be read are opened, in order, each with its
 /// cursor and table of contents positions, the first in the untitled
-/// document there is and the rest in documents of their own; and the
-/// document that was active is switched to.
+/// document there is and the rest in documents of their own. The files up
+/// to the one that was active, or the first when none was, are each shown
+/// as they open, which leaves that one the document shown. The files after
+/// it open behind it: each gets its tab and loads in a window that is not
+/// shown.
 pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value]) {
     let loaded: Vec<(&Value, String, String)> = entries
         .iter()
@@ -830,11 +833,20 @@ pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value]) {
             Some((entry, path, content))
         })
         .collect();
-    let Some(first) = loaded.first() else {
+    if loaded.is_empty() {
         return;
-    };
-    for (entry, path, content) in &loaded {
-        documents::open(
+    }
+    let active = loaded
+        .iter()
+        .position(|(entry, ..)| entry["active"] == true)
+        .unwrap_or(0);
+    for (index, (entry, path, content)) in loaded.iter().enumerate() {
+        let open = if index <= active {
+            documents::open
+        } else {
+            documents::open_behind
+        };
+        open(
             app,
             path,
             content,
@@ -842,11 +854,7 @@ pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value]) {
             &entry["tocHeadingPath"],
         );
     }
-    let active = loaded
-        .iter()
-        .find(|(entry, ..)| entry["active"] == true)
-        .unwrap_or(first);
-    if let Some(tab_id) = documents::tab_with_file(app, &active.1) {
+    if let Some(tab_id) = documents::tab_with_file(app, &loaded[active].1) {
         documents::switch(app, &tab_id);
     }
 }
