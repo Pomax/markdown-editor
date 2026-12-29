@@ -31,6 +31,8 @@ If you don't want to install hundreds of megabytes just to open a bloody text fi
 
 So we're keeping this simple: it's a boring old standalone application. Download the release (or compile it yourself), put it somewhere convenient (or shortcut/symlink to it), and then just... run that. The end.
 
+*(Note that "standalone" does not mean "fully self-contained": running the app will create a data folder in "wherever your OS says app data should go" in order to house the `settings.db` file that it reads from and writes to for app and document settings)*
+
 ## Writing modes:
 
 Some edits are best made in pure source. Some require sitting in front of a normal text editor for an hour or two. So you get both, and switching between the two is about as fast as typing the keyboard shortcut for it.
@@ -191,7 +193,7 @@ The editor comes with KaTeX in order to let you write math, using LaTeX math blo
   \left [
     C_1 \cdot f\left(\frac{z}{2} \cdot t_1 + \frac{z}{2}\right) + ... + C_n \cdot f\left(\frac{z}{2} \cdot t_n + \frac{z}{2}\right)
   \right ]
-  \ \ = \frac{z}{2} \cdot \sum_{i=1}^{n}{C_i \cdot f\left(\frac{z}{2} \cdot t_i + \frac{z}{2}\right)} 
+  \ \ = \frac{z}{2} \cdot \sum_{i=1}^{n}{C_i \cdot f\left(\frac{z}{2} \cdot t_i + \frac{z}{2}\right)}
   \end{array}
 \]
 ```
@@ -204,11 +206,11 @@ Turns into:
   \left [
     C_1 \cdot f\left(\frac{z}{2} \cdot t_1 + \frac{z}{2}\right) + ... + C_n \cdot f\left(\frac{z}{2} \cdot t_n + \frac{z}{2}\right)
   \right ]
-  \ \ = \frac{z}{2} \cdot \sum_{i=1}^{n}{C_i \cdot f\left(\frac{z}{2} \cdot t_i + \frac{z}{2}\right)} 
+  \ \ = \frac{z}{2} \cdot \sum_{i=1}^{n}{C_i \cdot f\left(\frac{z}{2} \cdot t_i + \frac{z}{2}\right)}
   \end{array}
 \]
 
-You do not get inline math. There is no world in which it makes sense to mix real math into your regular text. "But what if I need to say something about a vector in..." then you use normal bold or italic, you already have those available. You do not need inline _math_, as in writing entire math statements inside regular text. 
+You do not get inline math. There is no world in which it makes sense to mix real math into your regular text. "But what if I need to say something about a vector in..." then you use normal bold or italic, you already have those available. You do not need inline _math_, as in writing entire math statements inside regular text.
 
 ### You should be able to show charts.
 
