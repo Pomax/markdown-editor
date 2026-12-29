@@ -40,9 +40,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Each platform on its own (platform.yml): its checks,
-  # and then each group of specs in a job of its own. No platform waits for
-  # another.
+  # Each platform on its own (platform.yml), in one job: its checks, and
+  # then each group of specs. No platform waits for another.
   windows:
     needs: [check-label, zizmor, crates]
     uses: $/.github/workflows/platform.yml

@@ -1,5 +1,7 @@
 # Feature list
 
+{{:toc:}}
+
 ## Maximum utility:
 
 This editor (well, "proof of concept of an editor") was written to do what I (Pomax) need from an editor and really not much more. That means it's...
