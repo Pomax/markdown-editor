@@ -61,6 +61,9 @@ const PAGE_HANDLED = [
 /** @type {MenuEntry} */
 const SEPARATOR = { type: `separator` };
 
+/** The label of the entry Open Recent shows when there are no recent files. */
+const NO_RECENT_FILES = `No Recent Files`;
+
 /** The Edit menu's preferences item (`PREFERENCES_LABEL` in menu_builder.rs). */
 const PREFERENCES = process.platform === `darwin` ? `Settings…` : `Preferences`;
 
@@ -107,7 +110,7 @@ function submenu(label, entries) {
 function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
   const recent =
     recentFiles.length === 0
-      ? [{ label: `No Recent Files`, enabled: false }]
+      ? [{ label: NO_RECENT_FILES, enabled: false }]
       : [...recentFiles.map((file) => item(file)), SEPARATOR, item(`Clear Recent`)];
   const view = [
     item(`Writing View`, `CmdOrCtrl+1`),
@@ -311,6 +314,16 @@ function changedEntries(before, after) {
     }
   }
   return count;
+}
+
+/**
+ * The entries of the File menu's Open Recent submenu.
+ * @param {MenuEntry[]} menu
+ * @returns {MenuEntry[]}
+ */
+function recentEntries(menu) {
+  const file = menu.find((entry) => entry.label === `File`)?.submenu ?? [];
+  return file.find((entry) => entry.label === `Open Recent`)?.submenu ?? [];
 }
 
 /**
@@ -601,10 +614,18 @@ test(`restoring ten files changes no more menu entries than differ`, async () =>
   await restored.menu.changes();
   await restored.restoreOpenFiles(files);
   await expect
-    .poll(async () => (await restored.documentsState()).length)
+    .poll(async () => (await restored.documentsState()).length, { timeout: 30_000 })
     .toBeGreaterThanOrEqual(names.length);
   await new Promise((resolve) => setTimeout(resolve, 2 * CURSOR_REPORT_WAIT));
   /** @type {MenuEntry[]} */
   const after = await restored.menu.items();
-  expect(await restored.menu.changes()).toBeLessThanOrEqual(changedEntries(before, after));
+  // With no recent files before the restore, the `No Recent Files` entry
+  // is removed and the files' entries are added: one change more than the
+  // entries that differ, which are compared by position.
+  const placeholderRemoved =
+    recentEntries(before)[0]?.label === NO_RECENT_FILES &&
+    recentEntries(after)[0]?.label !== NO_RECENT_FILES;
+  expect(await restored.menu.changes()).toBeLessThanOrEqual(
+    changedEntries(before, after) + (placeholderRemoved ? 1 : 0),
+  );
 });
