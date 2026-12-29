@@ -35,7 +35,6 @@ const APP_MENU_SPECS = appSpecs(
   `menus`,
   `context-menu`,
   `tab-context-menu`,
-  `copy-file-path`,
   `dialogs`,
 );
 

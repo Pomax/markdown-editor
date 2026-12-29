@@ -229,7 +229,9 @@ fn rounded_rect(rect: Rect, radii: [f64; 4]) -> Vec<Segment> {
 }
 
 /// The outlines of the Lucide icons the file buttons show, as SVG path
-/// data in a 24 by 24 box, stroked 2 wide: New, Open and Save.
+/// data in a 24 by 24 box, stroked 2 wide: New, Open and Save. Open's
+/// outline is 2 lower in the box than Lucide's and Save's is 1.3333 lower,
+/// so that the three icons end on one line.
 const ICONS: [&[&str]; 3] = [
     &[
         "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
@@ -238,12 +240,12 @@ const ICONS: [&[&str]; 3] = [
         "M12 18v-6",
     ],
     &[
-        "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
+        "m6 16 1.5-2.9A2 2 0 0 1 9.24 12H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
     ],
     &[
-        "M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
-        "M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7",
-        "M7 3v4a1 1 0 0 0 1 1h7",
+        "M15.2 4.3333a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V20.3333a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6.3333a2 2 0 0 1 2-2z",
+        "M17 22.3333v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7",
+        "M7 4.3333v4a1 1 0 0 0 1 1h7",
     ],
 ];
 
@@ -670,10 +672,6 @@ const VIEW_SWITCH: usize = 5;
 /// The labels of the file buttons, which their tooltips show.
 const FILE_LABELS: [&str; FILE_BUTTONS] = ["New File", "Open File", "Save File"];
 
-/// How far below the middle of its button each file button's icon is drawn,
-/// in CSS pixels.
-const ICON_DROPS: [f64; FILE_BUTTONS] = [0.0, 0.0, 1.0];
-
 /// The names the test hooks give the buttons.
 #[cfg(feature = "test-hooks")]
 const TOP_BUTTON_NAMES: [&str; TOP_BUTTONS] = [
@@ -918,7 +916,7 @@ impl TopRow {
         }
         let scale = 18.0 / 24.0;
         let left = rect.x + (rect.width - 18.0) / 2.0;
-        let top = rect.y + (rect.height - 18.0) / 2.0 + ICON_DROPS[button];
+        let top = rect.y + (rect.height - 18.0) / 2.0;
         for outline in &ICON_OUTLINES[button] {
             canvas.stroke(&placed(outline, left, top, scale), 2.0 * scale, ICON);
         }
