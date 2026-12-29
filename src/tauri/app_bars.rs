@@ -230,8 +230,8 @@ fn rounded_rect(rect: Rect, radii: [f64; 4]) -> Vec<Segment> {
 
 /// The outlines of the Lucide icons the file buttons show, as SVG path
 /// data in a 24 by 24 box, stroked 2 wide: New, Open and Save. Open's
-/// outline is 2 lower in the box than Lucide's and Save's is 1.3333 lower,
-/// so that the three icons end on one line.
+/// outline is 2 lower in the box than Lucide's and Save's is 1 lower, so
+/// that all three end at 22 and their bottom edges are drawn alike.
 const ICONS: [&[&str]; 3] = [
     &[
         "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
@@ -243,9 +243,9 @@ const ICONS: [&[&str]; 3] = [
         "m6 16 1.5-2.9A2 2 0 0 1 9.24 12H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
     ],
     &[
-        "M15.2 4.3333a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V20.3333a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6.3333a2 2 0 0 1 2-2z",
-        "M17 22.3333v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7",
-        "M7 4.3333v4a1 1 0 0 0 1 1h7",
+        "M15.2 4a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+        "M17 22v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7",
+        "M7 4v4a1 1 0 0 0 1 1h7",
     ],
 ];
 
