@@ -343,10 +343,25 @@ struct Started {
     settings: settings_manager::SettingsManager,
 }
 
+/// Whether this launch of the test build claims no instance: under TESTING,
+/// unless `TESTING_SINGLE_INSTANCE` is set. Only the test build has this.
+#[cfg(feature = "test-hooks")]
+fn claims_no_instance() -> bool {
+    std::env::var("TESTING").is_ok() && std::env::var("TESTING_SINGLE_INSTANCE").is_err()
+}
+
 /// What a launch does before anything else: claims the instance for the
 /// settings directory of `settings_path`, then loads the settings. None
-/// when the launch handed its file to the running instance.
+/// when the launch handed its file to the running instance. The test build
+/// claims no instance when `claims_no_instance` says so.
 fn start(settings_path: &std::path::Path) -> Option<Started> {
+    #[cfg(feature = "test-hooks")]
+    if claims_no_instance() {
+        return Some(Started {
+            instance: None,
+            settings: load_settings(settings_path),
+        });
+    }
     let settings_dir = settings_path.parent().expect("settings directory");
     let instance = match claim_instance(settings_dir) {
         Claim::Handed => return None,

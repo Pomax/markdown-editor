@@ -310,10 +310,9 @@ test(`restoring shows no file after the active one, and gives each file its tab 
   const windows = (await app.documentsState()).slice(-files.length).map((file) => file.window);
   const firstLine = (await readFile(files[3], `utf-8`)).trim().split(`\n`)[0];
   await expect
-    .poll(
-      () => app.evaluate(`window.editorAPI?.getContent() ?? ""`, windows[3]).catch(() => ``),
-      { timeout: 20_000 },
-    )
+    .poll(() => app.evaluate(`window.editorAPI?.getContent() ?? ""`, windows[3]).catch(() => ``), {
+      timeout: 20_000,
+    })
     .toContain(firstLine);
   expect(app.activeWindows.slice(shownBefore)).toEqual([windows[0], windows[1]]);
   expect(await activeTabLabel(app)).toBe(`details.md`);

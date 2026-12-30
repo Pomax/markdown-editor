@@ -1,5 +1,8 @@
 /**
- * @fileoverview Integration tests for paste support.
+ * @fileoverview Every test that uses the clipboard: the app's, and those
+ * of the page in Firefox. No other spec file has one, and this file runs
+ * in the `firefox-solo` project of playwright.config.js, with nothing
+ * beside it, so that nothing else writes to the clipboard while it runs.
  *
  * Verifies that pasting text in both source and writing views:
  * - Inserts the text at the cursor position
@@ -11,22 +14,43 @@
  * Pasting image data writes it to a `<uuid4>.png` file next to a document
  * on disk and puts the image in the document, and in a document that is
  * not on disk pastes a line of text instead.
+ *
+ * Also: pasting lists in the source view, copying a typed character
+ * reference from the writing view, cutting and pasting in the Edit Style
+ * panel, Copy File Path of the tab context menu, and pasting and cutting
+ * on the page in Firefox.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { startServer, stopServer } from '../../test-http-server.js';
 import {
   END,
   HOME,
   MOD,
+  activeTabLabel,
   clickInEditor,
+  clickTopRowButton,
   closeApp,
+  documentStyleOf,
+  editorText,
   launchApp,
   loadContent,
+  openDocument,
   openDocumentWith,
+  panelCssEditor,
+  panelCssEditorHasFocus,
+  projectRoot,
+  resetPage,
+  rightClickTab,
   setSourceView,
   setWritingView,
+  styleEditorPage,
+  treeCursorTextAround,
+  typeAndGetCursor,
+  typeText,
+  writingViewTextAroundCaret,
 } from '../../test-utils.js';
 
 /**
@@ -396,5 +420,262 @@ test.describe(`Paste image data`, () => {
       return area.value.slice(area.selectionStart, area.selectionEnd);
     });
     expect(selected).toBe(`alt text here`);
+  });
+});
+
+test.describe(`Paste of lists in source view`, () => {
+  test(`pasting multi-line markdown with list items creates correct nodes`, async () => {
+    // Start with an empty paragraph: the user's exact scenario
+    await loadContent(page, `\n`);
+    await setSourceView(page);
+
+    // Focus the textarea
+    const textarea = page.locator(`.editor textarea`);
+    await textarea.click();
+    await page.waitForTimeout(200);
+
+    // Write the full multi-line content to the clipboard and paste via Ctrl+V.
+    const pasteText = `test\n\n1. one\n2. two\n3. three`;
+    await app.clipboard.writeText(pasteText);
+    await page.keyboard.press(`${MOD}+v`);
+    await page.waitForTimeout(300);
+
+    const value = await textarea.inputValue();
+    expect(value).toContain(`test`);
+    expect(value).toContain(`1. one`);
+    expect(value).toContain(`2. two`);
+    expect(value).toContain(`3. three`);
+  });
+
+  test(`pasting multi-line markdown with CRLF line endings parses correctly`, async () => {
+    await loadContent(page, `\n`);
+    await setSourceView(page);
+
+    const textarea = page.locator(`.editor textarea`);
+    await textarea.click();
+    await page.waitForTimeout(200);
+
+    // Use \r\n (Windows clipboard line endings)
+    const pasteText = `test\r\n\r\n1. one\r\n2. two\r\n3. three`;
+    await app.clipboard.writeText(pasteText);
+    await page.keyboard.press(`${MOD}+v`);
+    await page.waitForTimeout(300);
+
+    const value = await textarea.inputValue();
+    expect(value).toContain(`1. one`);
+    expect(value).toContain(`2. two`);
+    expect(value).toContain(`3. three`);
+  });
+});
+
+test.describe(`Copy in the writing view`, () => {
+  test(`typing "this &larr; a" shows an arrow with the caret after what was typed`, async () => {
+    await typeAndGetCursor(page, `this &larr;`);
+    expect(await writingViewTextAroundCaret(page, 20, 20)).toMatchObject({
+      before: `this ←`,
+      after: ``,
+    });
+    expect(await treeCursorTextAround(page, 20, 20)).toEqual({
+      type: `paragraph`,
+      before: `this ←`,
+      after: ``,
+    });
+
+    for (const ch of ` a`) {
+      await page.keyboard.press(ch);
+      await page.waitForTimeout(50);
+    }
+    expect(await writingViewTextAroundCaret(page, 20, 20)).toMatchObject({
+      before: `this ← a`,
+      after: ``,
+    });
+    expect(await treeCursorTextAround(page, 20, 20)).toEqual({
+      type: `paragraph`,
+      before: `this ← a`,
+      after: ``,
+    });
+
+    await page.keyboard.press(`Shift+${HOME}`);
+    await page.keyboard.press(`${MOD}+c`);
+    await expect.poll(() => app.clipboard.readText()).toBe(`this ← a`);
+
+    await setSourceView(page);
+    const srcText = await page.locator(`.editor textarea`).inputValue();
+    expect(srcText).toContain(`this ← a`);
+  });
+});
+
+test.describe(`Cut and paste in the Edit Style panel`, () => {
+  test.afterEach(async () => {
+    await page.evaluate(() => window.pageToBackendBridge.closeStyleEditor());
+    await expect.poll(() => app.windowState(`style-editor`)).toBe(null);
+  });
+
+  test(`the Edit menu's Select All, Cut, Copy and Paste act on the panel`, async () => {
+    const css = `h1 {\n  color: red;\n}`;
+    await setWritingView(page);
+    await loadContent(page, `# Title\n\n<style>\n${css}\n</style>\n\nText`);
+    await clickTopRowButton(app, `edit-style`);
+    const panelPage = await styleEditorPage(app);
+    const cssText = () => panelCssEditor(panelPage, `value`);
+    await expect.poll(cssText).toBe(css);
+
+    await app.menu.click([`Edit`, `Select All`]);
+    await expect.poll(() => panelCssEditor(panelPage, `selection`)).toEqual([0, css.length]);
+    expect(await panelCssEditorHasFocus(panelPage)).toBe(true);
+
+    await app.menu.click([`Edit`, `Copy`]);
+    await app.menu.click([`Edit`, `Cut`]);
+    await app.menu.click([`Edit`, `Paste`]);
+    expect((await app.sentKeystrokes()).slice(-3)).toEqual([`Ctrl+C`, `Ctrl+X`, `Ctrl+V`]);
+    expect(await panelCssEditorHasFocus(panelPage)).toBe(true);
+
+    const at = css.indexOf(`red`);
+    await panelCssEditor(panelPage, `select`, at, at + 3);
+    await panelPage.keyboard.press(`${MOD}+x`);
+    await expect.poll(cssText).toBe(`h1 {\n  color: ;\n}`);
+    await panelPage.keyboard.press(`${MOD}+v`);
+    await expect.poll(cssText).toBe(css);
+    await expect.poll(() => documentStyleOf(page)).toBe(css);
+    expect(await getMarkdown()).toContain(`Text`);
+  });
+});
+
+test.describe(`Copy File Path`, () => {
+  const readmePath = path.join(projectRoot, `README.md`);
+  const detailsPath = path.join(projectRoot, `test`, `fixtures`, `details.md`);
+
+  test.beforeAll(async () => {
+    await openDocument(app, page, readmePath);
+    await openDocument(app, page, detailsPath);
+  });
+
+  test(`Copy File Path copies the path of the tab that was right-clicked`, async () => {
+    await expect.poll(() => activeTabLabel(app)).toBe(`details.md`);
+    await rightClickTab(app, `README.md`);
+    expect(await app.contextMenu.click(`Copy File Path`)).toBe(true);
+    await expect
+      .poll(() => app.clipboard.readText())
+      .toBe(path.toNamespacedPath(fs.realpathSync.native(readmePath)));
+
+    await rightClickTab(app, `details.md`);
+    expect(await app.contextMenu.click(`Copy File Path`)).toBe(true);
+    await expect
+      .poll(() => app.clipboard.readText())
+      .toBe(path.toNamespacedPath(fs.realpathSync.native(detailsPath)));
+  });
+});
+
+test.describe(`On the page in Firefox`, () => {
+  /** @type {import('node:http').Server} */
+  let server;
+
+  /** @type {string} */
+  let baseURL;
+
+  test.beforeAll(async () => {
+    ({ server, baseURL } = await startServer());
+  });
+
+  test.afterAll(async () => {
+    await stopServer(server);
+  });
+
+  test.afterEach(async ({ page }) => {
+    await resetPage(page);
+  });
+
+  test(`editor page height grows when content exceeds initial min-height`, async ({ page }) => {
+    await page.goto(baseURL);
+
+    // Wait for the editor to initialize
+    await page.waitForSelector(`.editor [data-node-id]`);
+
+    const editor = page.locator(`.editor`);
+    await clickInEditor(page, editor);
+
+    // Measure the initial height of the editor (should be the A4 min-height)
+    const initialHeight = await editor.evaluate(
+      (el) => /** @type {HTMLElement} */ (el).offsetHeight,
+    );
+    expect(initialHeight).toBeGreaterThan(0);
+
+    // Paste enough lines to exceed the initial page height.
+    const lineCount = 80;
+    const lines = Array.from({ length: lineCount }, (_, i) => `Line ${i + 1}`).join(`\n`);
+    await page.evaluate((text) => navigator.clipboard.writeText(text), lines);
+    await page.keyboard.press(`${MOD}+v`);
+
+    // The editor height should now be greater than the initial min-height
+    const expandedHeight = await editor.evaluate(
+      (el) => /** @type {HTMLElement} */ (el).offsetHeight,
+    );
+    expect(expandedHeight).toBeGreaterThan(initialHeight);
+  });
+
+  test(`pasting with a selection replaces the selected text`, async ({ page }) => {
+    await page.goto(baseURL);
+    await page.waitForSelector(`.editor [data-node-id]`);
+
+    const editor = page.locator(`.editor`);
+    await clickInEditor(page, editor);
+
+    await typeText(page, `hello world`);
+
+    // Select "hello"
+    await page.keyboard.press(HOME);
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press(`Shift+ArrowRight`);
+    }
+
+    // Copy "hello" (sets clipboard)
+    await page.keyboard.press(`${MOD}+c`);
+
+    // Move to end and type more
+    await page.keyboard.press(END);
+    await typeText(page, ` test`);
+
+    // Now select "test" at the end
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press(`Shift+ArrowLeft`);
+    }
+
+    // Paste: should replace "test" with "hello"
+    await page.keyboard.press(`${MOD}+v`);
+
+    const content = await editorText(page);
+    expect(content).toBe(`hello world hello`);
+  });
+
+  test(`cut removes selected text and puts it on clipboard`, async ({ page }) => {
+    await page.goto(baseURL);
+    await page.waitForSelector(`.editor [data-node-id]`);
+
+    const editor = page.locator(`.editor`);
+    await clickInEditor(page, editor);
+
+    await typeText(page, `hello world`);
+
+    // Select "world"
+    await page.keyboard.press(END);
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press(`Shift+ArrowLeft`);
+    }
+
+    // Cut
+    await page.keyboard.press(`${MOD}+x`);
+
+    // "world" should be gone: read via evaluate to preserve trailing space
+    let content = await page.evaluate(
+      () => document.querySelector(`.editor [data-node-id]`)?.textContent ?? ``,
+    );
+    expect(content).toBe(`hello `);
+
+    // Paste at end: should paste "world" back
+    await page.keyboard.press(END);
+    await page.keyboard.press(`${MOD}+v`);
+
+    content = await editorText(page);
+    expect(content).toBe(`hello world`);
   });
 });

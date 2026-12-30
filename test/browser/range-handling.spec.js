@@ -1,12 +1,20 @@
 /**
  * @fileoverview Browser tests for range (selection) handling.
  * Covers: type-with-selection, backspace/delete-with-selection,
- * cross-node selection deletion, context-restricted Ctrl+A,
- * cut, copy, and paste-with-selection.
+ * cross-node selection deletion, context-restricted Ctrl+A, and copy.
+ * The cut and paste-with-selection tests are in clipboard.spec.js.
  */
 
 import { expect, test } from '@playwright/test';
-import { END, HOME, MOD, clickInEditor, resetPage } from '../integration/test-utils.js';
+import {
+  END,
+  HOME,
+  MOD,
+  clickInEditor,
+  editorText,
+  resetPage,
+  typeText,
+} from '../integration/test-utils.js';
 import { startServer, stopServer } from '../integration/test-http-server.js';
 
 /** @type {import('node:http').Server} */
@@ -28,31 +36,11 @@ test.afterEach(async ({ page }) => {
 });
 
 /**
- * Types a string character by character, waits for editor to settle.
- * @param {import('@playwright/test').Page} page
- * @param {string} text
- */
-async function typeText(page, text) {
-  for (const char of text) {
-    await page.keyboard.type(char);
-  }
-}
-
-/**
  * Select all text in the current element using Ctrl+A.
  * @param {import('@playwright/test').Page} page
  */
 async function selectAll(page) {
   await page.keyboard.press(`${MOD}+a`);
-}
-
-/**
- * Returns the trimmed inner text of the editor.
- * @param {import('@playwright/test').Page} page
- * @returns {Promise<string>}
- */
-async function editorText(page) {
-  return (await page.locator(`.editor`).innerText()).trim();
 }
 
 /**
@@ -368,76 +356,6 @@ test.describe(`Cross-node selection deletion`, () => {
     // Should be "alXta"
     const content = await editorText(page);
     expect(content.replace(/\s+/g, ` `).trim()).toBe(`alXta`);
-  });
-});
-
-test.describe(`Paste with selection`, () => {
-  test(`pasting with a selection replaces the selected text`, async ({ page }) => {
-    await page.goto(baseURL);
-    await page.waitForSelector(`.editor [data-node-id]`);
-
-    const editor = page.locator(`.editor`);
-    await clickInEditor(page, editor);
-
-    await typeText(page, `hello world`);
-
-    // Select "hello"
-    await page.keyboard.press(HOME);
-    for (let i = 0; i < 5; i++) {
-      await page.keyboard.press(`Shift+ArrowRight`);
-    }
-
-    // Copy "hello" (sets clipboard)
-    await page.keyboard.press(`${MOD}+c`);
-
-    // Move to end and type more
-    await page.keyboard.press(END);
-    await typeText(page, ` test`);
-
-    // Now select "test" at the end
-    for (let i = 0; i < 4; i++) {
-      await page.keyboard.press(`Shift+ArrowLeft`);
-    }
-
-    // Paste — should replace "test" with "hello"
-    await page.keyboard.press(`${MOD}+v`);
-
-    const content = await editorText(page);
-    expect(content).toBe(`hello world hello`);
-  });
-});
-
-test.describe(`Cut`, () => {
-  test(`cut removes selected text and puts it on clipboard`, async ({ page }) => {
-    await page.goto(baseURL);
-    await page.waitForSelector(`.editor [data-node-id]`);
-
-    const editor = page.locator(`.editor`);
-    await clickInEditor(page, editor);
-
-    await typeText(page, `hello world`);
-
-    // Select "world"
-    await page.keyboard.press(END);
-    for (let i = 0; i < 5; i++) {
-      await page.keyboard.press(`Shift+ArrowLeft`);
-    }
-
-    // Cut
-    await page.keyboard.press(`${MOD}+x`);
-
-    // "world" should be gone — read via evaluate to preserve trailing space
-    let content = await page.evaluate(
-      () => document.querySelector(`.editor [data-node-id]`)?.textContent ?? ``,
-    );
-    expect(content).toBe(`hello `);
-
-    // Paste at end — should paste "world" back
-    await page.keyboard.press(END);
-    await page.keyboard.press(`${MOD}+v`);
-
-    content = await editorText(page);
-    expect(content).toBe(`hello world`);
   });
 });
 

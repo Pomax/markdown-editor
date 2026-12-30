@@ -17,11 +17,26 @@ const config = {
 };
 
 /**
- * The specs that fail when other specs run beside them. They run one at a
- * time, in a run of their own after the other specs' run, as
- * scripts/test-integration.js runs them.
+ * The specs that fail when other specs run beside them, and the spec that
+ * has every test that uses the clipboard, which nothing else may write to
+ * while it runs. They run one at a time, in a run of their own after the
+ * other specs' run, as scripts/test-integration.js runs them.
  */
-const SOLO_SPECS = [`**/app/search.spec.js`, `**/document/view-switching.spec.js`, `**/content/inline-image.spec.js`];
+const SOLO_SPECS = [
+  `**/app/search.spec.js`,
+  `**/document/view-switching.spec.js`,
+  `**/content/inline-image.spec.js`,
+  `**/content/mermaid-loaded-document.spec.js`,
+  `**/interaction/clipboard.spec.js`,
+];
+
+/**
+ * The tag of the tests that verify that the app is one instance. Their
+ * apps check for a running instance, which no other test's app does, and
+ * they run in a run of their own, as scripts/test-integration.js runs
+ * them.
+ */
+const SINGLE_INSTANCE = /@single-instance/;
 
 if (CI_RUN) {
   Object.assign(config, {
@@ -42,11 +57,18 @@ export default defineConfig({
       name: `firefox`,
       use: { ...devices[`Desktop Firefox`] },
       testIgnore: SOLO_SPECS,
+      grepInvert: SINGLE_INSTANCE,
     },
     {
       name: `firefox-solo`,
       use: { ...devices[`Desktop Firefox`] },
       testMatch: SOLO_SPECS,
+      workers: 1,
+    },
+    {
+      name: `single-instance`,
+      use: { ...devices[`Desktop Firefox`] },
+      grep: SINGLE_INSTANCE,
       workers: 1,
     },
   ],

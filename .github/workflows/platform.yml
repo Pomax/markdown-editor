@@ -88,9 +88,10 @@ jobs:
           overwrite: true
 
   # The specs, against the test app the build job built: the specs that run
-  # beside each other, and then the specs that run one at a time (the
-  # firefox and firefox-solo projects in playwright.config.js). Either run
-  # failing does not stop the other. Each run writes the tests that failed
+  # beside each other, then the specs that run one at a time, and then the
+  # tests that verify that the app is one instance (the firefox,
+  # firefox-solo and single-instance projects in playwright.config.js). A run
+  # failing does not stop the others. Each run writes the tests that failed
   # to a file of its own in last-run/, which a job that fails uploads. A
   # later attempt of the same run downloads the files of the attempt before
   # it and runs only the tests they list, or every test when there are none.
@@ -151,6 +152,12 @@ jobs:
       - name: solo specs
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npx playwright test --project firefox-solo --pass-with-no-tests --last-failed-file last-run/firefox-solo.json $LAST_FAILED
+        shell: bash
+        env:
+          LAST_FAILED: ${{ github.run_attempt > 1 && '--last-failed' || '' }}
+      - name: single-instance specs
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npx playwright test --project single-instance --pass-with-no-tests --last-failed-file last-run/single-instance.json $LAST_FAILED
         shell: bash
         env:
           LAST_FAILED: ${{ github.run_attempt > 1 && '--last-failed' || '' }}

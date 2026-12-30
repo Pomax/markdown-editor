@@ -305,7 +305,8 @@ process.on(`exit`, () => {
 /**
  * What one attempt at a launch gets: the app's arguments, whether its
  * window shows, whether the page keeps the window's own size, whether the
- * screen is recorded while the app starts, its webview
+ * screen is recorded while the app starts, whether the app checks for a
+ * running instance, its webview
  * and settings directories, and a list to push what undoes each step
  * onto, for a failed attempt.
  * @typedef {object} LaunchAttempt
@@ -313,6 +314,7 @@ process.on(`exit`, () => {
  * @property {boolean} visible
  * @property {boolean} keepWindowSize
  * @property {boolean} recordLaunch
+ * @property {boolean} singleInstance
  * @property {string} webviewDir
  * @property {string} settingsDir
  * @property {(() => void)[]} cleanup
@@ -439,6 +441,7 @@ async function startOverDevtools({
   extraArgs,
   visible,
   keepWindowSize,
+  singleInstance,
   webviewDir,
   settingsDir,
   cleanup,
@@ -452,6 +455,7 @@ async function startOverDevtools({
       TESTING_DEVTOOLS_PORT: String(port),
       TESTING_SETTINGS_DIR: settingsDir,
       ...(visible ? { TESTING_VISIBLE: `1` } : {}),
+      ...(singleInstance ? { TESTING_SINGLE_INSTANCE: `1` } : {}),
     },
     stdio: [`pipe`, `pipe`, `inherit`],
     windowsHide: true,
@@ -549,6 +553,7 @@ async function startOnLinux({
   visible,
   keepWindowSize,
   recordLaunch,
+  singleInstance,
   webviewDir,
   settingsDir,
   cleanup,
@@ -573,6 +578,7 @@ async function startOnLinux({
       TESTING: `1`,
       TESTING_VISIBLE: `1`,
       TESTING_SETTINGS_DIR: settingsDir,
+      ...(singleInstance ? { TESTING_SINGLE_INSTANCE: `1` } : {}),
       ...launchTraceEnvironment(appStarted),
     },
     stdio: [`pipe`, `pipe`, `inherit`],
@@ -731,13 +737,21 @@ async function waitForPageInput(app, page) {
  * @param {LaunchAttempt} attempt
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
-async function startOnMac({ extraArgs, visible, keepWindowSize, settingsDir, cleanup }) {
+async function startOnMac({
+  extraArgs,
+  visible,
+  keepWindowSize,
+  singleInstance,
+  settingsDir,
+  cleanup,
+}) {
   const child = spawn(TEST_APP_BINARY, extraArgs, {
     env: {
       ...process.env,
       TESTING: `1`,
       TESTING_SETTINGS_DIR: settingsDir,
       ...(visible ? { TESTING_VISIBLE: `1` } : {}),
+      ...(singleInstance ? { TESTING_SINGLE_INSTANCE: `1` } : {}),
     },
     stdio: [`pipe`, `pipe`, `pipe`],
   });
@@ -849,15 +863,17 @@ const LAUNCH_ALLOWANCE = 50_000;
  * the window's own size without the window showing, for specs that
  * measure the window itself. With `recordLaunch`, on Linux with `visible`,
  * the screen is recorded from before the app is started until five seconds
- * after, for `launchRecording`.
+ * after, for `launchRecording`. An app the tests start does not check for
+ * a running instance, so apps with the same settings directory run beside
+ * each other; with `singleInstance` it does, for the specs that test that.
  *
  * @param {string[]} [extraArgs]  Additional CLI arguments (e.g. a file path).
- * @param {{ visible?: boolean, keepWindowSize?: boolean, recordLaunch?: boolean }} [options]
+ * @param {{ visible?: boolean, keepWindowSize?: boolean, recordLaunch?: boolean, singleInstance?: boolean }} [options]
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
 export async function launchApp(
   extraArgs = [],
-  { visible = false, keepWindowSize = visible, recordLaunch = false } = {},
+  { visible = false, keepWindowSize = visible, recordLaunch = false, singleInstance = false } = {},
 ) {
   const resultsDir = path.join(projectRoot, `test-results`);
   const settingsDir = path.join(resultsDir, `settings`, path.basename(test.info().file));
@@ -879,6 +895,7 @@ export async function launchApp(
         visible,
         keepWindowSize,
         recordLaunch,
+        singleInstance,
         webviewDir,
         settingsDir,
         cleanup,
@@ -1743,4 +1760,141 @@ export function countDrawnMermaidRenders(on) {
  */
 export function drawnMermaidRenders(on) {
   return on.evaluate(() => /** @type {any} */ (window).drawnMermaidRenders);
+}
+
+/**
+ * Types text into a fresh paragraph by loading empty content, clicking
+ * the editor, then pressing each key individually.  Returns the cursor
+ * offset (character position within the line) after all keys have been
+ * typed.
+ *
+ * @param {import('@playwright/test').Page} pg
+ * @param {string} text - The text to type character by character
+ * @returns {Promise<{cursorOffset: number, lineText: string}>}
+ */
+export async function typeAndGetCursor(pg, text) {
+  await loadContent(pg, ``);
+  await setWritingView(pg);
+
+  // Click the editor to focus it.
+  const editor = pg.locator(`.editor`);
+  await editor.click();
+  await pg.waitForTimeout(100);
+
+  // Type each character individually so the editor processes each keystroke.
+  for (const ch of text) {
+    await pg.keyboard.press(ch);
+    await pg.waitForTimeout(50);
+  }
+  await pg.waitForTimeout(100);
+
+  // Read the cursor position and line text content from the DOM.
+  const result = await pg.evaluate(() => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+
+    const range = sel.getRangeAt(0);
+    const node = range.startContainer;
+    const offset = range.startOffset;
+
+    // Walk up to find the [data-node-id] element
+    let el = node instanceof HTMLElement ? node : node.parentElement;
+    while (el && !el.dataset.nodeId) {
+      el = el.parentElement;
+    }
+    if (!el) return;
+
+    // Compute the character offset from the start of the line's
+    // text content up to the cursor position.
+    const contentEl = el.querySelector(`.md-content`) ?? el;
+    const walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
+    let charOffset = 0;
+    let textNode = walker.nextNode();
+    while (textNode) {
+      if (textNode === node) {
+        charOffset += offset;
+        break;
+      }
+      charOffset += textNode.textContent?.length ?? 0;
+      textNode = walker.nextNode();
+    }
+
+    return {
+      cursorOffset: charOffset,
+      lineText: contentEl.textContent || ``,
+    };
+  });
+
+  return result ?? { cursorOffset: -1, lineText: `` };
+}
+
+/**
+ * Right-clicks a tab and waits for its menu to be recorded.
+ * @param {TauriApp} app
+ * @param {string} label
+ * @returns {Promise<{ x: number, y: number, items: any[] }>} The recorded menu.
+ */
+export async function rightClickTab(app, label) {
+  const count = (await app.contextMenus()).length;
+  const tab = (await drawnTabs(app)).find((drawn) => drawn.label === label);
+  if (!tab) throw new Error(`the tab bar has no tab ${label}`);
+  const x = Math.round(tab.rect.x + tab.rect.width / 2);
+  const y = Math.round(tab.rect.y + tab.rect.height / 2);
+  await app.bars.pointer(`tabs`, `menu`, { x, y });
+  await expect.poll(async () => (await app.contextMenus()).length).toBe(count + 1);
+  const menu = (await app.contextMenus()).at(-1);
+  expect({ x: menu.x, y: menu.y }).toEqual({ x, y });
+  return menu;
+}
+
+/**
+ * Types a string character by character, waits for editor to settle.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} text
+ */
+export async function typeText(page, text) {
+  for (const char of text) {
+    await page.keyboard.type(char);
+  }
+}
+
+/**
+ * Returns the trimmed inner text of the editor.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string>}
+ */
+export async function editorText(page) {
+  return (await page.locator(`.editor`).innerText()).trim();
+}
+
+/**
+ * Calls a method of the CSS editor in the Edit Style panel.
+ * @param {import('@playwright/test').Page} panelPage
+ * @param {string} method
+ * @param {...number} args
+ * @returns {Promise<any>}
+ */
+export function panelCssEditor(panelPage, method, ...args) {
+  return panelPage.evaluate(
+    ([name, values]) => /** @type {any} */ (window).cssEditor[name](...values),
+    /** @type {[string, number[]]} */ ([method, args]),
+  );
+}
+
+/**
+ * Whether the CSS editor in the Edit Style panel has the keyboard focus.
+ * @param {import('@playwright/test').Page} panelPage
+ * @returns {Promise<boolean>}
+ */
+export function panelCssEditorHasFocus(panelPage) {
+  return panelPage.evaluate(() => !!document.activeElement?.classList.contains(`cm-content`));
+}
+
+/**
+ * The style content of the document a page shows.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string>}
+ */
+export function documentStyleOf(page) {
+  return page.evaluate(() => /** @type {any} */ (window).__editor.documentStyle());
 }
