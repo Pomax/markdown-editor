@@ -2,6 +2,10 @@
 
 ## v4.x
 
+### v4.1.1
+
+- **cleanup**: general cleanup, including removing duplicated functionality.
+
 ### v4.1.0
 
 - **HTML entities**: these now get converted to their real text equivalent, both on document load, and when you type them. Because that's the whole point: these are text documents, writing something using an HTML entity is a means to an end, and that end is "actual text".
