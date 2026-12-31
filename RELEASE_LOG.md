@@ -2,6 +2,10 @@
 
 ## v4.x
 
+### v4.2.0
+
+- **Inline ToC**: added support for in-document ToC syntax, supporting the various ways common tools do this. `[TOC]`, `[[_TOC_]]`, `* TOC` with `{:toc}` on the next line, and `({{ .TableOfContents }})` all work. 
+
 ### v4.1.1
 
 - **cleanup**: general cleanup, including removing duplicated functionality.
