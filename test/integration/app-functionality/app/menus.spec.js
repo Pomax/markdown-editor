@@ -104,10 +104,10 @@ function submenu(label, entries) {
 
 /**
  * The menu expected for the given state.
- * @param {{ filePath?: string, recentFiles: string[], openFiles: { label: string, active: boolean }[] }} state
+ * @param {{ recentFiles: string[], openFiles: { label: string, active: boolean }[] }} state
  * @returns {MenuEntry[]}
  */
-function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
+function expectedMenuTemplate({ recentFiles, openFiles }) {
   const recent =
     recentFiles.length === 0
       ? [{ label: NO_RECENT_FILES, enabled: false }]
@@ -136,8 +136,6 @@ function expectedMenuTemplate({ filePath, recentFiles, openFiles }) {
       submenu(`Export`, [item(`HTML`)]),
       SEPARATOR,
       item(`Close`, `CmdOrCtrl+W`),
-      SEPARATOR,
-      submenu(`Utilities`, [{ label: `Copy File Path`, enabled: !!filePath }]),
       SEPARATOR,
       item(`Exit`, process.platform === `darwin` ? `Cmd+Q` : `Alt+F4`),
     ]),
@@ -325,15 +323,14 @@ function recentEntries(menu) {
  * Asserts the built menu matches the expected template for the state,
  * waiting for the menu to be rebuilt, and showing how they differ when
  * it never matches.
- * @param {string | undefined} filePath
  * @param {string[]} files
  */
-async function expectMenuToMatch(filePath, files) {
+async function expectMenuToMatch(files) {
   await flushOpenFiles();
   await expect(async () => {
     const openFiles = await openFilesFromTabBar();
     expect(shown(await app.menu.items())).toEqual(
-      expectedMenuTemplate({ filePath, recentFiles: files, openFiles }),
+      expectedMenuTemplate({ recentFiles: files, openFiles }),
     );
   }).toPass({ timeout: 5_000 });
 }
@@ -361,7 +358,7 @@ async function editItems() {
 }
 
 test(`the menu matches the expected template with no file open`, async () => {
-  await expectMenuToMatch(undefined, []);
+  await expectMenuToMatch([]);
 });
 
 test(`only the six page-handled Edit shortcuts are left unregistered`, async () => {
@@ -384,7 +381,7 @@ test(`the Redo item shows Ctrl+Y with the redo setting off and Ctrl+Shift+Z with
     await chooseRedoKey(true);
   }
   await expect.poll(editItems).toEqual([`Undo CmdOrCtrl+Z`, `Redo CmdOrCtrl+Shift+Z`]);
-  await expectMenuToMatch(undefined, []);
+  await expectMenuToMatch([]);
 });
 
 test(`New adds a tab and Close removes it`, async () => {
@@ -501,13 +498,13 @@ test(`Debug opens DevTools`, async () => {
 test(`the menu matches the expected template with a file open`, async () => {
   await openFile(loremPath);
   await expect.poll(() => activeTabLabel(app)).toBe(`lorem.md`);
-  await expectMenuToMatch(loremPath, [loremPath]);
+  await expectMenuToMatch([loremPath]);
 });
 
 test(`the menu matches the expected template with two files and recent files`, async () => {
   await openFile(readmePath);
   await expect.poll(() => activeTabLabel(app)).toBe(`README.md`);
-  await expectMenuToMatch(readmePath, [readmePath, loremPath]);
+  await expectMenuToMatch([readmePath, loremPath]);
 
   /** @type {MenuEntry[]} */
   const items = await app.menu.items();

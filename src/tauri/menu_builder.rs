@@ -163,14 +163,13 @@ pub struct GatherPlan {
 /// label marking its first letter with `&` so that Alt plus that letter
 /// opens it on Windows.
 pub fn build_menu(
-    current_file_path: Option<&str>,
     recent_files: &[String],
     open_files: &[OpenFile],
     numbering: Numbering,
     redo_with_shift_z: bool,
 ) -> Value {
     json!([
-        build_file_menu(current_file_path, recent_files),
+        build_file_menu(recent_files),
         build_edit_menu(redo_with_shift_z),
         build_view_menu(open_files, numbering),
         build_utilities_menu(),
@@ -179,7 +178,7 @@ pub fn build_menu(
 }
 
 /// The File menu template.
-pub fn build_file_menu(current_file_path: Option<&str>, recent_files: &[String]) -> Value {
+pub fn build_file_menu(recent_files: &[String]) -> Value {
     json!({
         "label": "&File",
         "submenu": [
@@ -192,8 +191,6 @@ pub fn build_file_menu(current_file_path: Option<&str>, recent_files: &[String])
             submenu("Export", vec![item_plain("HTML", "file:exportHtml")]),
             separator(),
             item("Close", "CmdOrCtrl+W", "file:close"),
-            separator(),
-            submenu("Utilities", vec![copy_path_item(current_file_path)]),
             separator(),
             exit_item(),
         ]
@@ -510,14 +507,12 @@ pub fn numbering_shown(app: &AppHandle) -> Numbering {
 fn apply_menu(app: &AppHandle) {
     let redo_with_shift_z = crate::ipc_handler::redo_with_shift_z(app);
     let numbering = numbering_shown(app);
-    let active_file = crate::documents::active_file_path(app);
     let (old, new) = {
         let file_manager = app.state::<FileManagerState>();
         let file_manager = file_manager.lock().expect("file manager lock");
         let menu_state = app.state::<MenuState>();
         let mut menu_state = menu_state.lock().expect("menu lock");
         let new = build_menu(
-            active_file.as_deref(),
             &file_manager.recent_files,
             &menu_state.open_files,
             numbering,
@@ -1071,7 +1066,6 @@ fn run_item(app: &AppHandle, info: &ItemInfo) {
         Some("file:load") => run_in_background(app, handle_load),
         Some("file:loadRecent") => handle_load_recent(app, &arg),
         Some("file:clearRecent") => clear_recent_files(app),
-        Some("file:copyPath") => copy_file_path(app),
         Some("tab:copyPath") if !arg.is_empty() => copy_to_clipboard(app, &arg),
         Some("app:exit") => handle_exit(app),
         Some("app:reload") => handle_reload(app),
@@ -1182,14 +1176,6 @@ fn clear_recent_files(app: &AppHandle) {
     refresh_menu(app);
 }
 
-/// File > Utilities > Copy File Path: copies the current file's path to
-/// the system clipboard.
-fn copy_file_path(app: &AppHandle) {
-    if let Some(path) = current_file_path(app) {
-        copy_to_clipboard(app, &path);
-    }
-}
-
 /// Copies text to the system clipboard.
 fn copy_to_clipboard(app: &AppHandle, text: &str) {
     use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -1210,8 +1196,13 @@ pub fn handle_reload(app: &AppHandle) {
     crate::documents::run(app, crate::documents::Operation::Reload);
 }
 
-/// Help > Debug: opens DevTools.
+/// Help > Debug: opens DevTools, or on Windows closes the DevTools docked
+/// below the documents, which have no title bar to close them with.
 fn handle_debug(app: &AppHandle) {
+    #[cfg(windows)]
+    if crate::app_bars::close_devtools() {
+        return;
+    }
     if let Some(window) = crate::active_document_window(app) {
         window.open_devtools();
     }
@@ -1662,15 +1653,6 @@ fn build_recent_submenu(recent_files: &[String]) -> Vec<Value> {
     items
 }
 
-/// The Copy File Path item, enabled only when a file is open.
-fn copy_path_item(current_file_path: Option<&str>) -> Value {
-    json!({
-        "label": "Copy File Path",
-        "enabled": current_file_path.is_some(),
-        "action": "file:copyPath"
-    })
-}
-
 /// The Exit item, with the platform's accelerator.
 fn exit_item() -> Value {
     let accelerator = if cfg!(target_os = "macos") {
@@ -1820,8 +1802,8 @@ mod tests {
     }
 
     #[test]
-    fn menu_builder_file_menu_without_a_file_or_recents() {
-        let menu = build_file_menu(None, &[]);
+    fn menu_builder_file_menu_without_recents() {
+        let menu = build_file_menu(&[]);
         assert_eq!(menu["label"], "&File");
         assert_eq!(
             labels(&menu),
@@ -1836,8 +1818,6 @@ mod tests {
                 "<separator>",
                 "Close",
                 "<separator>",
-                "Utilities",
-                "<separator>",
                 "Exit",
             ]
         );
@@ -1849,16 +1829,13 @@ mod tests {
             submenu[2]["submenu"],
             json!([{ "label": "No Recent Files", "enabled": false }])
         );
-        let utilities = submenu[10]["submenu"].as_array().unwrap();
-        assert_eq!(utilities[0]["label"], "Copy File Path");
-        assert_eq!(utilities[0]["enabled"], false);
-        assert_eq!(submenu[12]["label"], "Exit");
+        assert_eq!(submenu[10]["label"], "Exit");
     }
 
     #[test]
-    fn menu_builder_file_menu_with_a_file_and_recents() {
+    fn menu_builder_file_menu_with_recents() {
         let recents = vec!["C:\\a.md".to_string(), "C:\\b.md".to_string()];
-        let menu = build_file_menu(Some("C:\\a.md"), &recents);
+        let menu = build_file_menu(&recents);
         let submenu = menu["submenu"].as_array().unwrap();
         let recent = submenu[2]["submenu"].as_array().unwrap();
         assert_eq!(recent[0]["label"], "C:\\a.md");
@@ -1867,8 +1844,6 @@ mod tests {
         assert_eq!(recent[1]["label"], "C:\\b.md");
         assert_eq!(recent[2]["type"], "separator");
         assert_eq!(recent[3]["label"], "Clear Recent");
-        let utilities = submenu[10]["submenu"].as_array().unwrap();
-        assert_eq!(utilities[0]["enabled"], true);
     }
 
     #[test]
@@ -2238,7 +2213,7 @@ mod tests {
 
     #[test]
     fn menu_builder_keeps_every_child_of_an_unchanged_submenu() {
-        let menu = build_file_menu(None, &[]);
+        let menu = build_file_menu(&[]);
         let steps = plan_children(children(&menu), children(&menu));
         assert_eq!(
             steps,
@@ -2339,7 +2314,7 @@ mod tests {
 
     #[test]
     fn menu_builder_marks_an_access_letter_in_each_top_level_menu() {
-        let menu = build_menu(None, &[], &[], Numbering::default(), true);
+        let menu = build_menu(&[], &[], Numbering::default(), true);
         let top: Vec<&str> = menu
             .as_array()
             .unwrap()
@@ -2352,7 +2327,7 @@ mod tests {
     #[test]
     fn menu_builder_reads_the_access_letter_of_each_top_level_menu() {
         assert_eq!(
-            top_level_letters(&build_menu(None, &[], &[], Numbering::default(), true)),
+            top_level_letters(&build_menu(&[], &[], Numbering::default(), true)),
             vec!['f', 'e', 'v', 'u', 'h']
         );
     }
@@ -2369,7 +2344,7 @@ mod tests {
     fn menu_builder_finds_the_item_registered_for_a_shortcut() {
         let mut items = HashMap::new();
         record_items(
-            &build_menu(None, &[], &[], Numbering::default(), true),
+            &build_menu(&[], &[], Numbering::default(), true),
             &mut items,
         );
         assert_eq!(
@@ -2393,7 +2368,6 @@ mod tests {
     fn menu_builder_every_registered_shortcut_is_named_by_a_key() {
         let mut items = HashMap::new();
         let template = build_menu(
-            Some("C:\\docs\\a.md"),
             &["C:\\docs\\a.md".to_string()],
             &[open_file("t1", "a.md", true)],
             Numbering::default(),

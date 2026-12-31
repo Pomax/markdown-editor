@@ -83,6 +83,16 @@ describe(`TauriApp hook protocol`, () => {
     assert.strictEqual(await p, 1);
   });
 
+  it(`keeps the window of every document the app says it shows, in order`, () => {
+    const child = new FakeChild();
+    const app = new TauriApp(child);
+    for (const window of [`document-1`, `document-2`, `document-1`]) {
+      child.push(`${TAG}${JSON.stringify({ event: `active`, window })}`);
+    }
+    assert.strictEqual(app.activeWindow, `document-1`);
+    assert.deepStrictEqual(app.activeWindows, [`document-1`, `document-2`, `document-1`]);
+  });
+
   it(`rejects pending calls when the child exits`, async () => {
     const child = new FakeChild();
     const app = new TauriApp(child);

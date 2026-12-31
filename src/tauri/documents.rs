@@ -8,8 +8,10 @@
 //! document's page what to load and when it is hidden and shown, with the
 //! menu actions `document:open`, `document:hiding` and `document:shown`,
 //! waiting a limited time for the page to answer, with the `document_answer`
-//! command. After every operation the tab bar, the file list in the View
-//! menu and the `openFiles` setting are made from the documents.
+//! command. A document that is added gets its tab in the tab bar at once,
+//! before its window is created. After every operation the tab bar, the
+//! file list in the View menu and the `openFiles` setting are made from the
+//! documents.
 //!
 //! A document window is created hidden and attached to the main window,
 //! between the top row and the tab bar. One document window at a time is
@@ -79,13 +81,28 @@ impl Documents {
     /// active. Returns its tab id. Its window's label is `document-` and the
     /// number of its tab id.
     pub fn new_document(&mut self, view_mode: Option<String>) -> String {
-        let window = format!("{}{}", crate::DOCUMENT_WINDOW_PREFIX, self.last_id + 1);
+        let window = self.next_window();
         self.new_document_in(view_mode, window)
+    }
+
+    /// The label of the window of the next document that is added without a
+    /// window to use: `document-` and the number of its tab id.
+    pub fn next_window(&self) -> String {
+        format!("{}{}", crate::DOCUMENT_WINDOW_PREFIX, self.last_id + 1)
     }
 
     /// Adds an untitled document after the others, in a view, that uses a
     /// window with a label, and makes it active. Returns its tab id.
     pub fn new_document_in(&mut self, view_mode: Option<String>, window: String) -> String {
+        let tab_id = self.add_behind(view_mode, window);
+        self.active = Some(tab_id.clone());
+        tab_id
+    }
+
+    /// Adds an untitled document after the others, in a view, that uses a
+    /// window with a label, and leaves the active document as it is. Returns
+    /// its tab id.
+    pub fn add_behind(&mut self, view_mode: Option<String>, window: String) -> String {
         self.last_id += 1;
         let tab_id = format!("tab-{}", self.last_id);
         self.documents.push(Document {
@@ -98,7 +115,6 @@ impl Documents {
             title: None,
             minimum: None,
         });
-        self.active = Some(tab_id.clone());
         tab_id
     }
 
@@ -366,7 +382,8 @@ fn perform(app: &AppHandle, operation: Operation) {
     match operation {
         Operation::New => {
             let view = active_view(app);
-            let tab_id = add_document(app, view.clone(), None);
+            let tab_id = add_document(app, view.clone(), None, false);
+            fill_tab_bar(app);
             create(app, &tab_id);
             load(app, &tab_id, None, "", &Value::Null, &Value::Null, view);
             show(app, &tab_id);
@@ -652,6 +669,7 @@ pub fn open(
                     document.unsaved = false;
                 }
             });
+            fill_tab_bar(app);
             let view = active_view(app);
             load(
                 app,
@@ -665,7 +683,8 @@ pub fn open(
         }
         Opening::NewDocument => {
             let view = active_view(app);
-            let tab_id = add_document(app, view.clone(), Some(file_path));
+            let tab_id = add_document(app, view.clone(), Some(file_path), false);
+            fill_tab_bar(app);
             create(app, &tab_id);
             load(
                 app,
@@ -682,14 +701,53 @@ pub fn open(
     }
 }
 
-/// Adds a document, in a view and for a file or none, after the others and
-/// active, in the spare window when one is ready. Returns its tab id.
-fn add_document(app: &AppHandle, view: Option<String>, file_path: Option<&str>) -> String {
+/// Opens a file that has been read in a new document behind the visible
+/// one, with the cursor at a cursor path and the table of contents at a
+/// heading path: the document gets its tab, and then a window whose page
+/// loads the file, and is neither made active nor shown. A file that a
+/// document has already is left to that document.
+pub fn open_behind(
+    app: &AppHandle,
+    file_path: &str,
+    content: &str,
+    cursor_path: &Value,
+    toc_heading_path: &Value,
+) {
+    if tab_with_file(app, file_path).is_some() {
+        return;
+    }
+    let view = active_view(app);
+    let tab_id = add_document(app, view.clone(), Some(file_path), true);
+    fill_tab_bar(app);
+    create(app, &tab_id);
+    load(
+        app,
+        &tab_id,
+        Some(file_path),
+        content,
+        cursor_path,
+        toc_heading_path,
+        view,
+    );
+    prepare_spare(app);
+}
+
+/// Adds a document, in a view and for a file or none, after the others, in
+/// the spare window when one is ready: active, or behind the active
+/// document. Returns its tab id.
+fn add_document(
+    app: &AppHandle,
+    view: Option<String>,
+    file_path: Option<&str>,
+    behind: bool,
+) -> String {
     let spare = take_spare(app);
     with(app, |documents| {
-        let tab_id = match spare {
-            Some(window) => documents.new_document_in(view, window),
-            None => documents.new_document(view),
+        let window = spare.unwrap_or_else(|| documents.next_window());
+        let tab_id = if behind {
+            documents.add_behind(view, window)
+        } else {
+            documents.new_document_in(view, window)
         };
         if let Some(document) = documents.get_mut(&tab_id) {
             document.file_path = file_path.map(str::to_string);
@@ -1151,18 +1209,11 @@ fn save_session(app: &AppHandle) {
     }
 }
 
-/// Fills the tab bar's tabs and the View menu's file list from the
-/// documents, has the top row show the active document's view and whether
-/// it has scripts, rebuilds the
-/// menu, writes the `openFiles` setting, unless no document has a file,
-/// which leaves a saved session to restore, watches the documents' files
-/// for changes made outside the app, and keeps an open Edit Style window on
-/// the active document.
-pub fn refresh(app: &AppHandle) {
-    let (tabs, open_files, view, files) = with(app, |documents| {
+/// Fills the tab bar's tabs from the documents.
+fn fill_tab_bar(app: &AppHandle) {
+    let tabs = with(app, |documents| {
         let active = documents.active_id().map(str::to_string);
-        let is_active = |tab_id: &str| active.as_deref() == Some(tab_id);
-        let tabs = documents
+        documents
             .all()
             .iter()
             .map(|document| {
@@ -1171,10 +1222,25 @@ pub fn refresh(app: &AppHandle) {
                     Documents::tab_label(document),
                     document.file_path.clone(),
                     document.unsaved,
-                    is_active(&document.tab_id),
+                    active.as_deref() == Some(document.tab_id.as_str()),
                 )
             })
-            .collect();
+            .collect()
+    });
+    crate::app_bars::set_tabs(app, tabs);
+}
+
+/// Fills the tab bar's tabs and the View menu's file list from the
+/// documents, has the top row show the active document's view and whether
+/// it has scripts, rebuilds the
+/// menu, writes the `openFiles` setting, unless no document has a file,
+/// which leaves a saved session to restore, watches the documents' files
+/// for changes made outside the app, and keeps an open Edit Style window on
+/// the active document.
+pub fn refresh(app: &AppHandle) {
+    let (open_files, view, files) = with(app, |documents| {
+        let active = documents.active_id().map(str::to_string);
+        let is_active = |tab_id: &str| active.as_deref() == Some(tab_id);
         let open_files = documents
             .menu_labels()
             .into_iter()
@@ -1192,10 +1258,10 @@ pub fn refresh(app: &AppHandle) {
             .iter()
             .filter_map(|document| document.file_path.clone())
             .collect();
-        (tabs, open_files, view, files)
+        (open_files, view, files)
     });
     crate::file_manager::watch_files(app, &files);
-    crate::app_bars::set_tabs(app, tabs);
+    fill_tab_bar(app);
     crate::app_bars::set_view_mode(app, view.as_deref());
     crate::scripts::show_in_top_row(app);
     app.state::<crate::menu_builder::MenuState>()
@@ -1538,6 +1604,16 @@ mod tests {
         assert_eq!(documents.new_document(None), "tab-1");
         assert_eq!(documents.new_document(None), "tab-2");
         assert_eq!(documents.active_id(), Some("tab-2"));
+    }
+
+    #[test]
+    fn a_document_added_behind_leaves_the_active_document_active() {
+        let mut documents = documents_for(&[Some("/docs/a.md"), Some("/docs/b.md")]);
+        let window = documents.next_window();
+        assert_eq!(documents.add_behind(None, window), "tab-3");
+        assert_eq!(documents.active_id(), Some("tab-2"));
+        assert_eq!(documents.all().len(), 3);
+        assert_eq!(documents.get("tab-3").unwrap().window, "document-3");
     }
 
     #[test]

@@ -1,0 +1,38 @@
+name: Tested on
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  tested-on:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [Windows, macOS, Linux]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLATFORM: ${{ matrix.platform }}
+      PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+      COMPARE: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.event.after }}
+    steps:
+      - name: Uncheck the platforms when a push touches source or test files
+        if: github.event.action == 'synchronize'
+        run: |
+          touched="$(gh api "$COMPARE" --jq 'any(.files[].filename; test("^(src|test)/"))' || echo true)"
+          if [ "$touched" = true ]; then
+            body="$(gh api "$PULL" --jq '(.body // "") | gsub("(?m)^(?<a>[ \t]*[-*] )\\[[xX]\\](?<b> (Windows|macOS|Linux)[ \t\r]*)$"; "\(.a)[ ]\(.b)")')"
+            gh api -X PATCH "$PULL" -f body="$body" > /dev/null
+          fi
+      - name: Require the platform to be checked
+        run: |
+          if ! gh api "$PULL" --jq '.body // ""' | grep -qE "^[[:space:]]*[-*] \[[xX]\] $PLATFORM[[:space:]]*\$"; then
+            echo "::error::Not tested on $PLATFORM"
+            exit 1
+          fi

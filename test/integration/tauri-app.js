@@ -165,6 +165,13 @@ export class TauriApp {
   activeWindow;
 
   /**
+   * The label of the window of each document the app has shown, in the
+   * order its `active` lines named them.
+   * @type {string[]}
+   */
+  activeWindows = [];
+
+  /**
    * Resolves the pending call named by a tagged reply line, and keeps the
    * window an `active` line names; ignores any other output.
    * @param {string} line
@@ -180,6 +187,7 @@ export class TauriApp {
     }
     if (message.event === `active`) {
       this.activeWindow = message.window;
+      this.activeWindows.push(message.window);
       return;
     }
     const pending = this.#pending.get(message.id);

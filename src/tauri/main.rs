@@ -343,10 +343,25 @@ struct Started {
     settings: settings_manager::SettingsManager,
 }
 
+/// Whether this launch of the test build claims no instance: under TESTING,
+/// unless `TESTING_SINGLE_INSTANCE` is set. Only the test build has this.
+#[cfg(feature = "test-hooks")]
+fn claims_no_instance() -> bool {
+    std::env::var("TESTING").is_ok() && std::env::var("TESTING_SINGLE_INSTANCE").is_err()
+}
+
 /// What a launch does before anything else: claims the instance for the
 /// settings directory of `settings_path`, then loads the settings. None
-/// when the launch handed its file to the running instance.
+/// when the launch handed its file to the running instance. The test build
+/// claims no instance when `claims_no_instance` says so.
 fn start(settings_path: &std::path::Path) -> Option<Started> {
+    #[cfg(feature = "test-hooks")]
+    if claims_no_instance() {
+        return Some(Started {
+            instance: None,
+            settings: load_settings(settings_path),
+        });
+    }
     let settings_dir = settings_path.parent().expect("settings directory");
     let instance = match claim_instance(settings_dir) {
         Claim::Handed => return None,
@@ -818,8 +833,11 @@ pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
 /// Restores open files from a previous session, on the operations thread:
 /// the files that can still be read are opened, in order, each with its
 /// cursor and table of contents positions, the first in the untitled
-/// document there is and the rest in documents of their own; and the
-/// document that was active is switched to.
+/// document there is and the rest in documents of their own. The files up
+/// to the one that was active, or the first when none was, are each shown
+/// as they open, which leaves that one the document shown. The files after
+/// it open behind it: each gets its tab and loads in a window that is not
+/// shown.
 pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value]) {
     let loaded: Vec<(&Value, String, String)> = entries
         .iter()
@@ -830,11 +848,20 @@ pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value]) {
             Some((entry, path, content))
         })
         .collect();
-    let Some(first) = loaded.first() else {
+    if loaded.is_empty() {
         return;
-    };
-    for (entry, path, content) in &loaded {
-        documents::open(
+    }
+    let active = loaded
+        .iter()
+        .position(|(entry, ..)| entry["active"] == true)
+        .unwrap_or(0);
+    for (index, (entry, path, content)) in loaded.iter().enumerate() {
+        let open = if index <= active {
+            documents::open
+        } else {
+            documents::open_behind
+        };
+        open(
             app,
             path,
             content,
@@ -842,11 +869,7 @@ pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value]) {
             &entry["tocHeadingPath"],
         );
     }
-    let active = loaded
-        .iter()
-        .find(|(entry, ..)| entry["active"] == true)
-        .unwrap_or(first);
-    if let Some(tab_id) = documents::tab_with_file(app, &active.1) {
+    if let Some(tab_id) = documents::tab_with_file(app, &loaded[active].1) {
         documents::switch(app, &tab_id);
     }
 }

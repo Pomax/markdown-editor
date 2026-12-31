@@ -3,16 +3,13 @@
  * delimiters in writing view.
  *
  * Typing `*`, `_`, `~~`, or `<sub>` leaves the cursor immediately after
- * the typed character.  Typing a character reference such as `&larr;`
- * leaves it after the character the writing view shows for it, and
- * copying it from the writing view copies that character.
+ * the typed character.  The test that types a character reference such as
+ * `&larr;` and copies it is in clipboard.spec.js.
  */
 
 import { expect, test } from '@playwright/test';
 import {
   END,
-  HOME,
-  MOD,
   clickInEditor,
   closeApp,
   launchApp,
@@ -20,7 +17,7 @@ import {
   setSourceView,
   setWritingView,
   treeCursorTextAround,
-  writingViewTextAroundCaret,
+  typeAndGetCursor,
 } from '../../test-utils.js';
 
 /** @type {import('../../tauri-app.js').TauriApp} */
@@ -36,72 +33,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await closeApp(app);
 });
-
-/**
- * Types text into a fresh paragraph by loading empty content, clicking
- * the editor, then pressing each key individually.  Returns the cursor
- * offset (character position within the line) after all keys have been
- * typed.
- *
- * @param {import('@playwright/test').Page} pg
- * @param {string} text - The text to type character by character
- * @returns {Promise<{cursorOffset: number, lineText: string}>}
- */
-async function typeAndGetCursor(pg, text) {
-  await loadContent(pg, ``);
-  await setWritingView(pg);
-
-  // Click the editor to focus it.
-  const editor = pg.locator(`.editor`);
-  await editor.click();
-  await pg.waitForTimeout(100);
-
-  // Type each character individually so the editor processes each keystroke.
-  for (const ch of text) {
-    await pg.keyboard.press(ch);
-    await pg.waitForTimeout(50);
-  }
-  await pg.waitForTimeout(100);
-
-  // Read the cursor position and line text content from the DOM.
-  const result = await pg.evaluate(() => {
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
-
-    const range = sel.getRangeAt(0);
-    const node = range.startContainer;
-    const offset = range.startOffset;
-
-    // Walk up to find the [data-node-id] element
-    let el = node instanceof HTMLElement ? node : node.parentElement;
-    while (el && !el.dataset.nodeId) {
-      el = el.parentElement;
-    }
-    if (!el) return;
-
-    // Compute the character offset from the start of the line's
-    // text content up to the cursor position.
-    const contentEl = el.querySelector(`.md-content`) ?? el;
-    const walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
-    let charOffset = 0;
-    let textNode = walker.nextNode();
-    while (textNode) {
-      if (textNode === node) {
-        charOffset += offset;
-        break;
-      }
-      charOffset += textNode.textContent?.length ?? 0;
-      textNode = walker.nextNode();
-    }
-
-    return {
-      cursorOffset: charOffset,
-      lineText: contentEl.textContent || ``,
-    };
-  });
-
-  return result ?? { cursorOffset: -1, lineText: `` };
-}
 
 test(`cursor stays after * when typing "this is a *"`, async () => {
   const { cursorOffset, lineText } = await typeAndGetCursor(page, `this is a *`);
@@ -177,41 +108,6 @@ test(`typing after closing ** produces plain text, not bold`, async () => {
   await setSourceView(page);
   const srcText = await page.locator(`.editor textarea`).inputValue();
   expect(srcText).toMatch(/\*\*bold\*\* after/);
-});
-
-test(`typing "this &larr; a" shows an arrow with the caret after what was typed`, async () => {
-  await typeAndGetCursor(page, `this &larr;`);
-  expect(await writingViewTextAroundCaret(page, 20, 20)).toMatchObject({
-    before: `this ←`,
-    after: ``,
-  });
-  expect(await treeCursorTextAround(page, 20, 20)).toEqual({
-    type: `paragraph`,
-    before: `this ←`,
-    after: ``,
-  });
-
-  for (const ch of ` a`) {
-    await page.keyboard.press(ch);
-    await page.waitForTimeout(50);
-  }
-  expect(await writingViewTextAroundCaret(page, 20, 20)).toMatchObject({
-    before: `this ← a`,
-    after: ``,
-  });
-  expect(await treeCursorTextAround(page, 20, 20)).toEqual({
-    type: `paragraph`,
-    before: `this ← a`,
-    after: ``,
-  });
-
-  await page.keyboard.press(`Shift+${HOME}`);
-  await page.keyboard.press(`${MOD}+c`);
-  await expect.poll(() => app.clipboard.readText()).toBe(`this ← a`);
-
-  await setSourceView(page);
-  const srcText = await page.locator(`.editor textarea`).inputValue();
-  expect(srcText).toContain(`this ← a`);
 });
 
 test(`an HTML entity typed in inline code stays as typed, and one typed after it becomes its character`, async () => {

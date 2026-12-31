@@ -1,12 +1,14 @@
 # Feature list
 
+{{:toc:}}
+
 ## Maximum utility:
 
 This editor (well, "proof of concept of an editor") was written to do what I (Pomax) need from an editor and really not much more. That means it's...
 
 ### Cross platform.
 
-This editor has precompiled releases for Windows (.exe), MacOS (.dmg), and Debian-based Linux (.deb), and can be manually compiled from source on pretty much any other flavour of Linux. It's a markdown editor, being specific to a single OS would be complete nonsense.
+This editor has precompiled releases for Windows (.exe), MacOS (.dmg), and Debian-based Linux (.deb), and can be manually compiled from source on pretty much any other flavour of Linux. It's a markdown editor, being specific to a single OS would be really weird.
 
 ### Small
 
@@ -23,13 +25,15 @@ Electron is one hell of a drug. It'd have been fine if it were a shared lib that
 
 And look, no one who ever wanted to "just edit a markdown document" went "Sure they're big but it's an entire desktop publishing suite, which is exactly what I want to edit this near-plain-text document". So this editor is small. It takes up 4ish MB. And that's _still_ at least twice what I think an editor like this should be.
 
-And yes, of course, if you're on Linux you may need to install the GTK Webview component which means the "total footprint" is more than a few MB, but that's at least a normal, shared library. Heck, more likely than not you already have it installed because other applications rely on it, too.
+*(And yes, of course, if you're on Linux you may need to install the GTK Webview component which means the "total footprint" is more than a few MB, but that's at least a normal, shared library. Heck, more likely than not you already have it installed because other applications rely on it, too)*
 
 ### Standalone.
 
 If you don't want to install hundreds of megabytes just to open a bloody text file, you _definitely_ don't want to have to install that editor _as admin/superuser_, and then trust that its auto-update task—which it also installed with admin/superuser rights—won't get abused at some point.
 
 So we're keeping this simple: it's a boring old standalone application. Download the release (or compile it yourself), put it somewhere convenient (or shortcut/symlink to it), and then just... run that. The end.
+
+*(Note that "standalone" does not mean "fully self-contained": running the app will create a data folder in "wherever your OS says app data should go" in order to house the `settings.db` file that it reads from and writes to for app and document settings)*
 
 ## Writing modes:
 
@@ -191,7 +195,7 @@ The editor comes with KaTeX in order to let you write math, using LaTeX math blo
   \left [
     C_1 \cdot f\left(\frac{z}{2} \cdot t_1 + \frac{z}{2}\right) + ... + C_n \cdot f\left(\frac{z}{2} \cdot t_n + \frac{z}{2}\right)
   \right ]
-  \ \ = \frac{z}{2} \cdot \sum_{i=1}^{n}{C_i \cdot f\left(\frac{z}{2} \cdot t_i + \frac{z}{2}\right)} 
+  \ \ = \frac{z}{2} \cdot \sum_{i=1}^{n}{C_i \cdot f\left(\frac{z}{2} \cdot t_i + \frac{z}{2}\right)}
   \end{array}
 \]
 ```
@@ -204,11 +208,11 @@ Turns into:
   \left [
     C_1 \cdot f\left(\frac{z}{2} \cdot t_1 + \frac{z}{2}\right) + ... + C_n \cdot f\left(\frac{z}{2} \cdot t_n + \frac{z}{2}\right)
   \right ]
-  \ \ = \frac{z}{2} \cdot \sum_{i=1}^{n}{C_i \cdot f\left(\frac{z}{2} \cdot t_i + \frac{z}{2}\right)} 
+  \ \ = \frac{z}{2} \cdot \sum_{i=1}^{n}{C_i \cdot f\left(\frac{z}{2} \cdot t_i + \frac{z}{2}\right)}
   \end{array}
 \]
 
-You do not get inline math. There is no world in which it makes sense to mix real math into your regular text. "But what if I need to say something about a vector in..." then you use normal bold or italic, you already have those available. You do not need inline _math_, as in writing entire math statements inside regular text. 
+You do not get inline math. There is no world in which it makes sense to mix real math into your regular text. "But what if I need to say something about a vector in..." then you use normal bold or italic, you already have those available. You do not need inline _math_, as in writing entire math statements inside regular text.
 
 ### You should be able to show charts.
 

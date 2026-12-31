@@ -15,10 +15,13 @@ import {
   clickTopRowButton,
   closeApp,
   defocusEditor,
+  documentStyleOf,
   expectUndoAndRedo,
   launchApp,
   loadContent,
   newDocument,
+  panelCssEditor,
+  panelCssEditorHasFocus,
   pressLetterInOtherCase,
   projectRoot,
   setSourceView,
@@ -165,10 +168,7 @@ function lineColors(text) {
  * @returns {Promise<any>}
  */
 function cssEditor(method, ...args) {
-  return panelPage.evaluate(
-    ([name, values]) => /** @type {any} */ (window).cssEditor[name](...values),
-    /** @type {[string, number[]]} */ ([method, args]),
-  );
+  return panelCssEditor(panelPage, method, ...args);
 }
 
 /** @returns {Promise<string>} */
@@ -181,7 +181,7 @@ function cssText() {
  * @returns {Promise<boolean>}
  */
 function cssEditorHasFocus() {
-  return panelPage.evaluate(() => !!document.activeElement?.classList.contains(`cm-content`));
+  return panelCssEditorHasFocus(panelPage);
 }
 
 /** @returns {Promise<string | undefined>} */
@@ -199,7 +199,7 @@ function headingColor() {
 
 /** @returns {Promise<string>} */
 function documentStyle() {
-  return page.evaluate(() => /** @type {any} */ (window).__editor.documentStyle());
+  return documentStyleOf(page);
 }
 
 test(`the Edit Style button sits to the left of the view mode toggle`, async () => {
@@ -282,32 +282,6 @@ test(`the panel's window, which stays hidden under test, takes no focus when it 
   await openPanel();
   await expect.poll(cssText).toBe(css);
   expect((await app.styleEditorFocusEvents()).slice(before)).toEqual([]);
-});
-
-test(`the Edit menu's Select All, Cut, Copy and Paste act on the panel`, async () => {
-  const css = `h1 {\n  color: red;\n}`;
-  await loadContent(page, `# Title\n\n<style>\n${css}\n</style>\n\nText`);
-  await openPanel();
-  await expect.poll(cssText).toBe(css);
-
-  await app.menu.click([`Edit`, `Select All`]);
-  await expect.poll(() => cssEditor(`selection`)).toEqual([0, css.length]);
-  expect(await cssEditorHasFocus()).toBe(true);
-
-  await app.menu.click([`Edit`, `Copy`]);
-  await app.menu.click([`Edit`, `Cut`]);
-  await app.menu.click([`Edit`, `Paste`]);
-  expect((await app.sentKeystrokes()).slice(-3)).toEqual([`Ctrl+C`, `Ctrl+X`, `Ctrl+V`]);
-  expect(await cssEditorHasFocus()).toBe(true);
-
-  const at = css.indexOf(`red`);
-  await cssEditor(`select`, at, at + 3);
-  await panelPage.keyboard.press(`${MOD}+x`);
-  await expect.poll(cssText).toBe(`h1 {\n  color: ;\n}`);
-  await panelPage.keyboard.press(`${MOD}+v`);
-  await expect.poll(cssText).toBe(css);
-  await expect.poll(documentStyle).toBe(css);
-  expect(await markdown()).toContain(`Text`);
 });
 
 test(`typing in the panel applies to the document live`, async () => {

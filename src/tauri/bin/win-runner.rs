@@ -183,10 +183,10 @@ mod windows_input {
         BringWindowToTop, EnumWindows, GA_PARENT, GA_ROOT, GUI_INMENUMODE, GUITHREADINFO, GW_OWNER,
         GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow,
         GetGUIThreadInfo, GetMenu, GetMenuItemCount, GetMenuStringW, GetSystemMetrics, GetWindow,
-        GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, HMENU, IsIconic, IsWindowVisible,
-        MF_BYPOSITION, MN_GETHMENU, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-        SM_YVIRTUALSCREEN, SW_RESTORE, SendMessageW, SetForegroundWindow, ShowWindow, WS_CAPTION,
-        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_THICKFRAME, WindowFromPoint,
+        GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HMENU, IsIconic,
+        IsWindowVisible, MF_BYPOSITION, MN_GETHMENU, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SendMessageW, SetForegroundWindow,
+        ShowWindow, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_THICKFRAME, WindowFromPoint,
     };
     use windows::core::BOOL;
 
@@ -276,6 +276,7 @@ mod windows_input {
             }
             "menu" => Ok(menu_state(window)),
             "windows" => Ok(process_windows(pid)),
+            "dialogs" => Ok(dialogs(pid)),
             "at" => {
                 let point = numbers(arguments, 2, "at needs x and y")?;
                 Ok(json!(owners(screen_point(window, point[0], point[1]))))
@@ -408,6 +409,51 @@ mod windows_input {
             let _ = EnumWindows(Some(visit), LPARAM(&mut found as *mut Found as isize));
         }
         Value::Array(found.windows)
+    }
+
+    /// The app's dialogs on screen: the visible top-level windows of the
+    /// process that have the system's dialog class, which the file dialogs
+    /// have, each with its kind, title and frame on screen, in physical
+    /// pixels.
+    fn dialogs(pid: u32) -> Value {
+        /// The dialogs found so far, and the process they belong to.
+        struct Found {
+            pid: u32,
+            dialogs: Vec<Value>,
+        }
+        unsafe extern "system" fn visit(window: HWND, data: LPARAM) -> BOOL {
+            // Safe: `data` is the `Found` that `dialogs` passed.
+            let found = unsafe { &mut *(data.0 as *mut Found) };
+            // Safe: reads the visibility of a window being enumerated.
+            let visible = unsafe { IsWindowVisible(window).as_bool() };
+            if window_process(window) == found.pid && visible && class_name(window) == "#32770" {
+                let mut rect = RECT::default();
+                // Safe: the out-pointer points at a local.
+                unsafe {
+                    let _ = GetWindowRect(window, &mut rect);
+                }
+                found.dialogs.push(json!({
+                    "kind": "window",
+                    "title": window_title(window),
+                    "frame": {
+                        "x": rect.left,
+                        "y": rect.top,
+                        "width": rect.right - rect.left,
+                        "height": rect.bottom - rect.top,
+                    },
+                }));
+            }
+            BOOL(1)
+        }
+        let mut found = Found {
+            pid,
+            dialogs: Vec::new(),
+        };
+        // Safe: `found` outlives the enumeration, which is synchronous.
+        unsafe {
+            let _ = EnumWindows(Some(visit), LPARAM(&mut found as *mut Found as isize));
+        }
+        Value::Array(found.dialogs)
     }
 
     /// The window's title, visibility, whether the app is in front, whether

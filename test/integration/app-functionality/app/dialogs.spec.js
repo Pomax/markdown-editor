@@ -17,7 +17,10 @@
  * outcomes, and a page too busy to answer does not keep the window open or
  * the box from showing. The launch tests start the app again beside the
  * running one: its files open in the running app, each in a tab, or in the
- * tab that has the file already.
+ * tab that has the file already. They are tagged `@single-instance`, start
+ * their apps with the check for a running instance on, and run in the
+ * `single-instance` project of playwright.config.js, not beside the other
+ * tests.
  */
 
 import { spawn } from 'node:child_process';
@@ -33,6 +36,7 @@ import {
   launchApp,
   loadContent,
   newDocument,
+  openDocument,
   projectRoot,
   setWritingView,
   tabLabels,
@@ -516,7 +520,13 @@ test(`closing with no unsaved changes closes the window without asking`, async (
   expect(fs.readFileSync(filePath, `utf-8`)).toBe(loremContent);
 });
 
-/** launchApp's settings folder for this spec, which makes its apps one instance. */
+/** The tag of the tests that verify that the app is one instance. */
+const SINGLE_INSTANCE = { tag: `@single-instance` };
+
+/**
+ * launchApp's settings folder for this spec, which makes its apps that
+ * check for a running instance one instance.
+ */
 const SETTINGS_DIR = path.join(
   projectRoot,
   `test-results`,
@@ -525,14 +535,20 @@ const SETTINGS_DIR = path.join(
 );
 
 /**
- * Starts the app a second time with a file, beside the one the spec has
- * running, and waits for that second process to exit.
+ * Starts the app a second time with a file, with the check for a running
+ * instance on, beside the one the spec has running, and waits for that
+ * second process to exit.
  * @param {string} filePath
  * @returns {Promise<number|null>} The second process's exit code.
  */
 function launchAgain(filePath) {
   const child = spawn(TEST_APP_BINARY, [filePath], {
-    env: { ...process.env, TESTING: `1`, TESTING_SETTINGS_DIR: SETTINGS_DIR },
+    env: {
+      ...process.env,
+      TESTING: `1`,
+      TESTING_SETTINGS_DIR: SETTINGS_DIR,
+      TESTING_SINGLE_INSTANCE: `1`,
+    },
     stdio: `ignore`,
     windowsHide: true,
   });
@@ -542,53 +558,65 @@ function launchAgain(filePath) {
   });
 }
 
-test(`a second launch hands its file to the running app, which opens it in a tab, and exits`, async ({}, testInfo) => {
-  const first = testInfo.outputPath(`first.md`);
-  const second = testInfo.outputPath(`second.md`);
-  fs.writeFileSync(first, loremContent);
-  fs.writeFileSync(second, loremContent);
-  await closeApp(app);
-  ({ app, page } = await launchApp([first]));
-  await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
-  expect(await launchAgain(second)).toBe(0);
-  await expect.poll(() => tabLabels(app)).toEqual([`first.md`, `second.md`]);
-  await expect.poll(() => activeTabLabel(app)).toBe(`second.md`);
-  expect(await windowsBesideDocuments(app)).toBe(1);
-});
+test(
+  `a second launch hands its file to the running app, which opens it in a tab, and exits`,
+  SINGLE_INSTANCE,
+  async ({}, testInfo) => {
+    const first = testInfo.outputPath(`first.md`);
+    const second = testInfo.outputPath(`second.md`);
+    fs.writeFileSync(first, loremContent);
+    fs.writeFileSync(second, loremContent);
+    await closeApp(app);
+    ({ app, page } = await launchApp([first], { singleInstance: true }));
+    await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
+    expect(await launchAgain(second)).toBe(0);
+    await expect.poll(() => tabLabels(app)).toEqual([`first.md`, `second.md`]);
+    await expect.poll(() => activeTabLabel(app)).toBe(`second.md`);
+    expect(await windowsBesideDocuments(app)).toBe(1);
+  },
+);
 
-test(`two files opened one right after the other each get a tab`, async ({}, testInfo) => {
-  const [first, second, third] = [`first.md`, `second.md`, `third.md`].map((name) => {
-    const filePath = testInfo.outputPath(name);
-    fs.writeFileSync(filePath, loremContent);
-    return filePath;
-  });
-  await closeApp(app);
-  ({ app, page } = await launchApp([first]));
-  await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
-  expect(await Promise.all([launchAgain(second), launchAgain(third)])).toEqual([0, 0]);
-  await expect
-    .poll(async () => (await tabLabels(app)).toSorted())
-    .toEqual([`first.md`, `second.md`, `third.md`]);
-});
+test(
+  `two files opened one right after the other each get a tab`,
+  SINGLE_INSTANCE,
+  async ({}, testInfo) => {
+    const [first, second, third] = [`first.md`, `second.md`, `third.md`].map((name) => {
+      const filePath = testInfo.outputPath(name);
+      fs.writeFileSync(filePath, loremContent);
+      return filePath;
+    });
+    await closeApp(app);
+    ({ app, page } = await launchApp([first], { singleInstance: true }));
+    await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
+    expect(await Promise.all([launchAgain(second), launchAgain(third)])).toEqual([0, 0]);
+    await expect
+      .poll(async () => (await tabLabels(app)).toSorted())
+      .toEqual([`first.md`, `second.md`, `third.md`]);
+  },
+);
 
-test(`opening a file that is already open in a background tab switches to that tab`, async ({}, testInfo) => {
-  const first = testInfo.outputPath(`first.md`);
-  const second = testInfo.outputPath(`second.md`);
-  fs.writeFileSync(first, loremContent);
-  fs.writeFileSync(second, loremContent);
-  await closeApp(app);
-  ({ app, page } = await launchApp([first]));
-  await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
-  expect(await launchAgain(second)).toBe(0);
-  await expect.poll(() => activeTabLabel(app)).toBe(`second.md`);
-  expect(await launchAgain(first)).toBe(0);
-  await expect.poll(() => activeTabLabel(app)).toBe(`first.md`);
-  expect(await tabLabels(app)).toEqual([`first.md`, `second.md`]);
-});
+test(
+  `opening a file that is already open in a background tab switches to that tab`,
+  SINGLE_INSTANCE,
+  async ({}, testInfo) => {
+    const first = testInfo.outputPath(`first.md`);
+    const second = testInfo.outputPath(`second.md`);
+    fs.writeFileSync(first, loremContent);
+    fs.writeFileSync(second, loremContent);
+    await closeApp(app);
+    ({ app, page } = await launchApp([first], { singleInstance: true }));
+    await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
+    expect(await launchAgain(second)).toBe(0);
+    await expect.poll(() => activeTabLabel(app)).toBe(`second.md`);
+    expect(await launchAgain(first)).toBe(0);
+    await expect.poll(() => activeTabLabel(app)).toBe(`first.md`);
+    expect(await tabLabels(app)).toEqual([`first.md`, `second.md`]);
+  },
+);
 
 test(`the session is saved when the page does not answer`, async ({}, testInfo) => {
-  // The app starts three times, which takes longer than one test's limit
-  // on a slow machine.
+  // The app starts twice, which takes longer than one test's limit on a
+  // slow machine.
   testInfo.setTimeout(30_000);
   const first = testInfo.outputPath(`first.md`);
   const second = testInfo.outputPath(`second.md`);
@@ -597,7 +625,7 @@ test(`the session is saved when the page does not answer`, async ({}, testInfo) 
   await closeApp(app);
   ({ app, page } = await launchApp([first]));
   await expect.poll(() => tabLabels(app)).toEqual([`first.md`]);
-  expect(await launchAgain(second)).toBe(0);
+  await openDocument(app, page, second);
   await expect.poll(() => tabLabels(app)).toEqual([`first.md`, `second.md`]);
   await page.waitForTimeout(600);
   await app.settings.set(`openFiles`, []);
@@ -614,22 +642,26 @@ test(`the session is saved when the page does not answer`, async ({}, testInfo) 
   );
 });
 
-test(`an app started while another one is still closing starts, with its file`, async ({}, testInfo) => {
-  // The app starts twice and closes once, which takes longer than one
-  // test's limit on a slow machine.
-  testInfo.setTimeout(30_000);
-  const filePath = testInfo.outputPath(`started.md`);
-  fs.writeFileSync(filePath, loremContent);
-  await closeApp(app);
-  ({ app, page } = await launchApp([filePath]));
-  await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
-  await keepPageBusy(page);
-  await app.requestClose({ testing: false });
-  const closing = app;
-  ({ app, page } = await launchApp([filePath]));
-  await closeApp(closing);
-  await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
-});
+test(
+  `an app started while another one is still closing starts, with its file`,
+  SINGLE_INSTANCE,
+  async ({}, testInfo) => {
+    // The app starts twice and closes once, which takes longer than one
+    // test's limit on a slow machine.
+    testInfo.setTimeout(30_000);
+    const filePath = testInfo.outputPath(`started.md`);
+    fs.writeFileSync(filePath, loremContent);
+    await closeApp(app);
+    ({ app, page } = await launchApp([filePath], { singleInstance: true }));
+    await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
+    await keepPageBusy(page);
+    await app.requestClose({ testing: false });
+    const closing = app;
+    ({ app, page } = await launchApp([filePath], { singleInstance: true }));
+    await closeApp(closing);
+    await page.waitForFunction(() => (window.editorAPI?.getContent() ?? ``).length > 0);
+  },
+);
 
 test(`closing with unsaved changes while the page is busy asks, without waiting for the page, and Discard closes the window`, async ({}, testInfo) => {
   const filePath = testInfo.outputPath(`busy-unsaved.md`);
