@@ -1828,6 +1828,13 @@ pub fn focus_document(window: &tauri::WebviewWindow) {
     host::focus_document(window);
 }
 
+/// Closes the DevTools window docked below the documents on Windows, and
+/// returns whether there was one. Call it on the main thread.
+#[cfg(windows)]
+pub fn close_devtools() -> bool {
+    host::close_devtools()
+}
+
 /// Shows a document on Linux, where its webview is positioned inside the
 /// main window's page area: puts it on top there. Call it on the main
 /// thread.
@@ -1916,6 +1923,7 @@ mod host {
         SRCCOPY, ScreenToClient, SelectObject, SetBkMode, SetBrushOrgEx, SetStretchBltMode,
         SetTextColor, SetWindowRgn, StretchBlt, StrokePath, TRANSPARENT,
     };
+    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
@@ -1923,13 +1931,14 @@ mod host {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallWindowProcW, CreateWindowExW, DefWindowProcW, GWL_STYLE, GWLP_HINSTANCE, GWLP_WNDPROC,
-        GetClientRect, GetCursorPos, GetWindowLongPtrW, HTCLIENT, HWND_TOP, IDC_ARROW, IDC_HAND,
-        IDC_NO, IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA, LoadCursorW, RegisterClassW,
-        SIZE_MINIMIZED, SIZE_RESTORED, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_NOZORDER, SetCursor, SetLayeredWindowAttributes, SetParent, SetTimer,
-        SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOWPOS, WM_CAPTURECHANGED,
-        WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-        WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED,
+        GetClassNameW, GetClientRect, GetCursorPos, GetWindowLongPtrW, GetWindowTextW, HTCLIENT,
+        HWND_TOP, IDC_ARROW, IDC_HAND, IDC_NO, IsWindow, IsWindowVisible, KillTimer, LWA_ALPHA,
+        LoadCursorW, PostMessageW, RegisterClassW, SIZE_MINIMIZED, SIZE_RESTORED, SW_HIDE,
+        SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetCursor,
+        SetLayeredWindowAttributes, SetParent, SetTimer, SetWindowLongPtrW, SetWindowPos,
+        ShowWindow, WINDOW_EX_STYLE, WINDOWPOS, WM_CAPTURECHANGED, WM_CLOSE, WM_ERASEBKGND,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
+        WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED,
         WM_WINDOWPOSCHANGING, WNDCLASSW, WNDPROC, WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS,
         WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX,
         WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
@@ -1947,6 +1956,30 @@ mod host {
 
     /// The id of the timer that moves the bars' transitions on.
     const TIMER_ID: usize = 1;
+
+    /// The event of a window that is destroyed.
+    const EVENT_OBJECT_DESTROY: u32 = 0x8001;
+
+    /// The event of a window that is shown.
+    const EVENT_OBJECT_SHOW: u32 = 0x8002;
+
+    /// The event of a window whose title changes.
+    const EVENT_OBJECT_NAMECHANGE: u32 = 0x800C;
+
+    /// The flag of an event hook whose procedure runs in this program, on
+    /// the thread that set the hook.
+    const WINEVENT_OUTOFCONTEXT: u32 = 0;
+
+    /// The message the main window gets for an event of one of the
+    /// browser's windows: the event, and the window.
+    const BROWSER_WINDOW_EVENT: u32 = 0xBD00;
+
+    /// The class of the windows the browser shows as windows of their own.
+    const BROWSER_WINDOW_CLASS: &str = "Chrome_WidgetWin_1";
+
+    /// What the title of a DevTools window starts with once the browser is
+    /// done setting the window up.
+    const DEVTOOLS_TITLE: &str = "DevTools - ";
 
     /// How many times finer than the window's pixels an outline is drawn,
     /// before it is averaged down to them, which smooths its edges.
@@ -1979,10 +2012,15 @@ mod host {
         /// Each attached document window's own procedure, by handle.
         static DOCUMENT_PROCEDURES: RefCell<HashMap<isize, isize>> =
             RefCell::new(HashMap::new());
+        /// The DevTools window docked below the documents.
+        static DEVTOOLS: Cell<Option<isize>> = const { Cell::new(None) };
     }
 
     /// The main window's own procedure, which `main_procedure` wraps.
     static MAIN_PROCEDURE: AtomicIsize = AtomicIsize::new(0);
+
+    /// The main window, for the browser's window events.
+    static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
     /// The main window, the top row, the tab bar and the tooltip.
     fn handles() -> Option<(HWND, HWND, HWND, HWND)> {
@@ -2421,9 +2459,11 @@ mod host {
                 main_procedure;
             let wrapped = SetWindowLongPtrW(main, GWLP_WNDPROC, wrapper as usize as isize);
             MAIN_PROCEDURE.store(wrapped, Ordering::SeqCst);
+            MAIN_WINDOW.store(main.0 as isize, Ordering::SeqCst);
         }
         window.with_webview(|webview| {
             let controller = webview.controller();
+            watch_browser_windows(&controller);
             HOST.with(|host| {
                 if let Some(host) = host.borrow_mut().as_mut() {
                     host.controller = Some(controller);
@@ -2447,19 +2487,136 @@ mod host {
         }
     }
 
-    /// Makes a document window a child window of the main window, with no
-    /// frame, puts it over the area between the top row and the tab bar that
-    /// the last layout gave, and keeps it there while it is visible. Nothing
-    /// else is laid out, unless no layout has been made yet.
-    pub fn attach(window: &tauri::WebviewWindow) {
-        let Ok(hwnd) = window.hwnd() else {
+    /// Has the main window told when the browser that shows the pages
+    /// shows or destroys a window, or changes a window's title.
+    fn watch_browser_windows(controller: &ICoreWebView2Controller) {
+        let mut browser = 0u32;
+        // Safe: reads the process id of the browser of a live webview, and
+        // hooks its window events with a procedure that lives as long as
+        // the program, on the thread that runs the message loop.
+        unsafe {
+            let Ok(webview) = controller.CoreWebView2() else {
+                return;
+            };
+            if webview.BrowserProcessId(&mut browser).is_err() {
+                return;
+            }
+            for (first, last) in [
+                (EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW),
+                (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE),
+            ] {
+                SetWinEventHook(
+                    first,
+                    last,
+                    None,
+                    Some(browser_window_changed),
+                    browser,
+                    0,
+                    WINEVENT_OUTOFCONTEXT,
+                );
+            }
+        }
+    }
+
+    /// Passes an event of one of the browser's windows on to the main
+    /// window.
+    unsafe extern "system" fn browser_window_changed(
+        _hook: HWINEVENTHOOK,
+        event: u32,
+        window: HWND,
+        object: i32,
+        child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        if object != 0 || child != 0 {
             return;
+        }
+        let main = HWND(MAIN_WINDOW.load(Ordering::SeqCst) as *mut _);
+        // Safe: posts a message to a window of this program.
+        unsafe {
+            let _ = PostMessageW(
+                Some(main),
+                BROWSER_WINDOW_EVENT,
+                WPARAM(event as usize),
+                LPARAM(window.0 as isize),
+            );
+        }
+    }
+
+    /// Whether a window is a DevTools window that the browser shows as a
+    /// window of its own.
+    fn is_loose_devtools(window: HWND) -> bool {
+        let mut class = [0u16; 64];
+        let mut title = [0u16; 16];
+        // Safe: reads the style, class and title of a window; the buffers
+        // outlive the calls.
+        let (style, class_length, title_length) = unsafe {
+            (
+                GetWindowLongPtrW(window, GWL_STYLE) as u32,
+                GetClassNameW(window, &mut class).max(0) as usize,
+                GetWindowTextW(window, &mut title).max(0) as usize,
+            )
         };
+        style & WS_CHILD.0 == 0
+            && style & WS_VISIBLE.0 != 0
+            && String::from_utf16_lossy(&class[..class_length]) == BROWSER_WINDOW_CLASS
+            && String::from_utf16_lossy(&title[..title_length]).starts_with(DEVTOOLS_TITLE)
+    }
+
+    /// The DevTools window docked below the documents, if it is still
+    /// there.
+    fn docked_devtools() -> Option<HWND> {
+        let window = HWND(DEVTOOLS.with(Cell::get)? as *mut _);
+        // Safe: asks whether a handle is still a window.
+        if unsafe { IsWindow(Some(window)) }.as_bool() {
+            Some(window)
+        } else {
+            DEVTOOLS.with(|devtools| devtools.set(None));
+            None
+        }
+    }
+
+    /// An event of one of the browser's windows: a DevTools window shown
+    /// as a window of its own becomes a child window of the main window,
+    /// below the documents, which get the area back when it is destroyed.
+    fn browser_window_event(event: u32, window: HWND) {
+        let docked = DEVTOOLS.with(Cell::get);
+        if event == EVENT_OBJECT_DESTROY {
+            if docked == Some(window.0 as isize) {
+                DEVTOOLS.with(|devtools| devtools.set(None));
+                layout();
+            }
+            return;
+        }
+        if docked_devtools().is_some() || !is_loose_devtools(window) {
+            return;
+        }
         let Some((main, ..)) = handles() else {
             return;
         };
-        // Safe: changes the style and the parent of a window of this
-        // thread, which the main window then holds as one of its children.
+        make_child(window, main);
+        DEVTOOLS.with(|devtools| devtools.set(Some(window.0 as isize)));
+        layout();
+    }
+
+    /// Closes the DevTools window docked below the documents, and returns
+    /// whether there was one.
+    pub fn close_devtools() -> bool {
+        let Some(devtools) = docked_devtools() else {
+            return false;
+        };
+        // Safe: asks a window that is still there to close.
+        unsafe {
+            let _ = PostMessageW(Some(devtools), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        true
+    }
+
+    /// Makes a window a child window of another, with no frame.
+    fn make_child(hwnd: HWND, parent: HWND) {
+        // Safe: changes the style and the parent of a window that is
+        // there, which the other window then holds as one of its children.
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
             if style & WS_CHILD.0 == 0 {
@@ -2471,8 +2628,26 @@ mod host {
                     | WS_MAXIMIZEBOX.0;
                 let child = (style & !framed) | WS_CHILD.0 | WS_CLIPSIBLINGS.0;
                 SetWindowLongPtrW(hwnd, GWL_STYLE, child as isize);
-                let _ = SetParent(hwnd, Some(main));
+                let _ = SetParent(hwnd, Some(parent));
             }
+        }
+    }
+
+    /// Makes a document window a child window of the main window, with no
+    /// frame, puts it over the area between the top row and the tab bar that
+    /// the last layout gave, and keeps it there while it is visible. Nothing
+    /// else is laid out, unless no layout has been made yet.
+    pub fn attach(window: &tauri::WebviewWindow) {
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        let Some((main, ..)) = handles() else {
+            return;
+        };
+        make_child(hwnd, main);
+        // Safe: wraps the procedure of a window of this thread in one that
+        // calls it.
+        unsafe {
             let key = hwnd.0 as isize;
             if !DOCUMENT_PROCEDURES.with(|procedures| procedures.borrow().contains_key(&key)) {
                 let wrapper: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
@@ -2618,7 +2793,21 @@ mod host {
                 }
             }
             super::set_tab_bar_top(f64::from(top_height + page_height) / scale);
-            place_documents(top_height, width, page_height);
+            let devtools = docked_devtools();
+            let devtools_height = devtools.map_or(0, |_| page_height * 2 / 5);
+            let document_height = page_height - devtools_height;
+            place_documents(top_height, width, document_height);
+            if let Some(devtools) = devtools {
+                let _ = SetWindowPos(
+                    devtools,
+                    Some(HWND_TOP),
+                    0,
+                    top_height + document_height,
+                    width,
+                    devtools_height,
+                    SWP_NOACTIVATE,
+                );
+            }
         }
         layout_bars();
     }
@@ -2678,6 +2867,10 @@ mod host {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        if message == BROWSER_WINDOW_EVENT {
+            browser_window_event(wparam.0 as u32, HWND(lparam.0 as *mut _));
+            return LRESULT(0);
+        }
         // Safe: the stored value is the procedure the window had, which
         // Windows gave as a pointer-sized integer.
         let passed = if message == WM_SIZE && wparam.0 == SIZE_RESTORED as usize {

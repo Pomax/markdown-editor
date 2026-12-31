@@ -1196,8 +1196,13 @@ pub fn handle_reload(app: &AppHandle) {
     crate::documents::run(app, crate::documents::Operation::Reload);
 }
 
-/// Help > Debug: opens DevTools.
+/// Help > Debug: opens DevTools, or on Windows closes the DevTools docked
+/// below the documents, which have no title bar to close them with.
 fn handle_debug(app: &AppHandle) {
+    #[cfg(windows)]
+    if crate::app_bars::close_devtools() {
+        return;
+    }
     if let Some(window) = crate::active_document_window(app) {
         window.open_devtools();
     }
