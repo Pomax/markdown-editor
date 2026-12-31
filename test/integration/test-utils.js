@@ -543,8 +543,9 @@ async function startOverDevtools({
  * viewport is set by resizing the window.
  *
  * With `visible`, for the real-input specs, the app starts on the desktop
- * the user sits at instead, in the environment a user starts it in, and
- * answers the serving runner, which sends its input through the desktop.
+ * the user sits at instead, in the environment a user starts it in but
+ * with what EGL and Mesa log kept out of the test output, and answers the
+ * serving runner, which sends its input through the desktop.
  * @param {LaunchAttempt} attempt
  * @returns {Promise<{ app: TauriApp, page: import('@playwright/test').Page }>}
  */
@@ -571,7 +572,14 @@ async function startOnLinux({
   const appStarted = Date.now();
   const child = spawn(TEST_APP_BINARY, extraArgs, {
     env: {
-      ...(visible ? { ...process.env, TESTING_ON_DESKTOP: `1` } : displayEnvironment(display)),
+      ...(visible
+        ? {
+            ...process.env,
+            TESTING_ON_DESKTOP: `1`,
+            EGL_LOG_LEVEL: `fatal`,
+            MESA_LOG_FILE: `/dev/null`,
+          }
+        : displayEnvironment(display)),
       XDG_DATA_HOME: webviewDir,
       XDG_CACHE_HOME: webviewDir,
       WEBKIT_INSPECTOR_HTTP_SERVER: `127.0.0.1:${port}`,

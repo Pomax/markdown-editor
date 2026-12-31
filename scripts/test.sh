@@ -9,7 +9,7 @@ if [ "$1" = rust ]; then
 fi
 if [ "$1" = --all ]; then
   cd "$root" || exit 1
-  npm test && node scripts/build-test-app.js && npx playwright test --config playwright.real-input.config.js
+  npm test && node run test:real-input
   exit
 fi
 args=()
