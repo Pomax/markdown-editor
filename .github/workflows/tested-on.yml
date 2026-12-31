@@ -2,28 +2,22 @@ name: Tested on
 
 on:
   pull_request:
-    branches:
-      - main
-    types: [opened, reopened, edited, synchronize]
+    types: [opened, edited, synchronize]
 
-permissions: {}
-
-concurrency:
-  group: tested-on-${{ github.event.pull_request.number }}
+permissions:
+  contents: read
+  pull-requests: write
 
 jobs:
   tested-on:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
-      COMPARE: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.event.after }}    steps:
+      COMPARE: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.event.after }}
+    steps:
       - name: Uncheck the platforms when a push touches source or test files
         if: github.event.action == 'synchronize'
-        shell: bash
         run: |
           touched="$(gh api "$COMPARE" --jq 'any(.files[].filename; test("^(src|test)/"))' || echo true)"
           if [ "$touched" = true ]; then
@@ -31,7 +25,6 @@ jobs:
             gh api -X PATCH "$PULL" -f body="$body" > /dev/null
           fi
       - name: Require all three platforms to be checked
-        shell: bash
         run: |
           body="$(gh api "$PULL" --jq '.body // ""')"
           missing=0
