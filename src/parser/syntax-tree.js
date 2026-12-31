@@ -453,7 +453,8 @@ export class SyntaxTree {
         node.attributes = { language: node.attributes.language || `` };
         break;
       default:
-        node.attributes = {};
+        node.attributes =
+          node.attributes.noToc && newType.startsWith(`heading`) ? { noToc: true } : {};
     }
   }
 
@@ -871,6 +872,63 @@ export class SyntaxTree {
    */
   toHTML(serializers) {
     return SyntaxNode.blocksToHTML(this.children, serializers, new Map());
+  }
+
+  /**
+   * The headings a table of contents written in the document lists, in
+   * document order, each with the id {@link SyntaxNode#toHTML} gives it:
+   * those of a level up to the depth given, without the ones written with a
+   * `{:.no_toc}` line under them.
+   * @param {number} depth - The deepest heading level listed, 1 to 6.
+   * @returns {{ node: SyntaxNode, level: number, id: string }[]}
+   */
+  tocHeadings(depth) {
+    /** @type {Map<string, number>} */
+    const headingIds = new Map();
+    /** @type {{ node: SyntaxNode, level: number, id: string }[]} */
+    const headings = [];
+    /** @param {SyntaxNode[]} nodes */
+    const visit = (nodes) => {
+      for (const node of nodes) {
+        if (/^heading[1-6]$/.test(node.type)) {
+          const id = SyntaxNode.uniqueHeadingId(node.toBareText(), headingIds);
+          const level = Number(node.type.slice(-1));
+          if (level <= depth && !node.attributes.noToc) headings.push({ node, level, id });
+        } else if (!INLINE_CONTENT_TYPES.has(node.type)) {
+          visit(node.children);
+        }
+      }
+    };
+    visit(this.children);
+    return headings;
+  }
+
+  /**
+   * The HTML of the list a table of contents written in the document
+   * shows: a link to each heading {@link SyntaxTree#tocHeadings} gives, with
+   * the headings under a heading in a list inside its item.  Empty when
+   * there is no heading to list.
+   * @param {number} depth - The deepest heading level listed, 1 to 6.
+   * @returns {string}
+   */
+  tocHTML(depth) {
+    let html = ``;
+    /** @type {number[]} the level of each list that is open */
+    const open = [];
+    for (const { node, level, id } of this.tocHeadings(depth)) {
+      while (open.length > 0 && open[open.length - 1] > level) {
+        html += `</li></ul>`;
+        open.pop();
+      }
+      if (open[open.length - 1] === level) {
+        html += `</li>`;
+      } else {
+        html += `<ul>`;
+        open.push(level);
+      }
+      html += `<li><a href="#${id}">${SyntaxNode.inlineToHTML(node.children, false)}</a>`;
+    }
+    return html + `</li></ul>`.repeat(open.length);
   }
 
   /**

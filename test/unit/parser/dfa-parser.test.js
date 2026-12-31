@@ -488,6 +488,117 @@ describe(`DFAParser`, () => {
     });
   });
 
+  describe(`tables of contents`, () => {
+    /**
+     * The type and content of each block of a tree.
+     * @param {import('../../../src/parser/syntax-tree.js').SyntaxTree} tree
+     * @returns {string[][]}
+     */
+    const blocksOf = (tree) => tree.children.map((node) => [node.type, node.content]);
+
+    for (const source of [
+      `[TOC]`,
+      `[[_TOC_]]`,
+      `{{ .TableOfContents }}`,
+      `{{.TableOfContents}}`,
+      `* TOC\n{:toc}`,
+      `- Contents\n{:toc}`,
+      `1. TOC\n{:toc}`,
+    ]) {
+      it(`should parse ${JSON.stringify(source)} into a toc block holding it as written`, async () => {
+        const tree = await parser.parse(source);
+        assert.deepStrictEqual(blocksOf(tree), [[`toc`, source]]);
+        assert.strictEqual(tree.toMarkdown(), `${source}\n`);
+      });
+    }
+
+    it(`should round-trip a toc block between paragraphs`, async () => {
+      const md = `before\n\n[TOC]\n\nafter`;
+      const tree = await parser.parse(md);
+      assert.deepStrictEqual(blocksOf(tree), [
+        [`paragraph`, `before`],
+        [`toc`, `[TOC]`],
+        [`paragraph`, `after`],
+      ]);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
+    });
+
+    it(`should start a toc block on the line after a paragraph`, async () => {
+      const md = `text before\n[TOC]\ntext after`;
+      const tree = await parser.parse(md);
+      assert.deepStrictEqual(blocksOf(tree), [
+        [`paragraph`, `text before`],
+        [`toc`, `[TOC]`],
+        [`paragraph`, `text after`],
+      ]);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
+    });
+
+    it(`should leave a marker with other text on its line a paragraph`, async () => {
+      for (const md of [`[TOC] and more`, `see [TOC]`, `{{ .TableOfContents }} here`]) {
+        assert.deepStrictEqual(blocksOf(await parser.parse(md)), [[`paragraph`, md]]);
+      }
+    });
+
+    it(`should leave a list item with an empty line before {:toc} a list item`, async () => {
+      const tree = await parser.parse(`* TOC\n\n{:toc}`);
+      assert.deepStrictEqual(blocksOf(tree), [
+        [`list-item`, `TOC`],
+        [`paragraph`, `{:toc}`],
+      ]);
+    });
+
+    it(`should leave the items of a longer list above {:toc} list items`, async () => {
+      const md = `- one\n- two\n{:toc}`;
+      const tree = await parser.parse(md);
+      assert.deepStrictEqual(blocksOf(tree), [
+        [`list-item`, `one`],
+        [`list-item`, `two`],
+        [`paragraph`, `{:toc}`],
+      ]);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
+    });
+
+    it(`should parse a {:.no_toc} line under a heading into that heading`, async () => {
+      const md = `## Skipped\n{:.no_toc}\n\n## Listed`;
+      const tree = await parser.parse(md);
+      assert.deepStrictEqual(blocksOf(tree), [
+        [`heading2`, `Skipped`],
+        [`heading2`, `Listed`],
+      ]);
+      assert.strictEqual(tree.children[0].attributes.noToc, true);
+      assert.strictEqual(tree.children[1].attributes.noToc, undefined);
+      assert.strictEqual(tree.toMarkdown(), `${md}\n`);
+    });
+
+    it(`should leave {:.no_toc} after an empty line a paragraph`, async () => {
+      const tree = await parser.parse(`## A\n\n{:.no_toc}`);
+      assert.deepStrictEqual(blocksOf(tree), [
+        [`heading2`, `A`],
+        [`paragraph`, `{:.no_toc}`],
+      ]);
+      assert.strictEqual(tree.children[0].attributes.noToc, undefined);
+    });
+
+    it(`should parse every one of them as the text it is while inlineToc is off`, async () => {
+      const md = `[TOC]\n\n* TOC\n{:toc}\n\n## A\n{:.no_toc}`;
+      parser.inlineToc = false;
+      try {
+        const tree = await parser.parse(md);
+        assert.deepStrictEqual(blocksOf(tree), [
+          [`paragraph`, `[TOC]`],
+          [`list-item`, `TOC`],
+          [`paragraph`, `{:toc}`],
+          [`heading2`, `A`],
+          [`paragraph`, `{:.no_toc}`],
+        ]);
+        assert.strictEqual(tree.children[3].attributes.noToc, undefined);
+      } finally {
+        parser.inlineToc = true;
+      }
+    });
+  });
+
   describe(`lists`, () => {
     it(`should parse an unordered list item with dash`, async () => {
       const tree = await parser.parse(`- Item 1`);

@@ -132,6 +132,7 @@ export class WritingRenderer extends WritingRendererData {
     // Clear and rebuild content
     container.innerHTML = ``;
     container.classList.add(`writing-view`);
+    this.tocShown.clear();
 
     const fragment = document.createDocumentFragment();
 
@@ -432,6 +433,8 @@ export class WritingRenderer extends WritingRendererData {
       rebuildListRegions(this, container, tree, listTouched, currentNodeId);
     }
 
+    this.refreshTocs(container, tree);
+
     // Refresh the phantom paragraph after incremental updates.
     this.ensurePhantomParagraph(container, tree);
     this.watchMediaHeights(container);
@@ -520,6 +523,7 @@ export class WritingRenderer extends WritingRendererData {
       case `table`:
         return `table`;
       case `html-block`:
+      case `toc`:
         return `div`;
       default:
         return `p`;
@@ -564,6 +568,9 @@ export class WritingRenderer extends WritingRendererData {
 
       case `math-block`:
         return this.renderMathBlock(node, element, isFocused);
+
+      case `toc`:
+        return this.renderToc(node, element, isFocused);
 
       case `list-item`:
         return renderListItem(this, node, element, isFocused);
@@ -872,6 +879,50 @@ export class WritingRenderer extends WritingRendererData {
 
     element.appendChild(renderedMath(node.content));
     return element;
+  }
+
+  /**
+   * Renders a table of contents block: the text it is written as when
+   * focused, and otherwise the list of links to the document's headings
+   * that {@link SyntaxTree#tocHTML} writes, not editable.
+   * @param {SyntaxNode} node
+   * @param {HTMLElement} element
+   * @param {boolean} isFocused
+   * @returns {HTMLElement}
+   */
+  renderToc(node, element, isFocused) {
+    if (isFocused) {
+      this.tocShown.delete(node.id);
+      element.textContent = node.content;
+      return element;
+    }
+
+    const html = this.editor.syntaxTree.tocHTML(this.editor.inlineTocDepth);
+    const list = document.createElement(`nav`);
+    list.contentEditable = `false`;
+    list.innerHTML = html;
+    element.appendChild(list);
+    this.tocShown.set(node.id, html);
+    return element;
+  }
+
+  /**
+   * Gives each table of contents block the cursor is not on the list the
+   * document's headings make now, when that is not the list it shows.
+   * @param {HTMLElement} container
+   * @param {SyntaxTree} tree
+   */
+  refreshTocs(container, tree) {
+    const tocs = container.querySelectorAll(`.md-toc:not([data-has-focus])`);
+    if (tocs.length === 0) return;
+    const html = tree.tocHTML(this.editor.inlineTocDepth);
+    for (const toc of tocs) {
+      const id = /** @type {HTMLElement} */ (toc).dataset.nodeId ?? ``;
+      const list = toc.firstElementChild;
+      if (!list || this.tocShown.get(id) === html) continue;
+      list.innerHTML = html;
+      this.tocShown.set(id, html);
+    }
   }
 
   /**

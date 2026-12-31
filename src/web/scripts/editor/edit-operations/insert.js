@@ -113,6 +113,11 @@ export async function insertTextAtCursor(ops, text) {
     return;
   }
 
+  if (await ops.replaceEditedToc(node, newContent, left.length + text.length)) {
+    ops.editor.recordAndRender(before);
+    return;
+  }
+
   // When the inserted text contains newlines, we must rebuild the
   // affected portion of the tree: combine the current node's markdown
   // prefix + left half, the pasted text, and the right half, then
@@ -213,6 +218,13 @@ export async function insertTextAtCursor(ops, text) {
   }
 
   ops.keepLayoutAttributes(node, previousAttributes);
+
+  const absorbed = ops.absorbKramdownLine(node);
+  if (absorbed) {
+    absorbed.removed.push(...rangeRemovedIds);
+    ops.editor.recordAndRender(before, absorbed);
+    return;
+  }
 
   // Compute cursor position: the absolute position in the full
   // markdown line advances by the inserted text length.

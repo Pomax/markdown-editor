@@ -124,6 +124,11 @@ body.with-section-numbering .writing-view {
     }
   }
 
+  /* A table of contents block the cursor is on shows the lines it is written as. */
+  .md-toc[data-has-focus] {
+    white-space: pre-wrap;
+  }
+
   .md-code-block,
   .md-math-block[data-has-focus] {
     &.tall [data-lang].bottom {

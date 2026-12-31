@@ -1,6 +1,7 @@
 # Feature list
 
-{{:toc:}}
+- ToC
+{:toc} 
 
 ## Maximum utility:
 
@@ -74,6 +75,8 @@ This mode can be switched away from by clicking the "writing view" button, or by
 ### Table of Content navigation.
 
 You're writing a structured document, and it might be 50,000+ words long. You need a way to jump to your sections. The editor comes with an automatic ToC (with optional numbering) that highlights the section you're looking at in writing mode (and soon, but not yet, in source view, too).
+
+Additionally, pretty much all in-document ToC syntax used by the various markdown solutions folks common use is supported: `[TOC]`, `[[_TOC_]]`, `* TOC` with `{:toc}` on the next line, and `({{ .TableOfContents }})` all work. You can disable this functionality, as well as how deep of a ToC this should generate, in the app settings for the table of contents.
 
 ### Resize your doc as needed
 

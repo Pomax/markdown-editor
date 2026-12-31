@@ -73,6 +73,11 @@ export async function handleDelete(ops) {
       return;
     }
 
+    if (await ops.replaceEditedToc(node, newContent, left.length)) {
+      ops.editor.recordAndRender(before);
+      return;
+    }
+
     // Re-parse to detect type changes
     const previousAttributes = node.attributes;
     const fullLine = ops.editor.buildMarkdownLine(node.type, newContent, node.attributes);
@@ -94,6 +99,12 @@ export async function handleDelete(ops) {
     }
 
     ops.keepLayoutAttributes(node, previousAttributes);
+
+    const absorbed = ops.absorbKramdownLine(node);
+    if (absorbed) {
+      ops.editor.recordAndRender(before, absorbed);
+      return;
+    }
 
     // The absolute cursor position in the full markdown line doesn't
     // change on delete — only the character to the right is removed.

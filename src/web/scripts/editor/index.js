@@ -14,7 +14,7 @@
 /// <reference path="../../../types.d.ts" />
 
 import { EditorData } from './types.js';
-import { collectStyles, parser } from '../../../parser/dfa-parser.js';
+import { collectStyles, isTocSource, parser } from '../../../parser/dfa-parser.js';
 import {
   collectScripts,
   deferredScript,
@@ -148,20 +148,55 @@ export class Editor extends EditorData {
    * are not set keep their defaults.
    */
   readSettings() {
-    const { ensureLocalPaths, detailsClosed, redoWithShiftZ } = this.settings;
+    const { ensureLocalPaths, detailsClosed, redoWithShiftZ, inlineToc, inlineTocDepth } =
+      this.settings;
     if (ensureLocalPaths !== undefined) this.ensureLocalPaths = !!ensureLocalPaths;
     if (detailsClosed !== undefined) this.detailsClosed = !!detailsClosed;
     if (redoWithShiftZ !== undefined) this.redoWithShiftZ = !!redoWithShiftZ;
+    const showsInlineToc = inlineToc === undefined ? true : !!inlineToc;
+    this.inlineToc = showsInlineToc;
+    parser.inlineToc = showsInlineToc;
+    if ([1, 2, 3, 4, 5, 6].includes(inlineTocDepth)) this.inlineTocDepth = inlineTocDepth;
   }
 
   /**
-   * Draws again with the app's settings after they change: the details
-   * blocks, for their default state, and, while local paths are to be
-   * ensured, the images whose paths that rewrites.
+   * Parses the document's markdown again and puts the blocks that differ in
+   * place of the document's.  The writing view draws only those blocks
+   * again, with the caret at the offset into the markdown it had; the
+   * source view shows the markdown, which is as it was.  The change is not
+   * recorded in the undo history.
    */
-  update() {
+  async reparseDocument() {
+    const current = this.syntaxTree;
+    if (!current) return;
+    const caret = this.caretOffset();
+    const tree = await parser.parseDocument(current.toMarkdown());
+    if (tree.children.length === 0) {
+      tree.appendChild(new SyntaxNode(`paragraph`, ``));
+    }
+    const hints = current.replaceChangedChildren(tree);
+    if (this.viewMode !== `writing`) return;
+    current.treeCursor = this.cursorAtOffset(caret ?? 0);
+    this.treeRange = undefined;
+    this.renderNodesAndPlaceCursor(hints);
+  }
+
+  /**
+   * Draws again with the app's settings after they change: the whole
+   * document parsed again when tables of contents written in it were
+   * turned on or off, and else those tables of contents, for their depth;
+   * the details blocks, for their default state; and, while local paths are
+   * to be ensured, the images whose paths that rewrites.
+   */
+  async update() {
+    const hadInlineToc = this.inlineToc;
     this.readSettings();
     if (!this.syntaxTree) return;
+    if (this.inlineToc !== hadInlineToc) {
+      await this.reparseDocument();
+    } else if (this.viewMode === `writing`) {
+      this.writingRenderer.refreshTocs(this.container, this.syntaxTree);
+    }
     const detailsIds = this.syntaxTree.children
       .filter((node) => node.type === `html-block` && node.attributes.tagName === `details`)
       .map((node) => node.id);
@@ -837,6 +872,9 @@ export class Editor extends EditorData {
     // Quotes that follow one another are one quote.
     if (SyntaxNode.mergeAdjacentQuotes(this.syntaxTree.children)) hints = undefined;
 
+    const demoted = this.demoteBrokenTocs();
+    if (hints && demoted.length > 0) hints.updated = [...(hints.updated ?? []), ...demoted];
+
     const addedPara = this.ensureTrailingParagraph();
     if (addedPara && hints) {
       if (!hints.added) hints.added = [];
@@ -855,6 +893,30 @@ export class Editor extends EditorData {
       this.fullRenderAndPlaceCursor();
     }
     this.scrollCaretIntoView();
+  }
+
+  /**
+   * Makes a paragraph of each table of contents block, at any depth, whose
+   * text no longer writes a table of contents.
+   * @returns {string[]} The ids of the blocks that became paragraphs.
+   */
+  demoteBrokenTocs() {
+    const tree = this.syntaxTree;
+    /** @type {string[]} */
+    const demoted = [];
+    /** @param {SyntaxNode[]} nodes */
+    const visit = (nodes) => {
+      for (const node of nodes) {
+        if (node.type === `toc` && !isTocSource(node.content)) {
+          tree.changeNodeType(node, `paragraph`);
+          demoted.push(node.id);
+        } else if (node.isContainer()) {
+          visit(node.children);
+        }
+      }
+    };
+    visit(tree.children);
+    return demoted;
   }
 
   /**

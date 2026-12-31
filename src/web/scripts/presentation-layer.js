@@ -57,13 +57,17 @@ export class PresentationLayer {
 
   /**
    * Starts the editor with an empty document, and builds the button bar
-   * and the table of contents.
+   * and the table of contents, which shows the heading an
+   * `editor:showHeading` event from the page names.
    */
   async initialize() {
     await this.editor.initialize();
     this.toolbar.initialize();
     this.toc.widthLimit = () => this.toc.getWidth() + this.toolbar.spareWidth();
     this.toc.initialize();
+    this.page.addEventListener(`editor:showHeading`, (event) =>
+      this.toc.scrollToHeading(/** @type {CustomEvent} */ (event).detail.nodeId),
+    );
   }
 
   /**

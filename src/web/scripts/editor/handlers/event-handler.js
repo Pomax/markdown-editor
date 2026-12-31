@@ -13,9 +13,10 @@ import { holdsExactly } from './keyboard-handler.js';
 const { pageToBackendBridge } = window;
 
 /**
- * The blocks drawn as math or as a mermaid diagram, which hold no caret.
+ * The blocks drawn as math, as a mermaid diagram or as a table of contents,
+ * which hold no caret.
  */
-const DRAWN_BLOCKS = `.md-math-block:not([data-has-focus]), [data-node-id]:has(> .md-mermaid)`;
+const DRAWN_BLOCKS = `.md-math-block:not([data-has-focus]), [data-node-id]:has(> .md-mermaid), .md-toc:not([data-has-focus])`;
 
 /**
  * The most moves `moveCaretOnToBlock` makes for one arrow key press.
@@ -86,7 +87,10 @@ export class EventHandler extends EventHandlerData {
   /**
    * Re-renders the blocks whose focused presentation no longer matches
    * the editor's focus and tree cursor.  Does nothing while the pointer
-   * is down or while the selection is not collapsed.
+   * is down or while the selection is not collapsed.  A table of contents
+   * block is as high as its list while the cursor is not on it and one or
+   * two lines while it is, so when the cursor moved on to one or off one,
+   * the view is scrolled as little as it takes to show the caret.
    */
   updateActiveBlock() {
     const editor = this.editor;
@@ -113,14 +117,19 @@ export class EventHandler extends EventHandlerData {
     editor.lastRenderedNodeId = newNodeId;
     if (!newBlockId) return;
 
+    const isToc = (/** @type {string | undefined} */ id) =>
+      !!id && editor.syntaxTree?.findNodeById(id)?.type === `toc`;
+
     if (newBlockId !== oldBlockId) {
       this.blurredByEditor = false;
       editor.renderNodesAndPlaceCursor({
         updated: oldBlockId ? [newBlockId, oldBlockId] : [newBlockId],
       });
+      if (isToc(newBlockId) || isToc(oldBlockId)) editor.scrollCaretIntoView();
     } else if (this.blurredByEditor) {
       this.blurredByEditor = false;
       editor.renderNodesAndPlaceCursor({ updated: [newBlockId] });
+      if (isToc(newBlockId)) editor.scrollCaretIntoView();
     }
   }
 
@@ -271,10 +280,21 @@ export class EventHandler extends EventHandlerData {
       }
     }
 
-    // Clicking a math block's rendered math, or a mermaid block's diagram,
-    // puts the cursor at the start of its block.
+    // Clicking a math block's rendered math, a mermaid block's diagram or a
+    // table of contents block's list puts the cursor at the start of its
+    // block. Ctrl-clicking a link of that list, or Cmd-clicking it on
+    // macOS, shows the heading it links to instead.
     const drawn = this.editor.viewMode === `writing` ? target.closest?.(DRAWN_BLOCKS) : null;
     if (drawn instanceof HTMLElement && drawn.dataset.nodeId && this.editor.syntaxTree) {
+      const tocLink = target.closest?.(`.md-toc a`);
+      if (tocLink) {
+        event.preventDefault();
+        this.mouseDownAnchor = undefined;
+        if (holdsExactly(event, { ctrl: true })) {
+          this.showLinkedHeading(tocLink.getAttribute(`href`) ?? ``);
+          return;
+        }
+      }
       this.editor.syntaxTree.treeCursor = { nodeId: drawn.dataset.nodeId, offset: 0 };
       this.editor.treeRange = undefined;
       window.getSelection()?.collapse(drawn, 0);
@@ -375,6 +395,24 @@ export class EventHandler extends EventHandlerData {
         return;
       }
     }
+  }
+
+  /**
+   * Asks for the heading a link of a table of contents block links to to be
+   * shown: an `editor:showHeading` event from the editor's container
+   * carries that heading's node id.
+   * @param {string} href - The link's `href`, `#` and the heading's id.
+   */
+  showLinkedHeading(href) {
+    const { syntaxTree, inlineTocDepth, container } = this.editor;
+    const heading = syntaxTree?.tocHeadings(inlineTocDepth).find(({ id }) => `#${id}` === href);
+    if (!heading) return;
+    container.dispatchEvent(
+      new CustomEvent(`editor:showHeading`, {
+        bubbles: true,
+        detail: { nodeId: heading.node.id },
+      }),
+    );
   }
 
   /**
