@@ -169,11 +169,14 @@ export function handleEnterKey(ops) {
     return;
   }
 
-  // Enter at the start of a heading, or of a paragraph with content, puts
-  // an empty paragraph above it, moving the block down.
+  // Enter at the start of a heading, of a table of contents block, or of a
+  // paragraph with content, puts an empty paragraph above it, moving the
+  // block down.
   if (
     contentBefore === `` &&
-    (node.type.startsWith(`heading`) || (node.type === `paragraph` && node.content !== ``))
+    (node.type.startsWith(`heading`) ||
+      node.type === `toc` ||
+      (node.type === `paragraph` && node.content !== ``))
   ) {
     const paragraph = new SyntaxNode(`paragraph`, ``);
     const siblings = ops.editor.getSiblings(node);

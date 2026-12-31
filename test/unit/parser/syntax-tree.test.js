@@ -18,6 +18,7 @@ function serializers() {
     code: (source, language) => `[code ${language}:${source}]`,
     math: (latex) => `<span>[math ${latex}]</span>`,
     chart: (source) => `<svg>[chart ${source}]</svg>`,
+    toc: () => `<nav>[toc]</nav>`,
   };
 }
 
@@ -43,6 +44,70 @@ function listItem(content, attributes) {
   item.attributes = attributes;
   return item;
 }
+
+describe(`tocHTML`, () => {
+  it(`should nest the headings under a heading in a list inside its item`, async () => {
+    const tree = await parser.parse(`# One\n\n## Two\n\n### Three\n\n## Four\n\n# Five`);
+    assert.strictEqual(
+      tree.tocHTML(6),
+      `<ul><li><a href="#one">One</a><ul><li><a href="#two">Two</a><ul><li><a href="#three">Three</a></li></ul></li><li><a href="#four">Four</a></li></ul></li><li><a href="#five">Five</a></li></ul>`,
+    );
+  });
+
+  it(`should list no heading deeper than the depth`, async () => {
+    const tree = await parser.parse(`# One\n\n## Two\n\n### Three\n\n#### Four`);
+    assert.strictEqual(tree.tocHTML(1), `<ul><li><a href="#one">One</a></li></ul>`);
+    assert.strictEqual(
+      tree.tocHTML(2),
+      `<ul><li><a href="#one">One</a><ul><li><a href="#two">Two</a></li></ul></li></ul>`,
+    );
+  });
+
+  it(`should link each heading by the id toHTML gives it`, async () => {
+    const tree = await parser.parse(`[TOC]\n\n## Same\n\n> ## Same\n\n## Same`);
+    const ids = [...tree.toHTML(serializers()).matchAll(/<h2 id="([^"]+)">/g)].map((m) => m[1]);
+    assert.deepStrictEqual(ids, [`same`, `same-2`, `same-3`]);
+    assert.strictEqual(
+      tree.tocHTML(3),
+      `<ul>${ids.map((id) => `<li><a href="#${id}">Same</a></li>`).join(``)}</ul>`,
+    );
+  });
+
+  it(`should leave out a heading with a {:.no_toc} line under it, and keep the ids of the others`, async () => {
+    const tree = await parser.parse(`## Same\n{:.no_toc}\n\n## Same`);
+    assert.strictEqual(tree.tocHTML(3), `<ul><li><a href="#same-2">Same</a></li></ul>`);
+  });
+
+  it(`should write a heading's formatting, and only the text of a link in it`, async () => {
+    const tree = await parser.parse(`## A **bold** [link](http://example.com) & more`);
+    assert.strictEqual(
+      tree.tocHTML(3),
+      `<ul><li><a href="#a-bold-link-more">A <strong>bold</strong> link &amp; more</a></li></ul>`,
+    );
+  });
+
+  it(`should start a list of its own for a heading shallower than the first`, async () => {
+    const tree = await parser.parse(`### Deep\n\n## Shallow`);
+    assert.strictEqual(
+      tree.tocHTML(3),
+      `<ul><li><a href="#deep">Deep</a></li></ul><ul><li><a href="#shallow">Shallow</a></li></ul>`,
+    );
+  });
+
+  it(`should be empty for a document with no heading to list`, async () => {
+    assert.strictEqual((await parser.parse(`[TOC]\n\ntext`)).tocHTML(3), ``);
+  });
+});
+
+describe(`changeNodeType`, () => {
+  it(`should keep a heading's {:.no_toc} line when its level changes, and drop it otherwise`, async () => {
+    const tree = await parser.parse(`## A\n{:.no_toc}`);
+    tree.changeNodeType(tree.children[0], `heading3`);
+    assert.strictEqual(tree.toMarkdown(), `### A\n{:.no_toc}\n`);
+    tree.changeNodeType(tree.children[0], `paragraph`);
+    assert.strictEqual(tree.toMarkdown(), `A\n`);
+  });
+});
 
 describe(`toHTML`, () => {
   it(`should write a heading as a link to itself`, () => {
@@ -128,6 +193,13 @@ describe(`toHTML`, () => {
 
   it(`should write a math block as what the math serializer makes of it`, () => {
     assert.strictEqual(htmlOf([new SyntaxNode(`math-block`, `x^2`)]), `<span>[math x^2]</span>`);
+  });
+
+  it(`should write a table of contents block as what the toc serializer writes`, () => {
+    assert.strictEqual(
+      htmlOf([new SyntaxNode(`toc`, `[TOC]`), new SyntaxNode(`paragraph`, `text`)]),
+      `<nav>[toc]</nav>\n<p>text</p>`,
+    );
   });
 
   it(`should write a mermaid code block as what the chart serializer makes of it`, () => {

@@ -11,7 +11,8 @@
 
 /// <reference path="../../../../types.d.ts" />
 
-import { SyntaxNode } from '../../../../parser/syntax-node.js';
+import { isTocSource } from '../../../../parser/dfa-parser.js';
+import { NO_TOC_LINE, SyntaxNode, separatorBetween } from '../../../../parser/syntax-node.js';
 import { insertTextAtCursor } from './insert.js';
 import { handleBackspace } from './backspace.js';
 import { handleDelete } from './delete.js';
@@ -119,14 +120,95 @@ export class EditOperations extends EditOperationsData {
   }
 
   /**
-   * Gives a block whose line was re-parsed the attribute the line's
+   * Gives a block whose line was re-parsed the attributes the line's
    * markdown does not hold: whether it is bare text inside an HTML
-   * container.
+   * container, and, for a heading, whether it has a `{:.no_toc}` line
+   * under it.
    * @param {SyntaxNode} node
    * @param {NodeAttributes} previous - The block's attributes before the re-parse.
    */
   keepLayoutAttributes(node, previous) {
     if (previous.bareText) node.attributes.bareText = true;
+    if (previous.noToc && node.type.startsWith(`heading`)) node.attributes.noToc = true;
+  }
+
+  /**
+   * Puts the blocks that the edited text of a table of contents block
+   * parses to in the block's place, when that text holds more than one
+   * block, with the caret where it is in that text.
+   * @param {SyntaxNode} node
+   * @param {string} text - The block's text after the edit.
+   * @param {number} caret - The caret's offset into that text.
+   * @returns {Promise<boolean>} Whether the block was replaced.
+   */
+  async replaceEditedToc(node, text, caret) {
+    const tree = this.editor.syntaxTree;
+    if (!tree || node.type !== `toc` || !text.includes(`\n`)) return false;
+    const blocks = await this.editor.parseMultiLine(text);
+    if (blocks.length < 2) return false;
+    this.editor.replaceBlock(node, blocks);
+    let start = 0;
+    for (const [index, block] of blocks.entries()) {
+      const markdown = block.toMarkdown();
+      if (index === blocks.length - 1 || caret <= start + markdown.length) {
+        const leaf = block.firstLeaf();
+        const offset = caret - start - this.editor.getPrefixLength(block);
+        tree.treeCursor = {
+          nodeId: leaf.id,
+          offset: Math.max(0, Math.min(offset, leaf.content.length)),
+        };
+        break;
+      }
+      start += markdown.length + separatorBetween(block, blocks[index + 1]).length;
+    }
+    return true;
+  }
+
+  /**
+   * Takes up a paragraph that holds a line kramdown writes under a block.
+   * `{:toc}` under a list item that is a list of its own makes the two one
+   * table of contents block, and `{:.no_toc}` under a heading goes into
+   * that heading, which keeps it out of tables of contents. The caret goes
+   * to the end of what took the line up. Does nothing while tables of
+   * contents written in the document are turned off.
+   * @param {SyntaxNode} node
+   * @returns {{ updated: string[], removed: string[] } | undefined} The
+   *     render hints, or undefined when the paragraph was not taken up.
+   */
+  absorbKramdownLine(node) {
+    const tree = this.editor.syntaxTree;
+    if (!tree || !this.editor.inlineToc || node.type !== `paragraph`) return undefined;
+    const siblings = this.editor.getSiblings(node);
+    const index = siblings.indexOf(node);
+    const above = siblings[index - 1];
+    if (!above) return undefined;
+
+    if (
+      above.type.startsWith(`heading`) &&
+      !above.attributes.noToc &&
+      node.content.trimEnd() === NO_TOC_LINE
+    ) {
+      above.attributes.noToc = true;
+      siblings.splice(index, 1);
+      node.parent = undefined;
+      tree.treeCursor = { nodeId: above.id, offset: above.content.length };
+      return { updated: [above.id], removed: [node.id] };
+    }
+
+    const source = `${above.toMarkdown()}\n${node.content}`;
+    if (
+      above.type === `list-item` &&
+      siblings[index - 2]?.type !== `list-item` &&
+      isTocSource(source)
+    ) {
+      siblings.splice(index - 1, 1);
+      above.parent = undefined;
+      tree.changeNodeType(node, `toc`);
+      node.content = source;
+      tree.treeCursor = { nodeId: node.id, offset: source.length };
+      return { updated: [node.id], removed: [above.id] };
+    }
+    return undefined;
   }
 
   /**

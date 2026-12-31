@@ -36,6 +36,12 @@ export function separatorBetween(previous, next) {
 }
 
 /**
+ * The line that, written directly under a heading, keeps that heading out of
+ * a table of contents written in the document.
+ */
+export const NO_TOC_LINE = `{:.no_toc}`;
+
+/**
  * Backticks at the end of a line, with only whitespace after them.
  * @type {RegExp}
  */
@@ -357,17 +363,15 @@ export class SyntaxNode {
   toMarkdown() {
     switch (this.type) {
       case `heading1`:
-        return `# ${this.content}`;
       case `heading2`:
-        return `## ${this.content}`;
       case `heading3`:
-        return `### ${this.content}`;
       case `heading4`:
-        return `#### ${this.content}`;
       case `heading5`:
-        return `##### ${this.content}`;
-      case `heading6`:
-        return `###### ${this.content}`;
+      case `heading6`: {
+        const hashes = `#`.repeat(Number(this.type.slice(-1)));
+        const noToc = this.attributes.noToc ? `\n${NO_TOC_LINE}` : ``;
+        return `${hashes} ${this.content}${noToc}`;
+      }
       case `paragraph`:
         return this.content;
       case `blockquote`:
@@ -482,6 +486,7 @@ export class SyntaxNode {
       }
 
       case `horizontal-rule`:
+      case `toc`:
         return ``;
 
       case `html-block`: {
@@ -755,7 +760,8 @@ export class SyntaxNode {
    * Converts this node to HTML, with none of the editor's attributes or
    * classes.  A code block is written as the HTML the code serializer makes
    * of its content, and a math block or a mermaid code block as what the
-   * math or chart serializer makes of it.  A heading is a link to itself.
+   * math or chart serializer makes of it, and a table of contents as what
+   * the toc serializer writes.  A heading is a link to itself.
    * An HTML block the writing view hides is left out: a comment, a void
    * element, and an element with raw content such as a script.
    * @param {HTMLSerializers} serializers
@@ -786,6 +792,8 @@ export class SyntaxNode {
       }
       case `math-block`:
         return serializers.math(this.content);
+      case `toc`:
+        return serializers.toc();
       case `list-item`:
         return SyntaxNode.listsToHTML([this]).join(``);
       case `horizontal-rule`:

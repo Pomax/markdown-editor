@@ -71,6 +71,11 @@ export async function handleBackspace(ops) {
       return;
     }
 
+    if (await ops.replaceEditedToc(node, newContent, left.length)) {
+      ops.editor.recordAndRender(before);
+      return;
+    }
+
     // Re-parse to detect type changes
     const previousAttributes = node.attributes;
     const fullLine = ops.editor.buildMarkdownLine(node.type, newContent, node.attributes);
@@ -92,6 +97,12 @@ export async function handleBackspace(ops) {
     }
 
     ops.keepLayoutAttributes(node, previousAttributes);
+
+    const absorbed = ops.absorbKramdownLine(node);
+    if (absorbed) {
+      ops.editor.recordAndRender(before, absorbed);
+      return;
+    }
 
     // Backspace removes one character before the cursor, so the
     // absolute position moves back by one (left is already trimmed).
@@ -152,9 +163,10 @@ export async function handleBackspace(ops) {
       node.content = ``;
       node.attributes = {};
       ops.editor.syntaxTree.treeCursor = { nodeId: node.id, offset: 0 };
-    } else if (!joinsUp && node.type !== `paragraph`) {
+    } else if (!joinsUp && node.type !== `paragraph` && node.type !== `toc`) {
       // Non-paragraph with content and cursor at start: demote to paragraph,
-      // keeping the content.
+      // keeping the content.  A table of contents block is its text, so it
+      // joins the block above as a paragraph does.
       node.type = `paragraph`;
       node.attributes = {};
       ops.editor.syntaxTree.treeCursor = { nodeId: node.id, offset: 0 };

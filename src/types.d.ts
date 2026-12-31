@@ -260,6 +260,8 @@ interface HTMLSerializers {
     math(latex: string): string;
     /** The HTML of the chart drawn from a mermaid code block's source. */
     chart(source: string): string;
+    /** The HTML of a table of contents written in the document. */
+    toc(): string;
 }
 
 /**
@@ -306,6 +308,8 @@ interface NodeAttributes {
     html?: string;
     /** Runtime-only toggle for fake details collapse state (not serialised). */
     detailsOpen?: boolean;
+    /** Whether a heading has a `{:.no_toc}` line under it. */
+    noToc?: boolean;
 }
 
 /**

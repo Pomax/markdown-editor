@@ -1,8 +1,9 @@
 /**
  * @fileoverview Builds a standalone HTML document from the editor's
  * syntax tree: the HTML the tree is written as, with highlighted code,
- * rendered math and drawn charts, and its CSS in style elements in its
- * head.
+ * rendered math, drawn charts and each table of contents written in the
+ * document as a list of links to its headings, and its CSS in style
+ * elements in its head.
  */
 
 /// <reference path="../../../../types.d.ts" />
@@ -259,6 +260,7 @@ export async function buildHtmlDocument(editor, filePath) {
       charts.push({ id, css: css.replaceAll(drawnId, id) });
       return `<pre>${svg.outerHTML.replaceAll(drawnId, id)}</pre>`;
     },
+    toc: () => `<nav>${tree.tocHTML(editor.inlineTocDepth)}</nav>`,
   });
 
   const documentStyle = editor.documentStyle();

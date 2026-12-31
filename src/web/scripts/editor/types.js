@@ -86,6 +86,17 @@ export class EditorData {
   detailsClosed = false;
   /** @type {boolean} */
   redoWithShiftZ = true;
+  /**
+   * Whether a table of contents written in the document is shown as one.
+   * @type {boolean}
+   */
+  inlineToc = true;
+  /**
+   * The deepest heading level a table of contents written in the document
+   * lists, 1 to 6.
+   * @type {number}
+   */
+  inlineTocDepth = 3;
   /** @type {boolean} */
   isRendering = false;
   /** @type {boolean} */
@@ -387,6 +398,12 @@ export class WritingRendererData {
    * @type {Set<string>}
    */
   mermaidWaits = new Set();
+  /**
+   * The HTML of the list each table of contents block shows, by the
+   * block's node id.
+   * @type {Map<string, string>}
+   */
+  tocShown = new Map();
   /** When the last key was pressed, as `performance.now()` gives it. */
   lastKeyTime = Number.NEGATIVE_INFINITY;
   /**

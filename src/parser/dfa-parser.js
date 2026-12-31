@@ -9,8 +9,58 @@
 
 import { tokenize } from './dfa-tokenizer.js';
 import { collectScripts, noteRejectedScript, scriptSource } from './script-source.js';
-import { SyntaxNode } from './syntax-node.js';
+import { NO_TOC_LINE, SyntaxNode } from './syntax-node.js';
 import { SyntaxTree } from './syntax-tree.js';
+
+/**
+ * The lines that each stand for a table of contents.
+ * @type {Set<string>}
+ */
+const TOC_MARKERS = new Set([`[TOC]`, `[[_TOC_]]`]);
+
+/**
+ * The template variable Hugo writes a table of contents with, between `{{`
+ * and `}}`.
+ */
+const HUGO_TOC_VARIABLE = `.TableOfContents`;
+
+/**
+ * The line that, written directly under a list item, has kramdown write a
+ * table of contents in place of that list.
+ */
+const KRAMDOWN_TOC_LINE = `{:toc}`;
+
+/**
+ * Whether a line is a list item written from the start of the line.
+ * @param {string} line
+ * @returns {boolean}
+ */
+function isListItemLine(line) {
+  if ([`- `, `* `, `+ `].includes(line.slice(0, 2))) return true;
+  let digits = 0;
+  while (line[digits] >= `0` && line[digits] <= `9`) digits++;
+  return digits > 0 && line.slice(digits, digits + 2) === `. `;
+}
+
+/**
+ * Whether text is a table of contents as a document writes one: a line
+ * holding `[TOC]`, `[[_TOC_]]` or Hugo's `{{ .TableOfContents }}`, or a
+ * list item line with a `{:toc}` line under it.
+ * @param {string} source
+ * @returns {boolean}
+ */
+export function isTocSource(source) {
+  const lines = source.split(`\n`);
+  if (lines.length === 2) {
+    return isListItemLine(lines[0]) && lines[1].trimEnd() === KRAMDOWN_TOC_LINE;
+  }
+  if (lines.length !== 1) return false;
+  const line = lines[0].trimEnd();
+  if (TOC_MARKERS.has(line)) return true;
+  return (
+    line.startsWith(`{{`) && line.endsWith(`}}`) && line.slice(2, -2).trim() === HUGO_TOC_VARIABLE
+  );
+}
 
 // Block-level HTML tag set (GFM type 6)
 
@@ -225,6 +275,13 @@ export function collectStyles(tree) {
  */
 class DFAParser {
   /**
+   * Whether a table of contents written in a document is parsed into a
+   * `toc` block, and a `{:.no_toc}` line under a heading into that heading.
+   * When false, both are parsed as the text they are.
+   */
+  inlineToc = true;
+
+  /**
    * Parses a whole document, as {@link DFAParser#parse} does, with the CSS
    * of every style block moved into the tree's style element, every
    * script moved into the tree's scripts, and each link in a heading
@@ -248,7 +305,7 @@ class DFAParser {
   async parse(markdown) {
     const tokens = tokenize(markdown);
     const tree = new SyntaxTree();
-    const ctx = { tokens, pos: 0, line: 0 };
+    const ctx = { tokens, pos: 0, line: 0, afterListItem: false };
 
     while (ctx.pos < ctx.tokens.length && ctx.tokens[ctx.pos].type !== `EOF`) {
       // Skip blank lines between blocks
@@ -259,6 +316,7 @@ class DFAParser {
       }
 
       const start = ctx.pos;
+      ctx.afterListItem = tree.children[tree.children.length - 1]?.type === `list-item`;
       const node = await this.parseBlock(ctx);
       if (node) {
         const previous = tree.children[tree.children.length - 1];
@@ -308,6 +366,11 @@ class DFAParser {
 
     if (this.isMathBlockStart(ctx)) {
       return this.parseMathBlock(ctx);
+    }
+
+    const tocLines = this.tocLineCount(ctx);
+    if (tocLines > 0) {
+      return this.parseToc(ctx, tocLines);
     }
 
     // Blockquote: GT at start
@@ -382,6 +445,72 @@ class DFAParser {
     const node = new SyntaxNode(`heading${level}`, content);
     node.startLine = startLine;
     node.endLine = startLine;
+
+    if (this.inlineToc && ctx.tokens[ctx.pos]?.value[0] === `{`) {
+      if (this.lineAt(ctx.tokens, ctx.pos).text.trimEnd() === NO_TOC_LINE) {
+        this.consumeToEndOfLine(ctx);
+        node.attributes.noToc = true;
+        node.endLine = startLine + 1;
+      }
+    }
+    return node;
+  }
+
+  /**
+   * The text of the line that starts at a token, whether a line break ends
+   * it, and the index of the token after that line break.
+   * @param {DFAToken[]} tokens
+   * @param {number} index
+   * @returns {{ text: string, ended: boolean, next: number }}
+   */
+  lineAt(tokens, index) {
+    let text = ``;
+    let i = index;
+    while (i < tokens.length && tokens[i].type !== `NEWLINE` && tokens[i].type !== `EOF`) {
+      text += tokens[i].value;
+      i++;
+    }
+    const ended = i < tokens.length && tokens[i].type === `NEWLINE`;
+    return { text, ended, next: ended ? i + 1 : i };
+  }
+
+  /**
+   * How many lines the table of contents that starts at the current
+   * position is written on, or 0 when none starts there or tables of
+   * contents are not parsed.  A list item with a `{:toc}` line under it is
+   * one only when it is a list of its own: not when the block before it is
+   * a list item.
+   * @param {{tokens: DFAToken[], pos: number, afterListItem?: boolean}} ctx
+   * @returns {number}
+   */
+  tocLineCount(ctx) {
+    if (!this.inlineToc) return 0;
+    const lead = ctx.tokens[ctx.pos]?.value[0];
+    if (!lead || !`[{-*+0123456789`.includes(lead)) return 0;
+    const line = this.lineAt(ctx.tokens, ctx.pos);
+    if (isTocSource(line.text)) return 1;
+    if (!line.ended || ctx.afterListItem) return 0;
+    const under = this.lineAt(ctx.tokens, line.next);
+    return isTocSource(`${line.text}\n${under.text}`) ? 2 : 0;
+  }
+
+  /**
+   * Parses the lines a table of contents is written on into a `toc` block
+   * holding them as written.
+   * @param {{tokens: DFAToken[], pos: number, line: number}} ctx
+   * @param {number} lineCount
+   * @returns {SyntaxNode}
+   */
+  parseToc(ctx, lineCount) {
+    const startLine = ctx.line;
+    /** @type {string[]} */
+    const lines = [];
+    for (let i = 0; i < lineCount; i++) {
+      lines.push(this.consumeToEndOfLine(ctx));
+    }
+    const node = new SyntaxNode(`toc`, lines.join(`\n`));
+    node.startLine = startLine;
+    node.endLine = startLine + lineCount - 1;
     return node;
   }
 
@@ -1524,6 +1653,8 @@ class DFAParser {
       return true;
 
     if (this.isMathBlockStart(ctx)) return true;
+
+    if (this.tocLineCount(ctx) > 0) return true;
 
     // Blockquote
     if (t === `GT`) return true;

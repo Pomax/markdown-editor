@@ -97,6 +97,20 @@ const DEFAULT_SECTION_NUMBERING = true;
 const DEFAULT_TOC_NUMBERING = true;
 
 /**
+ * Default setting for whether a table of contents written in a document is
+ * shown as one.
+ * @type {boolean}
+ */
+const DEFAULT_INLINE_TOC = true;
+
+/**
+ * Default setting for the deepest heading level a table of contents
+ * written in a document lists.
+ * @type {number}
+ */
+const DEFAULT_INLINE_TOC_DEPTH = 3;
+
+/**
  * Default setting for whether Shift+Z redoes, rather than Y.
  * @type {boolean}
  */
@@ -343,11 +357,28 @@ export class PreferencesModal extends PreferencesModalData {
                                 <span>Show section numbering</span>
                             </label>
                         </div>
-                        <div class="toc-position-row">
-                            <label for="toc-position-select">Sidebar position</label>
+                        <div class="toc-position-row preferences-row">
+                            <label for="toc-position-select">Sidebar ToC position</label>
                             <select id="toc-position-select" name="tocPosition">
                                 <option value="left">Left</option>
                                 <option value="right">Right</option>
+                            </select>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="inline-toc">
+                                <span>Enable inline table of contents</span>
+                            </label>
+                        </div>
+                        <div class="toc-position-row">
+                            <label for="inline-toc-depth-select">Inline ToC depth</label>
+                            <select id="inline-toc-depth-select" name="inlineTocDepth">
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
+                                <option value="4">4</option>
+                                <option value="5">5</option>
+                                <option value="6">6</option>
                             </select>
                         </div>
                     </fieldset>
@@ -759,6 +790,12 @@ export class PreferencesModal extends PreferencesModalData {
       DEFAULT_TOC_NUMBERING,
     );
 
+    this.getInput(this.dialog, `inline-toc`).checked = this.loadFlag(
+      `inlineToc`,
+      DEFAULT_INLINE_TOC,
+    );
+    this.getInput(this.dialog, `inline-toc-depth-select`).value = String(this.loadInlineTocDepth());
+
     // Load toolbar settings
     const toolbarVisibleCb = /** @type {HTMLInputElement} */ (
       this.dialog.querySelector(`#toolbar-visible`)
@@ -896,6 +933,16 @@ export class PreferencesModal extends PreferencesModalData {
   }
 
   /**
+   * The deepest heading level a table of contents written in a document
+   * lists, in the app's settings: 1 to 6.
+   * @returns {number}
+   */
+  loadInlineTocDepth() {
+    const value = this.settings.inlineTocDepth;
+    return [1, 2, 3, 4, 5, 6].includes(value) ? value : DEFAULT_INLINE_TOC_DEPTH;
+  }
+
+  /**
    * The toolbar visibility setting in the app's settings.
    * @returns {boolean}
    */
@@ -1028,6 +1075,8 @@ export class PreferencesModal extends PreferencesModalData {
 
     const redoWithShiftZ = this.getInput(this.dialog, `redo-with-shift-z`).checked;
     const tocNumbering = this.getInput(this.dialog, `toc-numbering`).checked;
+    const inlineToc = this.getInput(this.dialog, `inline-toc`).checked;
+    const inlineTocDepth = Number(this.getInput(this.dialog, `inline-toc-depth-select`).value);
     const sectionNumbering = this.getInput(this.dialog, `section-numbering`).checked;
     const allowScripts = this.getInput(this.dialog, `allow-scripts`).checked;
 
@@ -1040,6 +1089,8 @@ export class PreferencesModal extends PreferencesModalData {
       tocVisible,
       tocPosition,
       tocNumbering,
+      inlineToc,
+      inlineTocDepth,
       toolbarVisible,
       toolbarPosition: toolbarPositionValue,
       toolbarDocked,
