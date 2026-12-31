@@ -1,0 +1,44 @@
+name: Tested on
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    branches:
+      - main
+    types: [opened, reopened, edited, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: tested-on-${{ github.event.pull_request.number }}
+
+jobs:
+  tested-on:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+      COMPARE: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.event.after }}    steps:
+      - name: Uncheck the platforms when a push touches source or test files
+        if: github.event.action == 'synchronize'
+        shell: bash
+        run: |
+          touched="$(gh api "$COMPARE" --jq 'any(.files[].filename; test("^(src|test)/"))' || echo true)"
+          if [ "$touched" = true ]; then
+            body="$(gh api "$PULL" --jq '(.body // "") | gsub("(?m)^(?<a>[ \t]*[-*] )\\[[xX]\\](?<b> (Windows|macOS|Linux)[ \t\r]*)$"; "\(.a)[ ]\(.b)")')"
+            gh api -X PATCH "$PULL" -f body="$body" > /dev/null
+          fi
+      - name: Require all three platforms to be checked
+        shell: bash
+        run: |
+          body="$(gh api "$PULL" --jq '.body // ""')"
+          missing=0
+          for platform in Windows macOS Linux; do
+            if ! printf '%s\n' "$body" | grep -qE "^[[:space:]]*[-*] \[[xX]\] $platform[[:space:]]*\$"; then
+              echo "::error::Not tested on $platform"
+              missing=1
+            fi
+          done
+          exit "$missing"

@@ -7,6 +7,11 @@ if [ "$1" = rust ]; then
   npm run test:rust -- "$@"
   exit
 fi
+if [ "$1" = --all ]; then
+  cd "$root" || exit 1
+  npm test && node scripts/build-test-app.js && npx playwright test --config playwright.real-input.config.js
+  exit
+fi
 args=()
 for arg in "$@"; do
   if [ "${arg#-}" = "$arg" ]; then

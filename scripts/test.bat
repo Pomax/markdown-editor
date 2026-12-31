@@ -1,6 +1,15 @@
 @echo off
 setlocal EnableDelayedExpansion
 for %%R in ("%~dp0..") do set "ROOT=%%~fR"
+if /i "%~1"=="--all" (
+  cd /d "%ROOT%"
+  call npm test
+  if errorlevel 1 exit /b !errorlevel!
+  call node scripts/build-test-app.js
+  if errorlevel 1 exit /b !errorlevel!
+  call npx playwright test --config playwright.real-input.config.js
+  exit /b !errorlevel!
+)
 set "ARGS="
 set "FIRST="
 set "RUST="
