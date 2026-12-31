@@ -10,9 +10,15 @@ permissions:
 
 jobs:
   tested-on:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [Windows, macOS, Linux]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      PLATFORM: ${{ matrix.platform }}
       PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
       COMPARE: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.event.after }}
     steps:
@@ -24,14 +30,9 @@ jobs:
             body="$(gh api "$PULL" --jq '(.body // "") | gsub("(?m)^(?<a>[ \t]*[-*] )\\[[xX]\\](?<b> (Windows|macOS|Linux)[ \t\r]*)$"; "\(.a)[ ]\(.b)")')"
             gh api -X PATCH "$PULL" -f body="$body" > /dev/null
           fi
-      - name: Require all three platforms to be checked
+      - name: Require the platform to be checked
         run: |
-          body="$(gh api "$PULL" --jq '.body // ""')"
-          missing=0
-          for platform in Windows macOS Linux; do
-            if ! printf '%s\n' "$body" | grep -qE "^[[:space:]]*[-*] \[[xX]\] $platform[[:space:]]*\$"; then
-              echo "::error::Not tested on $platform"
-              missing=1
-            fi
-          done
-          exit "$missing"
+          if ! gh api "$PULL" --jq '.body // ""' | grep -qE "^[[:space:]]*[-*] \[[xX]\] $PLATFORM[[:space:]]*\$"; then
+            echo "::error::Not tested on $PLATFORM"
+            exit 1
+          fi
