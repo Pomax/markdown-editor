@@ -42,7 +42,9 @@ fn draw_call(id: u64, source: &str) -> String {
 /// what it drew: `{ svg }`, with null for source mermaid cannot parse, or
 /// `{ error }`. The first call opens the window, and the calls made while
 /// it is being opened wait for that one window. The answer is waited for
-/// off the main thread.
+/// off the main thread, and a drawing whose window closed is never
+/// answered: the window closes only with the app, when the page that asked
+/// is closed too.
 #[tauri::command]
 pub async fn mermaid_draw(source: String, app: AppHandle) -> Value {
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -81,13 +83,11 @@ pub async fn mermaid_draw(source: String, app: AppHandle) -> Value {
             return json!({ "error": error.to_string() });
         }
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        receiver
-            .recv()
-            .unwrap_or_else(|_| json!({ "error": "the drawing window closed" }))
-    })
-    .await
-    .unwrap_or_else(|error| json!({ "error": error.to_string() }))
+    match tauri::async_runtime::spawn_blocking(move || receiver.recv()).await {
+        Ok(Ok(drawn)) => drawn,
+        Ok(Err(_)) => std::future::pending().await,
+        Err(error) => json!({ "error": error.to_string() }),
+    }
 }
 
 /// `mermaid_renderer_ready`: the window's page can draw, so the calls held
@@ -157,7 +157,7 @@ pub fn close(app: &AppHandle) {
     }
 }
 
-/// Answers every drawing still waited for with an error when the window is
+/// Stops waiting for every drawing still waited for when the window is
 /// gone, and holds the next calls until a new window's page can draw.
 pub fn track_event(app: &AppHandle, event: &WindowEvent) {
     if let WindowEvent::Destroyed = event {

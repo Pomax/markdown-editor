@@ -875,14 +875,11 @@ export class SyntaxTree {
   }
 
   /**
-   * The headings a table of contents written in the document lists, in
-   * document order, each with the id {@link SyntaxNode#toHTML} gives it:
-   * those of a level up to the depth given, without the ones written with a
-   * `{:.no_toc}` line under them.
-   * @param {number} depth - The deepest heading level listed, 1 to 6.
+   * Every heading of the document, at any depth, in document order, each
+   * with its level and the id {@link SyntaxNode#toHTML} gives it.
    * @returns {{ node: SyntaxNode, level: number, id: string }[]}
    */
-  tocHeadings(depth) {
+  headings() {
     /** @type {Map<string, number>} */
     const headingIds = new Map();
     /** @type {{ node: SyntaxNode, level: number, id: string }[]} */
@@ -892,8 +889,7 @@ export class SyntaxTree {
       for (const node of nodes) {
         if (/^heading[1-6]$/.test(node.type)) {
           const id = SyntaxNode.uniqueHeadingId(node.toBareText(), headingIds);
-          const level = Number(node.type.slice(-1));
-          if (level <= depth && !node.attributes.noToc) headings.push({ node, level, id });
+          headings.push({ node, level: Number(node.type.slice(-1)), id });
         } else if (!INLINE_CONTENT_TYPES.has(node.type)) {
           visit(node.children);
         }
@@ -901,6 +897,18 @@ export class SyntaxTree {
     };
     visit(this.children);
     return headings;
+  }
+
+  /**
+   * The headings a table of contents written in the document lists, in
+   * document order, as {@link SyntaxTree#headings} gives them: those of a
+   * level up to the depth given, without the ones written with a
+   * `{:.no_toc}` line under them.
+   * @param {number} depth - The deepest heading level listed, 1 to 6.
+   * @returns {{ node: SyntaxNode, level: number, id: string }[]}
+   */
+  tocHeadings(depth) {
+    return this.headings().filter(({ node, level }) => level <= depth && !node.attributes.noToc);
   }
 
   /**

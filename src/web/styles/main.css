@@ -130,7 +130,9 @@ html, body {
     background-color: var(--color-bg-secondary);
 }
 
-#app {
+/* The page's own elements are found by id only outside the document, as a
+   heading in the document has an id made of its text. */
+#app:not(.editor *) {
     display: flex;
     flex-direction: column;
     height: 100vh;
@@ -178,7 +180,7 @@ html, body {
 /* The notices in the page, in the order they were shown: only the one shown
    last, the last one, shows. A notice is removed when it is dismissed or its
    time is up. */
-#notices {
+#notices:not(.editor *) {
     position: absolute;
     top: 0;
     left: 50%;
@@ -192,7 +194,7 @@ html, body {
 
 /* A notice: that the document's file was changed outside the app, or that a
    script element was rejected. */
-#notices > div {
+#notices:not(.editor *) > div {
     display: flex;
     align-items: center;
     gap: var(--spacing-sm);

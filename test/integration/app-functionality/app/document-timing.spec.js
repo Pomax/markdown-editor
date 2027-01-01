@@ -1,8 +1,6 @@
 /**
- * @fileoverview Times how long it takes from File > New until the new
- * document is the one shown, and from a click on a tab until that tab's
- * document is the one shown, each as the middle of five runs, and reports
- * both times as annotations and on the console.
+ * @fileoverview File > New shows the new document, and a click on a tab
+ * shows that tab's document, each within ten seconds, five times over.
  */
 
 import fs from 'node:fs';
@@ -22,8 +20,11 @@ import {
 
 const readmeContent = fs.readFileSync(path.join(projectRoot, `README.md`), `utf-8`);
 
-/** How many times each action is timed. */
+/** How many times each action is done. */
 const RUNS = 5;
+
+/** How long a document may take to be shown, in ms. */
+const SHOWN_WITHIN = 10_000;
 
 /** @type {import('../../tauri-app.js').TauriApp} */
 let app;
@@ -51,83 +52,40 @@ function shownText() {
   );
 }
 
-/**
- * Milliseconds from just before an action until a check holds, asking as
- * fast as the page answers.
- * @param {() => Promise<unknown>} action
- * @param {() => Promise<boolean>} done
- * @returns {Promise<number>}
- */
-async function timeUntil(action, done) {
-  const start = performance.now();
-  await action();
-  const deadline = start + 10_000;
-  while (!(await done())) {
-    if (performance.now() > deadline) throw new Error(`the document was not shown in time`);
-  }
-  return performance.now() - start;
-}
-
-/**
- * The middle one of some times.
- * @param {number[]} times
- * @returns {number}
- */
-function median(times) {
-  return [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
-}
-
-/**
- * Reports a time as an annotation of the test and on the console.
- * @param {string} name
- * @param {number[]} times
- */
-function report(name, times) {
-  const middle = Math.round(median(times));
-  test.info().annotations.push({
-    type: name,
-    description: `${middle} ms (${times.map(Math.round).join(`, `)})`,
-  });
-  console.log(`${name}: ${middle} ms, runs: ${times.map(Math.round).join(`, `)}`);
-}
-
-test(`time from File > New until the new document is on screen`, async () => {
+test(`File > New shows the new, empty document within ten seconds`, async () => {
   test.setTimeout(60_000);
-  const times = [];
   for (let run = 0; run < RUNS; run++) {
     await clickTab(app, 0);
     await expect.poll(async () => (await shownText()).length).toBeGreaterThan(0);
     await expect.poll(() => app.spareReady(), { timeout: 15_000 }).toBe(true);
     const count = (await drawnTabs(app)).length;
-    times.push(
-      await timeUntil(
-        () => app.menu.click([`File`, `New`]),
+    await app.menu.click([`File`, `New`]);
+    await expect
+      .poll(
         async () =>
           (await drawnTabs(app)).length === count + 1 &&
           (await isShownDocument(app)) &&
           (await shownText()) === ``,
-      ),
-    );
+        { timeout: SHOWN_WITHIN },
+      )
+      .toBe(true);
   }
-  report(`File > New`, times);
 });
 
-test(`time from clicking a tab until its document is on screen`, async () => {
+test(`clicking a tab shows its document within ten seconds`, async () => {
   const heading = readmeContent
     .split(`\n`)[0]
     .replace(/^#+\s*/, ``)
     .trim();
-  const times = [];
   for (let run = 0; run < RUNS; run++) {
     await clickTab(app, -1);
     await expect.poll(shownText).toBe(``);
     const first = (await drawnTabs(app))[0];
-    times.push(
-      await timeUntil(
-        () => clickInBar(app, `tabs`, first.labelRect),
-        async () => (await isShownDocument(app)) && (await shownText()).includes(heading),
-      ),
-    );
+    await clickInBar(app, `tabs`, first.labelRect);
+    await expect
+      .poll(async () => (await isShownDocument(app)) && (await shownText()).includes(heading), {
+        timeout: SHOWN_WITHIN,
+      })
+      .toBe(true);
   }
-  report(`tab switch`, times);
 });

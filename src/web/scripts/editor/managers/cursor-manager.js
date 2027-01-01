@@ -552,6 +552,16 @@ export class CursorManager extends CursorManagerData {
   ]);
 
   /**
+   * Whether a node is the anchor a heading holds its content in, which is
+   * the heading's link to itself and no formatting of its content.
+   * @param {Node} node
+   * @returns {boolean}
+   */
+  isHeadingLink(node) {
+    return node instanceof Element && node.classList.contains(`md-heading-link`);
+  }
+
+  /**
    * Returns true when {@link node} is NOT inside any inline formatting
    * wrapper element (em, strong, del, etc.) between itself and
    * {@link contentEl}.  Used to determine forward-affinity when mapping
@@ -567,7 +577,8 @@ export class CursorManager extends CursorManagerData {
     while (el && el !== contentEl) {
       if (
         el.nodeType === Node.ELEMENT_NODE &&
-        CursorManager.FORMATTING_TAGS.has(/** @type {Element} */ (el).tagName)
+        CursorManager.FORMATTING_TAGS.has(/** @type {Element} */ (el).tagName) &&
+        !this.isHeadingLink(el)
       ) {
         return false;
       }
@@ -588,7 +599,7 @@ export class CursorManager extends CursorManagerData {
   isAtEndOfLink(node, offset, contentEl) {
     /** @type {Node|null} */
     let el = node.parentNode;
-    while (el && el !== contentEl && /** @type {Element} */ (el).tagName !== `A`) {
+    while (el && el !== contentEl && (el.nodeName !== `A` || this.isHeadingLink(el))) {
       el = el.parentNode;
     }
     if (!el || el === contentEl) return false;

@@ -9,6 +9,24 @@
  * commits a new target for the page, the client follows it.
  */
 
+import { createInterface } from 'node:readline';
+
+const MACHINE_LINES = [
+  /^WebKit wasn't able to find a WebVTT encoder\. Subtitles handling will be degraded unless gst-plugins-bad is installed\.$/,
+  /^GStreamer element fakevideosink not found\. Please install it$/,
+  /^VM 0x[0-9a-f]+ on pid \d+ received NeedDebuggerBreak trap$/,
+];
+
+/**
+ * @param {import('node:stream').Readable} output
+ * @param {(text: string) => unknown} write
+ */
+export function passAppErrors(output, write) {
+  createInterface({ input: output }).on(`line`, (line) => {
+    if (!MACHINE_LINES.some((pattern) => pattern.test(line))) write(`${line}\n`);
+  });
+}
+
 /**
  * Resolves after the given number of milliseconds.
  * @param {number} ms

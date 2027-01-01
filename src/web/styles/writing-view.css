@@ -204,6 +204,11 @@ body.with-section-numbering .writing-view {
     cursor: pointer;
   }
 
+  /* A heading's link to itself is the heading's text. */
+  .md-heading-link {
+    cursor: text;
+  }
+
   .md-list-item {
     &.md-checklist-item {
       list-style-type: none;

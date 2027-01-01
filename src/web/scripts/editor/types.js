@@ -404,6 +404,12 @@ export class WritingRendererData {
    * @type {Map<string, string>}
    */
   tocShown = new Map();
+  /**
+   * The id each heading of the document has, by the heading's node id, as
+   * of the last render.
+   * @type {Map<string, string>}
+   */
+  headingIds = new Map();
   /** When the last key was pressed, as `performance.now()` gives it. */
   lastKeyTime = Number.NEGATIVE_INFINITY;
   /**

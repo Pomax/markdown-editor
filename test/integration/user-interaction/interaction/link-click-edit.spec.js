@@ -24,6 +24,7 @@ import {
   closeApp,
   launchApp,
   loadContent,
+  modifierClick,
   setWritingView,
   tabLabels,
   waitForShownDocument,
@@ -205,18 +206,6 @@ test.describe(`Link with nested formatting`, () => {
  */
 function shown(selector) {
   return page.locator(`${SHOWN_DOCUMENT} .editor ${selector}`);
-}
-
-/**
- * Clicks an element with Ctrl held, or Cmd on macOS.
- * @param {import('@playwright/test').Locator} element
- */
-async function modifierClick(element) {
-  await element.evaluate((target, mac) => {
-    target.dispatchEvent(
-      new MouseEvent(`click`, { bubbles: true, cancelable: true, ctrlKey: !mac, metaKey: mac }),
-    );
-  }, process.platform === `darwin`);
 }
 
 /**
