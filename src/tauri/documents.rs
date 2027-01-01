@@ -20,12 +20,18 @@
 //! the visible one: showing another hides it. Which one is the visible one
 //! is recorded here, also under TESTING, where none is put on screen. One
 //! spare window with its page loaded is kept for the next New or Open.
+//!
+//! A restored session gives every file its document and its tab at once. A
+//! document of it has no window until its file loads: the files named when
+//! the app was started load first, then the file that was used last, then
+//! the others, one per operation, and a document that is switched to
+//! before its file has loaded loads it then.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -33,8 +39,9 @@ use tauri::{AppHandle, Manager};
 
 /// An open document: its tab id, the label of its window, its file,
 /// whether it has unsaved changes, the view it is shown in, where it is at,
-/// as its page last reported, its page's title, and the minimum size its
-/// page last asked the main window for.
+/// as its page last reported, its page's title, the minimum size its
+/// page last asked the main window for, and when it was last made the
+/// active document, in milliseconds since 1970, or zero when it never was.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Document {
@@ -46,6 +53,7 @@ pub struct Document {
     pub position: Value,
     pub title: Option<String>,
     pub minimum: Option<Value>,
+    pub last_used: u64,
 }
 
 /// What opening a file does: switch to the document that has it, load it
@@ -97,8 +105,106 @@ impl Documents {
     /// window with a label, and makes it active. Returns its tab id.
     pub fn new_document_in(&mut self, view_mode: Option<String>, window: String) -> String {
         let tab_id = self.add_behind(view_mode, window);
-        self.active = Some(tab_id.clone());
+        self.make_active(&tab_id);
         tab_id
+    }
+
+    /// Makes a document the active one, and the one used last: the time it
+    /// is given is later than that of every other document.
+    fn make_active(&mut self, tab_id: &str) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        let latest = self
+            .documents
+            .iter()
+            .map(|document| document.last_used)
+            .max()
+            .unwrap_or(0);
+        if let Some(document) = self.get_mut(tab_id) {
+            document.last_used = now.max(latest + 1);
+        }
+        self.active = Some(tab_id.to_string());
+    }
+
+    /// Adds a document for a file of a saved session after the others, in a
+    /// view, with where it was at and when it was last used as the file's
+    /// entry has them, and leaves the active document as it is. The document
+    /// has the label of a window that is yet to be created. Returns its tab
+    /// id, or None when a document has the file already.
+    pub fn add_unloaded(
+        &mut self,
+        view_mode: Option<String>,
+        file_path: &str,
+        entry: &Value,
+    ) -> Option<String> {
+        if self
+            .documents
+            .iter()
+            .any(|document| document.file_path.as_deref() == Some(file_path))
+        {
+            return None;
+        }
+        let window = self.next_window();
+        let tab_id = self.add_behind(view_mode, window);
+        let document = self.get_mut(&tab_id)?;
+        document.file_path = Some(file_path.to_string());
+        document.last_used = entry["lastUsed"].as_u64().unwrap_or(0);
+        if entry.is_object() {
+            document.position = entry.clone();
+        }
+        Some(tab_id)
+    }
+
+    /// Gives a document the window of another document, which is taken out
+    /// of the documents.
+    pub fn take_window(&mut self, tab_id: &str, from: &str) {
+        let Some(index) = self
+            .documents
+            .iter()
+            .position(|document| document.tab_id == from)
+        else {
+            return;
+        };
+        let window = self.documents.remove(index).window;
+        if let Some(document) = self.get_mut(tab_id) {
+            document.window = window;
+        }
+        if self.active.as_deref() == Some(from) {
+            self.active = None;
+        }
+    }
+
+    /// The place among the entries of a saved session of the one to show:
+    /// the one used last, or, in a session saved without those times, the
+    /// one that was active, or else the first.
+    pub fn last_used_entry(entries: &[Value]) -> usize {
+        entries
+            .iter()
+            .enumerate()
+            .rev()
+            .max_by_key(|(_, entry)| {
+                (
+                    entry["lastUsed"].as_u64().unwrap_or(0),
+                    entry["active"] == true,
+                )
+            })
+            .map_or(0, |(index, _)| index)
+    }
+
+    /// The files of a restored session in the order they load: the files
+    /// named when the app was started, then the session's file that was used
+    /// last, then its other files in tab order, each file once.
+    pub fn load_order(entries: &[Value], named: &[String]) -> Vec<String> {
+        let path = |entry: &Value| entry["filePath"].as_str().map(str::to_string);
+        let mut order = named.to_vec();
+        let used_last = entries.get(Self::last_used_entry(entries)).and_then(path);
+        for file in used_last.into_iter().chain(entries.iter().filter_map(path)) {
+            if !order.contains(&file) {
+                order.push(file);
+            }
+        }
+        order
     }
 
     /// Adds an untitled document after the others, in a view, that uses a
@@ -116,6 +222,7 @@ impl Documents {
             position: Value::Null,
             title: None,
             minimum: None,
+            last_used: 0,
         });
         tab_id
     }
@@ -153,7 +260,7 @@ impl Documents {
         if self.get(tab_id).is_none() {
             return false;
         }
-        self.active = Some(tab_id.to_string());
+        self.make_active(tab_id);
         true
     }
 
@@ -183,7 +290,7 @@ impl Documents {
         let shown = self.documents[index.min(self.documents.len() - 1)]
             .tab_id
             .clone();
-        self.active = Some(shown.clone());
+        self.make_active(&shown);
         Closed {
             shown: Some(shown),
             fresh: None,
@@ -236,7 +343,8 @@ impl Documents {
     }
 
     /// The entries of the `openFiles` setting: one for each document with a
-    /// file, in tab order, with whether it is active and where it is at.
+    /// file, in tab order, with whether it is active, when it was last used
+    /// and where it is at.
     pub fn session_entries(&self) -> Vec<Value> {
         self.documents
             .iter()
@@ -248,6 +356,7 @@ impl Documents {
                 };
                 file["filePath"] = json!(file_path);
                 file["active"] = json!(self.active.as_deref() == Some(document.tab_id.as_str()));
+                file["lastUsed"] = json!(document.last_used);
                 Some(persisted_open_file(&file))
             })
             .collect()
@@ -306,8 +415,11 @@ pub enum Operation {
     Close(Option<String>),
     /// Put a document at a place among the documents.
     Move(String, usize),
-    /// Open the files of a saved session.
-    Restore(Vec<Value>),
+    /// Open the files of a saved session, and the files named when the app
+    /// was started.
+    Restore(Vec<Value>, Vec<String>),
+    /// Load the restored file that waits at the front of the load queue.
+    LoadWaiting,
     /// Start over with one untitled document, with a window of its own.
     StartOver,
     /// Reload the active document's page, and load the document's file into
@@ -399,8 +511,11 @@ fn perform(app: &AppHandle, operation: Operation) {
         Operation::Switch(tab_id) => switch(app, &tab_id),
         Operation::Close(tab_id) => close(app, tab_id),
         Operation::Move(tab_id, index) => with(app, |documents| documents.move_to(&tab_id, index)),
-        Operation::Restore(entries) => crate::restore_entries(app, &entries),
+        Operation::Restore(entries, named) => crate::restore_entries(app, &entries, &named),
+        Operation::LoadWaiting => load_waiting(app),
         Operation::StartOver => {
+            UNLOADED.lock().expect("unloaded lock").clear();
+            LOAD_QUEUE.lock().expect("load queue lock").clear();
             let tab_id = with(app, |documents| {
                 documents.clear();
                 documents.new_document(None)
@@ -654,14 +769,7 @@ pub fn open(
     cursor_path: &Value,
     toc_heading_path: &Value,
 ) {
-    let pristine = with(app, |documents| {
-        documents
-            .active()
-            .filter(|document| document.file_path.is_none() && !document.unsaved)
-            .map(|document| document.tab_id.clone())
-    });
-    let empty = pristine
-        .is_some_and(|tab_id| page_state(app, &tab_id).is_some_and(|state| state["empty"] == true));
+    let empty = empty_untitled(app).is_some();
     match with(app, |documents| documents.opening(file_path, empty)) {
         Opening::SwitchTo(tab_id) => switch(app, &tab_id),
         Opening::LoadInto(tab_id) => {
@@ -703,34 +811,140 @@ pub fn open(
     }
 }
 
-/// Opens a file that has been read in a new document behind the visible
-/// one, with the cursor at a cursor path and the table of contents at a
-/// heading path: the document gets its tab, and then a window whose page
-/// loads the file, and is neither made active nor shown. A file that a
-/// document has already is left to that document.
-pub fn open_behind(
+/// The tab id of the active document when it has no file, no unsaved
+/// changes and, as its page says, no content.
+fn empty_untitled(app: &AppHandle) -> Option<String> {
+    let tab_id = with(app, |documents| {
+        documents
+            .active()
+            .filter(|document| document.file_path.is_none() && !document.unsaved)
+            .map(|document| document.tab_id.clone())
+    })?;
+    page_state(app, &tab_id)
+        .is_some_and(|state| state["empty"] == true)
+        .then_some(tab_id)
+}
+
+/// The content of the file of each document that has no window yet, by tab
+/// id: the restored files that wait to load.
+static UNLOADED: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The tab ids of the documents that load behind the visible one, in the
+/// order they load, one per `LoadWaiting` operation.
+static LOAD_QUEUE: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+
+/// Restores the files of a saved session, given as its entries, with the
+/// files named when the app was started, and the content of each file by
+/// path. Every file gets its document and its tab at once, the session's
+/// files in their saved order and the named files that are not among them
+/// after those. The files then load in `Documents::load_order`: the named
+/// files are each shown as they load, or with none named the file used last
+/// is, and the first file to load takes the window of an untitled document
+/// with no content. The other files load behind the visible document, one
+/// per operation, so a switch that is asked for meanwhile runs before the
+/// files that still wait.
+pub fn restore(
     app: &AppHandle,
-    file_path: &str,
-    content: &str,
-    cursor_path: &Value,
-    toc_heading_path: &Value,
+    entries: &[Value],
+    named: &[String],
+    contents: &HashMap<String, String>,
 ) {
-    if tab_with_file(app, file_path).is_some() {
+    let order = Documents::load_order(entries, named);
+    let Some(first) = order.first() else {
         return;
-    }
+    };
+    let untitled = empty_untitled(app);
     let view = active_view(app);
-    let tab_id = add_document(app, view.clone(), Some(file_path), true);
-    fill_tab_bar(app);
-    create(app, &tab_id);
+    let unnamed = Value::Null;
+    with(app, |documents| {
+        let mut unloaded = UNLOADED.lock().expect("unloaded lock");
+        let files = entries
+            .iter()
+            .filter_map(|entry| Some((entry["filePath"].as_str()?, entry)))
+            .chain(named.iter().map(|path| (path.as_str(), &unnamed)));
+        for (path, entry) in files {
+            let Some(content) = contents.get(path) else {
+                continue;
+            };
+            if let Some(tab_id) = documents.add_unloaded(view.clone(), path, entry) {
+                unloaded.insert(tab_id, content.clone());
+            }
+        }
+        let first = documents
+            .all()
+            .iter()
+            .find(|document| document.file_path.as_deref() == Some(first.as_str()))
+            .map(|document| document.tab_id.clone());
+        if let (Some(untitled), Some(first)) = (untitled, first)
+            && unloaded.contains_key(&first)
+        {
+            documents.take_window(&first, &untitled);
+        }
+    });
+    let shown = named.len().max(1);
+    for path in order.iter().take(shown) {
+        if let Some(tab_id) = tab_with_file(app, path) {
+            switch(app, &tab_id);
+        }
+    }
+    let behind: Vec<String> = order
+        .iter()
+        .skip(shown)
+        .filter_map(|path| tab_with_file(app, path))
+        .collect();
+    LOAD_QUEUE.lock().expect("load queue lock").extend(behind);
+    run(app, Operation::LoadWaiting);
+}
+
+/// Loads the restored file at the front of the load queue behind the
+/// visible document, and asks for the file after it.
+fn load_waiting(app: &AppHandle) {
+    let waiting = LOAD_QUEUE.lock().expect("load queue lock").pop_front();
+    let Some(tab_id) = waiting else {
+        return;
+    };
+    load_unloaded(app, &tab_id);
+    if !LOAD_QUEUE.lock().expect("load queue lock").is_empty() {
+        run(app, Operation::LoadWaiting);
+    }
+}
+
+/// Loads the file of a document that has no window yet: the document gets
+/// the spare window, or one that is created for it, whose page loads the
+/// file where the document was at. A document that has loaded is left as it
+/// is.
+fn load_unloaded(app: &AppHandle, tab_id: &str) {
+    let content = UNLOADED.lock().expect("unloaded lock").remove(tab_id);
+    let Some(content) = content else {
+        return;
+    };
+    let Some(document) = with(app, |documents| documents.get(tab_id).cloned()) else {
+        return;
+    };
+    if app.get_webview_window(&document.window).is_none()
+        && let Some(spare) = take_spare(app)
+    {
+        with(app, |documents| {
+            if let Some(document) = documents.get_mut(tab_id) {
+                document.window = spare;
+            }
+        });
+    }
+    create(app, tab_id);
     load(
         app,
-        &tab_id,
-        Some(file_path),
-        content,
-        cursor_path,
-        toc_heading_path,
-        view,
+        tab_id,
+        document.file_path.as_deref(),
+        &content,
+        &document.position["cursorPath"],
+        &document.position["tocHeadingPath"],
+        document.view_mode.clone(),
     );
+    #[cfg(feature = "test-hooks")]
+    if let Some(label) = window_label(app, tab_id) {
+        crate::test_hooks::announce_loaded(&label);
+    }
     prepare_spare(app);
 }
 
@@ -894,6 +1108,7 @@ fn close(app: &AppHandle, tab_id: Option<String>) {
     ask(app, &tab_id, "document:closing", json!({}));
     let window = window_label(app, &tab_id);
     let closed = with(app, |documents| documents.close(&tab_id));
+    UNLOADED.lock().expect("unloaded lock").remove(&tab_id);
     if let Some(fresh) = &closed.fresh {
         create(app, fresh);
         load(app, fresh, None, "", &Value::Null, &Value::Null, view);
@@ -989,8 +1204,10 @@ fn wait_until_ready(app: &AppHandle, label: &str) -> bool {
 /// visible one is told it is being hidden and answers with its search
 /// bar's state, the document's window is shown, and its page is told it is
 /// shown, with that search bar state. Then the main window takes the
-/// document's title and the minimum size its page asked for.
+/// document's title and the minimum size its page asked for. A document
+/// that has no window yet loads its file first.
 fn show(app: &AppHandle, tab_id: &str) {
+    load_unloaded(app, tab_id);
     let Some(label) = window_label(app, tab_id) else {
         return;
     };
@@ -1501,9 +1718,10 @@ pub fn visible_window() -> Option<String> {
     VISIBLE_WINDOW.lock().expect("visible window lock").clone()
 }
 
-/// One persisted open-files entry: the path, whether it was active, the
-/// cursor offset, content hash and scroll position (zero when missing),
-/// and the cursor and table-of-contents paths when present.
+/// One persisted open-files entry: the path, whether it was active, when
+/// it was last used, the cursor offset, content hash and scroll position
+/// (zero when missing), and the cursor and table-of-contents paths when
+/// present.
 pub(crate) fn persisted_open_file(file: &Value) -> Value {
     let mut entry = json!({
         "filePath": file["filePath"],
@@ -1511,7 +1729,7 @@ pub(crate) fn persisted_open_file(file: &Value) -> Value {
         "contentHash": number_or_zero(&file["contentHash"]),
         "scrollTop": number_or_zero(&file["scrollTop"]),
     });
-    for key in ["active", "cursorPath", "tocHeadingPath"] {
+    for key in ["active", "lastUsed", "cursorPath", "tocHeadingPath"] {
         if !file[key].is_null() {
             entry[key] = file[key].clone();
         }
@@ -1758,12 +1976,15 @@ mod tests {
     fn session_entries_hold_each_document_with_a_file_in_tab_order() {
         let mut documents = documents_for(&[Some("/a.md"), None, Some("/b.md")]);
         documents.get_mut("tab-1").unwrap().position = json!({ "cursorPath": [0, 3] });
+        documents.get_mut("tab-1").unwrap().last_used = 5;
+        documents.get_mut("tab-3").unwrap().last_used = 9;
         assert_eq!(
             documents.session_entries(),
             vec![
                 json!({
                     "filePath": "/a.md",
                     "active": false,
+                    "lastUsed": 5,
                     "cursorOffset": 0,
                     "contentHash": 0,
                     "scrollTop": 0,
@@ -1772,11 +1993,117 @@ mod tests {
                 json!({
                     "filePath": "/b.md",
                     "active": true,
+                    "lastUsed": 9,
                     "cursorOffset": 0,
                     "contentHash": 0,
                     "scrollTop": 0,
                 }),
             ]
         );
+    }
+
+    #[test]
+    fn the_document_made_active_is_the_one_used_last() {
+        let used = |documents: &Documents, tab_id: &str| documents.get(tab_id).unwrap().last_used;
+        let mut documents = documents_for(&[Some("/a.md"), Some("/b.md"), Some("/c.md")]);
+        assert!(used(&documents, "tab-2") > used(&documents, "tab-1"));
+        assert!(used(&documents, "tab-3") > used(&documents, "tab-2"));
+
+        documents.activate("tab-1");
+        assert!(used(&documents, "tab-1") > used(&documents, "tab-3"));
+
+        documents.close("tab-1");
+        assert_eq!(documents.active_id(), Some("tab-2"));
+        assert!(used(&documents, "tab-2") > used(&documents, "tab-3"));
+
+        let window = documents.next_window();
+        let behind = documents.add_behind(None, window);
+        assert_eq!(used(&documents, &behind), 0);
+    }
+
+    #[test]
+    fn the_entry_to_show_is_the_one_used_last() {
+        let timed = [
+            json!({ "filePath": "/a.md", "lastUsed": 3, "active": true }),
+            json!({ "filePath": "/b.md", "lastUsed": 7 }),
+            json!({ "filePath": "/c.md", "lastUsed": 5 }),
+        ];
+        assert_eq!(Documents::last_used_entry(&timed), 1);
+
+        let untimed = [
+            json!({ "filePath": "/a.md", "active": false }),
+            json!({ "filePath": "/b.md", "active": false }),
+            json!({ "filePath": "/c.md", "active": true }),
+        ];
+        assert_eq!(Documents::last_used_entry(&untimed), 2);
+
+        let plain = [
+            json!({ "filePath": "/a.md" }),
+            json!({ "filePath": "/b.md" }),
+        ];
+        assert_eq!(Documents::last_used_entry(&plain), 0);
+    }
+
+    #[test]
+    fn named_files_load_first_then_the_file_used_last_then_the_rest_in_tab_order() {
+        let entries = [
+            json!({ "filePath": "/a.md", "lastUsed": 3 }),
+            json!({ "filePath": "/b.md", "lastUsed": 7 }),
+            json!({ "filePath": "/c.md", "lastUsed": 5 }),
+        ];
+        let named =
+            |paths: &[&str]| -> Vec<String> { paths.iter().map(|path| path.to_string()).collect() };
+        assert_eq!(
+            Documents::load_order(&entries, &[]),
+            vec!["/b.md", "/a.md", "/c.md"]
+        );
+        assert_eq!(
+            Documents::load_order(&entries, &named(&["/c.md"])),
+            vec!["/c.md", "/b.md", "/a.md"]
+        );
+        assert_eq!(
+            Documents::load_order(&entries, &named(&["/x.md"])),
+            vec!["/x.md", "/b.md", "/a.md", "/c.md"]
+        );
+        assert_eq!(
+            Documents::load_order(&[], &named(&["/x.md"])),
+            vec!["/x.md"]
+        );
+        assert!(Documents::load_order(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_restored_file_gets_a_document_behind_the_others_that_has_no_window_yet() {
+        let mut documents = documents_for(&[None]);
+        let entry = json!({ "filePath": "/a.md", "lastUsed": 4, "cursorPath": [1, 2] });
+        assert_eq!(
+            documents.add_unloaded(None, "/a.md", &entry),
+            Some("tab-2".to_string())
+        );
+        assert_eq!(documents.add_unloaded(None, "/a.md", &entry), None);
+        assert_eq!(
+            documents.add_unloaded(None, "/b.md", &Value::Null),
+            Some("tab-3".to_string())
+        );
+        assert_eq!(documents.active_id(), Some("tab-1"));
+        assert_eq!(ids(&documents), vec!["tab-1", "tab-2", "tab-3"]);
+        let document = documents.get("tab-2").unwrap();
+        assert_eq!(document.file_path.as_deref(), Some("/a.md"));
+        assert_eq!(document.window, "document-2");
+        assert_eq!(document.last_used, 4);
+        assert_eq!(document.position["cursorPath"], json!([1, 2]));
+        assert_eq!(documents.session_entries()[0]["cursorPath"], json!([1, 2]));
+        assert_eq!(documents.session_entries()[0]["lastUsed"], json!(4));
+    }
+
+    #[test]
+    fn a_document_that_takes_the_window_of_another_keeps_its_own_place() {
+        let mut documents = documents_for(&[None]);
+        documents.add_unloaded(None, "/a.md", &Value::Null);
+        documents.add_unloaded(None, "/b.md", &Value::Null);
+        documents.take_window("tab-3", "tab-1");
+        assert_eq!(ids(&documents), vec!["tab-2", "tab-3"]);
+        assert_eq!(documents.get("tab-3").unwrap().window, "document-1");
+        assert_eq!(documents.active_id(), None);
     }
 }
