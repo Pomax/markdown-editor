@@ -42,7 +42,7 @@ Build tools:
 
 - On Windows, the [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload installed (and if you're still on Windows 10, you'll also need to install the [WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)), as well as [UPX](https://upx.github.io/) on your PATH (which is used to reduce the compiled executable's filesize).
 - on macOS, the Xcode command line tools (`xcode-select --install` if not already installed)
-- on Linux, `sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb openbox`.
+- on Linux, `sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb openbox upx-ucl`.
 
 ### Installation
 

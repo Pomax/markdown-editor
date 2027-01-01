@@ -12,15 +12,25 @@
  * The Tauri CLI is called through its Node API, so no .cmd shim is
  * spawned. On Windows the C runtime is linked statically, so the .exe
  * runs without the Visual C++ runtime installed, and the copy in
- * dist/windows is compressed in place with UPX, which has to be on
- * PATH. What the build leaves behind is deleted once it is done;
- * Cargo's target/ stays.
+ * dist/windows is compressed in place with UPX. On Linux the binary is
+ * built without a bundle, compressed in place with UPX, and then bundled
+ * into the .deb by Tauri, after which the binary is put back as it was
+ * built. UPX has to be on PATH on both. What the build leaves behind is
+ * deleted once it is done; Cargo's target/ stays.
  * Run with: npm run build, or npm run dist:win / dist:mac / dist:linux
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { run } from '@tauri-apps/cli';
@@ -35,9 +45,11 @@ const release = join(root, `target`, `release`);
  * What a platform's build runs and where its result goes: Tauri's build
  * arguments, the environment variables the build gets, the folder the
  * result is left in, the result's file name there, the platform's folder
- * under dist/, the result's name in that folder, and the command that
+ * under dist/, the result's name in that folder, the command that
  * compresses the copy there in place, given its path as the last
- * argument, or null when it is not compressed.
+ * argument, or null when it is not compressed, and how the result is
+ * bundled from a compressed binary after the build, or null when the
+ * build makes the result itself.
  * @typedef {object} ReleaseTarget
  * @property {string[]} args
  * @property {Record<string, string>} env
@@ -46,7 +58,25 @@ const release = join(root, `target`, `release`);
  * @property {string} distDir
  * @property {string} artifact
  * @property {string[] | null} compress
+ * @property {CompressedBundle | null} compressedBundle
  */
+
+/**
+ * How a bundle is made from a compressed binary: the binary the build
+ * leaves, the command that compresses it in place, given its path as the
+ * last argument, and Tauri's arguments for bundling it.
+ * @typedef {object} CompressedBundle
+ * @property {string} binary
+ * @property {string[]} compress
+ * @property {string[]} args
+ */
+
+/**
+ * The UPX command that compresses a file in place, given its path as the
+ * last argument.
+ * @type {string[]}
+ */
+const UPX = [`upx`, `--best`, `--lzma`];
 
 /**
  * The flag each platform builds for when none is given.
@@ -119,7 +149,8 @@ export function releaseTarget(flag, build) {
         sourceName: `markdown-editor.exe`,
         distDir: join(dist, `windows`),
         artifact: `Markdown-Editor.exe`,
-        compress: [`upx`, `--best`, `--lzma`],
+        compress: UPX,
+        compressedBundle: null,
       };
     case `--mac`:
       return {
@@ -130,16 +161,22 @@ export function releaseTarget(flag, build) {
         distDir: join(dist, `macos`),
         artifact: `Markdown-Editor.dmg`,
         compress: null,
+        compressedBundle: null,
       };
     case `--linux`:
       return {
-        args: [`build`, `--bundles`, `deb`],
+        args: [`build`, `--no-bundle`],
         env: {},
         sourceDir: join(release, `bundle`, `deb`),
         sourceName: bundleName(`deb`, build),
         distDir: join(dist, `ubuntu`),
         artifact: `Markdown-Editor.deb`,
         compress: null,
+        compressedBundle: {
+          binary: join(release, `markdown-editor`),
+          compress: UPX,
+          args: [`bundle`, `--bundles`, `deb`],
+        },
       };
     default:
       throw new Error(`No release target for ${flag}`);
@@ -168,6 +205,37 @@ export function removeUnusedCommands() {
 }
 
 /**
+ * Runs a compression command on a file, and says whether it succeeded.
+ * @param {string[]} command
+ * @param {string} file
+ * @returns {boolean}
+ */
+function compressFile(command, file) {
+  const [name, ...args] = command;
+  return spawnSync(name, [...args, file], { stdio: `inherit` }).status === 0;
+}
+
+/**
+ * Compresses a built binary in place, has Tauri bundle it, and puts the
+ * binary back as it was built, so the next build compresses what Cargo
+ * made.
+ * @param {CompressedBundle} bundle
+ * @returns {Promise<void>}
+ */
+async function bundleCompressed({ binary, compress, args }) {
+  const built = `${binary}.built`;
+  copyFileSync(binary, built);
+  try {
+    if (!compressFile(compress, binary)) {
+      throw new Error(`Compressing ${basename(binary)} failed`);
+    }
+    await run(args, `build-executable`);
+  } finally {
+    renameSync(built, binary);
+  }
+}
+
+/**
  * Builds the release app for the given or current platform and copies it
  * to that platform's folder under dist/.
  * @returns {Promise<void>}
@@ -192,6 +260,7 @@ async function buildExecutable() {
   Object.assign(process.env, target.env);
   try {
     await run([...target.args, ...removeUnusedCommands()], `build-executable`);
+    if (target.compressedBundle) await bundleCompressed(target.compressedBundle);
   } finally {
     removeBuildLeftovers();
   }
@@ -203,13 +272,9 @@ async function buildExecutable() {
   mkdirSync(target.distDir, { recursive: true });
   const destination = join(target.distDir, target.artifact);
   copyFileSync(source, destination);
-  if (target.compress) {
-    const [command, ...args] = target.compress;
-    const compressed = spawnSync(command, [...args, destination], { stdio: `inherit` });
-    if (compressed.status !== 0) {
-      console.error(`Compressing ${target.artifact} failed`);
-      process.exit(1);
-    }
+  if (target.compress && !compressFile(target.compress, destination)) {
+    console.error(`Compressing ${target.artifact} failed`);
+    process.exit(1);
   }
   console.log(`  ${target.artifact}: ${statSync(destination).size} bytes`);
 }

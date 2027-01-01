@@ -4,10 +4,12 @@
  * environment it gets (on Windows, Rust flags that link the C runtime
  * statically), the folder and file it leaves its result in (Cargo's
  * target/ at the project root), the folder under dist/ and the name
- * that result is copied to, and the command that compresses that copy
- * (UPX on Windows, none on macOS and Linux); the flag each platform
- * defaults to; and the name Tauri gives the bundle a build makes, from
- * the product name, the version and the architecture.
+ * that result is copied to, the command that compresses that copy (UPX
+ * on Windows, none on macOS and Linux), and the binary that is
+ * compressed before Tauri bundles it, with the commands for both (on
+ * Linux, UPX on the built binary and Tauri's deb bundling); the flag each
+ * platform defaults to; and the name Tauri gives the bundle a build
+ * makes, from the product name, the version and the architecture.
  */
 
 import assert from 'node:assert';
@@ -33,6 +35,7 @@ describe(`build-executable`, () => {
       distDir: join(dist, `windows`),
       artifact: `Markdown-Editor.exe`,
       compress: [`upx`, `--best`, `--lzma`],
+      compressedBundle: null,
     });
   });
 
@@ -45,18 +48,24 @@ describe(`build-executable`, () => {
       distDir: join(dist, `macos`),
       artifact: `Markdown-Editor.dmg`,
       compress: null,
+      compressedBundle: null,
     });
   });
 
-  it(`builds the Linux deb and names it Markdown-Editor.deb`, () => {
+  it(`builds the Linux binary without a bundle, compresses it with UPX, bundles it into a deb and names that Markdown-Editor.deb`, () => {
     assert.deepStrictEqual(releaseTarget(`--linux`, BUILD), {
-      args: [`build`, `--bundles`, `deb`],
+      args: [`build`, `--no-bundle`],
       env: {},
       sourceDir: join(release, `bundle`, `deb`),
       sourceName: `Markdown Editor_3.2.2_amd64.deb`,
       distDir: join(dist, `ubuntu`),
       artifact: `Markdown-Editor.deb`,
       compress: null,
+      compressedBundle: {
+        binary: join(release, `markdown-editor`),
+        compress: [`upx`, `--best`, `--lzma`],
+        args: [`bundle`, `--bundles`, `deb`],
+      },
     });
   });
 
