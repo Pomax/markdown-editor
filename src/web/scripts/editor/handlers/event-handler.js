@@ -228,7 +228,7 @@ export class EventHandler extends EventHandlerData {
     this.editor.editorInteractionPending = true;
     this.editor.arrowMove = undefined;
 
-    this.mouseDownAnchor = event.target instanceof HTMLAnchorElement ? event.target : undefined;
+    this.mouseDownAnchor = this.linkAt(event.target);
 
     this.mouseDownLanguageTag =
       event.target instanceof HTMLElement && event.target.hasAttribute(`data-lang`)
@@ -291,7 +291,7 @@ export class EventHandler extends EventHandlerData {
         event.preventDefault();
         this.mouseDownAnchor = undefined;
         if (holdsExactly(event, { ctrl: true })) {
-          this.showLinkedHeading(tocLink.getAttribute(`href`) ?? ``);
+          this.followFragment(tocLink.getAttribute(`href`) ?? ``);
           return;
         }
       }
@@ -365,7 +365,8 @@ export class EventHandler extends EventHandlerData {
     // user can change the text or URL.
     // Falls back to the reference captured in handleMouseDown.
     if (this.editor.viewMode === `writing`) {
-      const anchor = (target instanceof HTMLAnchorElement && target) || this.mouseDownAnchor;
+      if (target.closest?.(`.md-heading-link`)) event.preventDefault();
+      const anchor = this.linkAt(target) ?? this.mouseDownAnchor;
       this.mouseDownAnchor = undefined;
       if (anchor) {
         event.preventDefault();
@@ -373,6 +374,10 @@ export class EventHandler extends EventHandlerData {
         const link = this.editor.syntaxTree?.findNodeById(anchor.dataset.nodeId ?? ``);
         if (holdsExactly(event, { ctrl: true })) {
           const href = link?.attributes.href ?? ``;
+
+          // A link to a fragment shows what has that id in the document.
+          const fragment = [href, link?.attributes.attrs?.href].find((to) => to?.startsWith(`#`));
+          if (fragment) return this.followFragment(fragment);
 
           // Absolute links are bad writing. Ignore them.
           if (href.startsWith(`/`) || href.startsWith(`\\`) || href[1] === `:`) return;
@@ -398,21 +403,49 @@ export class EventHandler extends EventHandlerData {
   }
 
   /**
-   * Asks for the heading a link of a table of contents block links to to be
-   * shown: an `editor:showHeading` event from the editor's container
-   * carries that heading's node id.
-   * @param {string} href - The link's `href`, `#` and the heading's id.
+   * The link a pointer event landed on that is a link to edit or follow:
+   * an anchor, other than the one a heading holds its content in.
+   * @param {EventTarget | null} target
+   * @returns {HTMLAnchorElement | undefined}
    */
-  showLinkedHeading(href) {
-    const { syntaxTree, inlineTocDepth, container } = this.editor;
-    const heading = syntaxTree?.tocHeadings(inlineTocDepth).find(({ id }) => `#${id}` === href);
-    if (!heading) return;
-    container.dispatchEvent(
-      new CustomEvent(`editor:showHeading`, {
-        bubbles: true,
-        detail: { nodeId: heading.node.id },
-      }),
-    );
+  linkAt(target) {
+    const isLink =
+      target instanceof HTMLAnchorElement && !target.classList.contains(`md-heading-link`);
+    return isLink ? target : undefined;
+  }
+
+  /**
+   * Shows what a link to a fragment links to: the element in the document
+   * whose id the fragment is, as written or with its percent-encoding
+   * decoded. For a heading, an `editor:showHeading` event from the editor's
+   * container carries its node id, which puts the cursor in it and scrolls
+   * it to the top of the view; any other element is scrolled into view.
+   * Does nothing when no element in the document has that id.
+   * @param {string} href - The link's `href`: `#` and an id.
+   */
+  followFragment(href) {
+    const { container, syntaxTree } = this.editor;
+    const written = href.slice(1);
+    let decoded = written;
+    try {
+      decoded = decodeURIComponent(written);
+    } catch {
+      decoded = written;
+    }
+    const target = [written, decoded]
+      .filter((id) => id)
+      .map((id) => container.querySelector(`#${CSS.escape(id)}`))
+      .find((element) => element);
+    if (!target) return;
+
+    const nodeId = /** @type {HTMLElement} */ (target).dataset?.nodeId ?? ``;
+    if (/^heading[1-6]$/.test(syntaxTree?.findNodeById(nodeId)?.type ?? ``)) {
+      container.dispatchEvent(
+        new CustomEvent(`editor:showHeading`, { bubbles: true, detail: { nodeId } }),
+      );
+      return;
+    }
+    target.scrollIntoView({ block: `start` });
   }
 
   /**

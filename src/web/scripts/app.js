@@ -26,6 +26,12 @@ const { pageToBackendBridge } = window;
 const NOTICE_TIME = 10_000;
 
 /**
+ * Selects the element the page's notices are in: the one with the id
+ * `notices` outside the document, where a heading can have that id too.
+ */
+const NOTICES = `#notices:not(.editor *)`;
+
+/**
  * The text of the notice that the document's file was changed outside the
  * app, with the keys of Help > Reload written as the platform writes
  * shortcuts: Shift-Command-R on macOS, and Ctrl+Shift+R elsewhere.
@@ -487,7 +493,7 @@ class App extends AppData {
     dismiss.textContent = `×`;
     dismiss.addEventListener(`click`, () => this.removeNotice(id));
     notice.append(message, dismiss);
-    document.getElementById(`notices`)?.append(notice);
+    document.querySelector(NOTICES)?.append(notice);
     this.noticeTimers.set(
       id,
       setTimeout(() => this.removeNotice(id), NOTICE_TIME),
@@ -501,7 +507,7 @@ class App extends AppData {
   removeNotice(id) {
     clearTimeout(this.noticeTimers.get(id));
     this.noticeTimers.delete(id);
-    document.getElementById(id)?.remove();
+    document.querySelector(`${NOTICES} > #${id}`)?.remove();
   }
 
   /**

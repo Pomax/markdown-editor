@@ -45,6 +45,22 @@ function listItem(content, attributes) {
   return item;
 }
 
+describe(`headings`, () => {
+  it(`should give every heading, at any depth, with its level and the id toHTML gives it`, async () => {
+    const tree = await parser.parse(`# One\n\n> ## Two\n\n## One\n{:.no_toc}\n\ntext`);
+    assert.deepStrictEqual(
+      tree.headings().map(({ node, level, id }) => [node.content, level, id]),
+      [
+        [`One`, 1, `one`],
+        [`Two`, 2, `two`],
+        [`One`, 2, `one-2`],
+      ],
+    );
+    const ids = [...tree.toHTML(serializers()).matchAll(/<h\d id="([^"]+)">/g)].map((m) => m[1]);
+    assert.deepStrictEqual(ids, [`one`, `two`, `one-2`]);
+  });
+});
+
 describe(`tocHTML`, () => {
   it(`should nest the headings under a heading in a list inside its item`, async () => {
     const tree = await parser.parse(`# One\n\n## Two\n\n### Three\n\n## Four\n\n# Five`);

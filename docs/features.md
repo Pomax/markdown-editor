@@ -50,7 +50,7 @@ This mode can be switched away from by clicking the "source view" button, or by 
 
 Links, images, audio, and video all trigger edit dialogs simply by clicking on them.
 
-If if you want to open a link specifically, simply control or command click: if it's a relative document, it'll just open in the editor alongside your current document, and if it's a URL it'll open it in your browser.
+If if you want to open a link specifically, simply control or command click: if it's a relative link, we jump to that section. If it's a relative document, it'll just open in the editor alongside your current document, and if it's a URL it'll open it in your browser.
 
 #### You can customize your document style.
 

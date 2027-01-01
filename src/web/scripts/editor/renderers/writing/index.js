@@ -133,6 +133,7 @@ export class WritingRenderer extends WritingRendererData {
     container.innerHTML = ``;
     container.classList.add(`writing-view`);
     this.tocShown.clear();
+    this.noteHeadingIds(syntaxTree);
 
     const fragment = document.createDocumentFragment();
 
@@ -343,6 +344,7 @@ export class WritingRenderer extends WritingRendererData {
     if (!tree) return;
 
     const currentNodeId = this.editor.getFocusedNodeId();
+    this.noteHeadingIds(tree);
 
     /** @type {Set<string>} node ids whose list run must be re-rendered */
     const listTouched = new Set();
@@ -433,6 +435,7 @@ export class WritingRenderer extends WritingRendererData {
       rebuildListRegions(this, container, tree, listTouched, currentNodeId);
     }
 
+    this.syncHeadingIds(container);
     this.refreshTocs(container, tree);
 
     // Refresh the phantom paragraph after incremental updates.
@@ -601,14 +604,48 @@ export class WritingRenderer extends WritingRendererData {
   }
 
   /**
-   * Renders a heading node.
+   * Notes the id each heading of a tree has, which headings are rendered
+   * with.
+   * @param {SyntaxTree} tree
+   */
+  noteHeadingIds(tree) {
+    this.headingIds = new Map(tree.headings().map(({ node, id }) => [node.id, id]));
+  }
+
+  /**
+   * Gives each heading in a container the id noted for it, and has its
+   * anchor link to that id, where it has another: a heading's id changes
+   * with its own text, and with the text of the headings before it.
+   * @param {HTMLElement} container
+   */
+  syncHeadingIds(container) {
+    for (const heading of container.querySelectorAll(`:is(h1, h2, h3, h4, h5, h6)[data-node-id]`)) {
+      const id = this.headingIds.get(/** @type {HTMLElement} */ (heading).dataset.nodeId ?? ``);
+      if (id === undefined || heading.id === id) continue;
+      heading.id = id;
+      heading.querySelector(`:scope > .md-heading-link`)?.setAttribute(`href`, `#${id}`);
+    }
+  }
+
+  /**
+   * Renders a heading node as a link to itself, as the HTML export writes
+   * it: the heading has the id noted for it, and holds one anchor, which
+   * links to that id and holds the heading's content.
    * @param {SyntaxNode} node
    * @param {HTMLElement} element
    * @param {boolean} isFocused
    * @returns {HTMLElement}
    */
   renderHeading(node, element, isFocused) {
-    renderInlineContent(this.editor, node, element);
+    const id = this.headingIds.get(node.id);
+    const link = document.createElement(`a`);
+    link.className = `md-heading-link`;
+    if (id !== undefined) {
+      element.id = id;
+      link.setAttribute(`href`, `#${id}`);
+    }
+    renderInlineContent(this.editor, node, link);
+    element.appendChild(link);
     return element;
   }
 

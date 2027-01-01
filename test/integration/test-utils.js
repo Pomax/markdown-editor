@@ -1005,6 +1005,18 @@ export async function clickInEditor(page, locator) {
 }
 
 /**
+ * Clicks an element with Ctrl held, or Cmd on macOS.
+ * @param {import('@playwright/test').Locator} element
+ */
+export async function modifierClick(element) {
+  await element.evaluate((target, mac) => {
+    target.dispatchEvent(
+      new MouseEvent(`click`, { bubbles: true, cancelable: true, ctrlKey: !mac, metaKey: mac }),
+    );
+  }, isMac);
+}
+
+/**
  * Wait for an element matching the given CSS selector, then click it
  * directly via page.evaluate (bypassing Playwright's coordinate-based
  * click, which can be intercepted by overlapping elements).
