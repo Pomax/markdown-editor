@@ -163,19 +163,6 @@ pub(crate) fn persist_recent(settings: &State<'_, Settings>, recent: &[String]) 
         .set("recentFiles", &value);
 }
 
-/// Reveals a path in the operating system's file browser, recorded under
-/// the test-hooks feature instead of opening a window.
-#[cfg(feature = "test-hooks")]
-fn reveal_item(_app: &AppHandle, path: &str) {
-    crate::test_hooks::record_revealed_item(path);
-}
-
-/// Reveals a path in the operating system's file browser.
-#[cfg(not(feature = "test-hooks"))]
-fn reveal_item(_app: &AppHandle, path: &str) {
-    let _ = tauri_plugin_opener::reveal_item_in_dir(std::path::PathBuf::from(path));
-}
-
 /// Shows an open-file dialog, or under the test-hooks feature records the
 /// dialog, and shows it when the windows are on screen, as they are for
 /// the real-input tests, where a person sees it and answers it; with the
@@ -413,7 +400,7 @@ pub(crate) fn load_path(app: &AppHandle, file_path: &str) -> Value {
 }
 
 /// `file:exportHtml`: writes the HTML next to the current document,
-/// then reveals the HTML file. When the HTML file
+/// then opens the HTML file in the system browser. When the HTML file
 /// already exists, a box first asks whether to replace it, and Cancel
 /// writes nothing. Takes the app handle rather than the managed state,
 /// because an async command's future may not borrow it.
@@ -439,8 +426,10 @@ pub async fn file_export_html(html: String, window: WebviewWindow, app: AppHandl
     if let Err(error) = std::fs::write(&html_path, html) {
         return json!({ "success": false, "message": format!("Failed to export HTML: {error}") });
     }
+    if let Ok(url) = tauri::Url::from_file_path(&html_path) {
+        crate::webview_settings::open_external(&app, url.as_str());
+    }
     let html_path = html_path.to_string_lossy().into_owned();
-    reveal_item(&app, &html_path);
     json!({ "success": true, "filePath": html_path })
 }
 

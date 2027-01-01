@@ -188,7 +188,7 @@ pub fn build_file_menu(recent_files: &[String]) -> Value {
             separator(),
             item("Save", "CmdOrCtrl+S", "file:save"),
             item("Save As...", "CmdOrCtrl+Shift+S", "file:saveAs"),
-            submenu("Export", vec![item_plain("HTML", "file:exportHtml")]),
+            item_plain("Save HTML", "file:exportHtml"),
             separator(),
             item("Close", "CmdOrCtrl+W", "file:close"),
             separator(),
@@ -1814,7 +1814,7 @@ mod tests {
                 "<separator>",
                 "Save",
                 "Save As...",
-                "Export",
+                "Save HTML",
                 "<separator>",
                 "Close",
                 "<separator>",
@@ -1829,6 +1829,8 @@ mod tests {
             submenu[2]["submenu"],
             json!([{ "label": "No Recent Files", "enabled": false }])
         );
+        assert_eq!(submenu[6]["action"], "file:exportHtml");
+        assert!(submenu[6].get("submenu").is_none());
         assert_eq!(submenu[10]["label"], "Exit");
     }
 

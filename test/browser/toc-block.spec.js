@@ -3,9 +3,10 @@
  * document, in the writing view. Each way of writing one makes a block
  * that shows a list of links to the document's headings while the cursor is
  * not on it, and the text it is written as while the cursor is on it. The
- * list follows the headings as they change, leaves out a heading with a
- * `{:.no_toc}` line under it, and goes as deep as the Inline ToC depth
- * setting says. Typing one of the ways makes the block, and editing its
+ * list is numbered, follows the headings as they change, leaves out a
+ * heading with a `{:.no_toc}` line under it, goes as deep as the Inline ToC
+ * depth setting says, and starts with the document's title only with the
+ * Show document title setting on. Typing one of the ways makes the block, and editing its
  * text into something else makes it a paragraph again. Ctrl-clicking a
  * link, or Cmd-clicking it on macOS, puts the cursor in the heading it
  * links to. With the Enable inline table of contents setting off, what is
@@ -93,7 +94,7 @@ async function applySettings(changed) {
 test.describe(`A table of contents written in a document`, () => {
   for (const source of SOURCES) {
     test(`${JSON.stringify(source)} shows a list of links to the headings`, async () => {
-      await loadWithCursorAfter(`${source}\n\n# One\n\n## Two\n\nafter`);
+      await loadWithCursorAfter(`${source}\n\n## One\n\n### Two\n\nafter`);
 
       const editor = page.locator(`.editor`);
       const links = editor.locator(`.md-toc nav a`);
@@ -102,13 +103,13 @@ test.describe(`A table of contents written in a document`, () => {
         `#one`,
         `#two`,
       ]);
-      await expect(editor.locator(`.md-toc nav > ul > li > ul > li`)).toHaveText(`Two`);
+      await expect(editor.locator(`.md-toc nav > ol > li > ol > li`)).toHaveText(`Two`);
       await expect(editor.locator(`.md-toc`)).not.toContainText(source.split(`\n`)[0]);
-      expect(await markdown()).toBe(`${source}\n\n# One\n\n## Two\n\nafter\n`);
+      expect(await markdown()).toBe(`${source}\n\n## One\n\n### Two\n\nafter\n`);
     });
 
     test(`${JSON.stringify(source)} shows the text it is written as while the cursor is on it`, async () => {
-      await loadWithCursorAfter(`${source}\n\n# One\n\nafter`);
+      await loadWithCursorAfter(`${source}\n\n## One\n\nafter`);
 
       const editor = page.locator(`.editor`);
       await clickInEditor(page, editor.locator(`.md-toc nav`));
@@ -127,9 +128,9 @@ test.describe(`A table of contents written in a document`, () => {
     await loadWithCursorAfter(`[TOC]\n\n## Old\n\nafter`);
     const editor = page.locator(`.editor`);
 
-    await clickInEditor(page, editor.locator(`h2`));
+    await clickInEditor(page, editor.locator(`h2[data-node-id]`));
     await typeText(page, `X`);
-    const heading = (await editor.locator(`h2`).textContent()) ?? ``;
+    const heading = (await editor.locator(`h2[data-node-id]`).textContent()) ?? ``;
     expect(heading).toContain(`X`);
     await expect.poll(listed).toEqual([heading]);
 
@@ -154,7 +155,7 @@ test.describe(`A table of contents written in a document`, () => {
     await loadWithCursorAfter(`[TOC]\n\n## Skipped\n{:.no_toc}\n\n## Listed\n\nafter`);
 
     await expect.poll(listed).toEqual([`Listed`]);
-    await expect(page.locator(`.editor h2`)).toHaveText([`Skipped`, `Listed`]);
+    await expect(page.locator(`.editor h2[data-node-id]`)).toHaveText([`Skipped`, `Listed`]);
     expect(await markdown()).toBe(`[TOC]\n\n## Skipped\n{:.no_toc}\n\n## Listed\n\nafter\n`);
   });
 
@@ -259,17 +260,67 @@ test.describe(`A table of contents written in a document`, () => {
 
   test(`the list goes as deep as the Inline ToC depth setting says`, async () => {
     await loadWithCursorAfter(`[TOC]\n\n# One\n\n## Two\n\n### Three\n\n#### Four\n\nafter`);
-    await expect.poll(listed).toEqual([`One`, `Two`, `Three`]);
+    await expect.poll(listed).toEqual([`Two`, `Three`]);
 
     try {
-      await applySettings({ inlineTocDepth: 1 });
-      await expect.poll(listed).toEqual([`One`]);
+      await applySettings({ inlineTocDepth: 2 });
+      await expect.poll(listed).toEqual([`Two`]);
       await applySettings({ inlineTocDepth: 6 });
-      await expect.poll(listed).toEqual([`One`, `Two`, `Three`, `Four`]);
+      await expect.poll(listed).toEqual([`Two`, `Three`, `Four`]);
     } finally {
       await applySettings({ inlineTocDepth: 3 });
     }
-    await expect.poll(listed).toEqual([`One`, `Two`, `Three`]);
+    await expect.poll(listed).toEqual([`Two`, `Three`]);
+  });
+
+  test(`the list starts with the document's title only with Show document title on`, async () => {
+    await loadWithCursorAfter(`[TOC]\n\n# Title\n\n## Two\n\n# Other\n\nafter`);
+    await expect.poll(listed).toEqual([`Two`, `Other`]);
+
+    try {
+      await applySettings({ inlineTocTitle: true });
+      await expect.poll(listed).toEqual([`Title`, `Two`, `Other`]);
+    } finally {
+      await applySettings({ inlineTocTitle: false });
+    }
+    await expect.poll(listed).toEqual([`Two`, `Other`]);
+  });
+
+  test(`the list is under a level 2 heading with the text of the settings, which is no heading of the document`, async () => {
+    const content = `[TOC]\n\n## One\n\n### Two\n\nafter`;
+    await loadWithCursorAfter(content);
+    const editor = page.locator(`.editor`);
+    const heading = editor.locator(`.md-toc nav > h2`);
+
+    await expect(heading).toHaveText(`Table of contents`);
+    await expect(editor.locator(`.md-toc nav > h2 + ol`)).toHaveCount(1);
+    await expect.poll(listed).toEqual([`One`, `Two`]);
+    await expect(page.locator(`.toc-sidebar .toc-link`)).toHaveText([`One`, `Two`]);
+    expect(await markdown()).toBe(`${content}\n`);
+
+    await page.evaluate(() => document.body.classList.add(`with-section-numbering`));
+    try {
+      expect(
+        await heading.evaluate((h2) => {
+          const before = getComputedStyle(h2, `::before`);
+          return [before.content, before.counterIncrement, getComputedStyle(h2).counterReset];
+        }),
+      ).toEqual([`none`, `none`, `none`]);
+    } finally {
+      await page.evaluate(() => document.body.classList.remove(`with-section-numbering`));
+    }
+
+    try {
+      await applySettings({ inlineTocHeadingText: `Contents <here>` });
+      await expect(heading).toHaveText(`Contents <here>`);
+      await applySettings({ inlineTocHeading: false });
+      await expect(heading).toHaveCount(0);
+      await expect.poll(listed).toEqual([`One`, `Two`]);
+    } finally {
+      await applySettings({ inlineTocHeading: true, inlineTocHeadingText: `Table of contents` });
+    }
+    await expect(heading).toHaveText(`Table of contents`);
+    expect(await markdown()).toBe(`${content}\n`);
   });
 
   test(`with Enable inline table of contents off, what is written is shown as the text it is`, async () => {

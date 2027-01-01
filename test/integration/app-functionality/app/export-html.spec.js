@@ -1,8 +1,9 @@
 /**
- * @fileoverview Integration test for File > Export > HTML.
+ * @fileoverview Integration test for File > Save HTML.
  *
  * Exporting writes `<name>.html` next to the loaded markdown file, and no
- * stylesheet, asking nothing when there is no such HTML file yet. The HTML
+ * stylesheet, asking nothing when there is no such HTML file yet, and
+ * opens the HTML file in the system browser. The HTML
  * declares utf-8 and uses the document's first heading as its title. It is
  * written from the syntax tree, with none of the editor's attributes or
  * classes, and each heading is a link to itself. Its CSS is in style
@@ -20,6 +21,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import {
   SHOWN_DOCUMENT,
@@ -138,8 +140,8 @@ function replaceBox(fileName) {
 }
 
 test(`export writes the HTML next to the markdown file, and no stylesheet`, async () => {
-  // Record the path handed to the OS file browser instead of opening it.
-  await app.recordRevealedItems();
+  // Record the URL handed to the system browser instead of opening it.
+  await app.recordOpenedUrls();
   const shownBefore = await messageBoxCount();
 
   await app.sendMenuAction(`file:exportHtml`);
@@ -165,8 +167,7 @@ test(`export writes the HTML next to the markdown file, and no stylesheet`, asyn
   expect(styles[0]).toContain(`--shadow-page:`);
   expect(styles[0]).toContain(`body:scope { margin: var(--spacing-lg) auto; }`);
 
-  const shownItem = await app.revealedItem();
-  expect(shownItem).toBe(path.toNamespacedPath(await fs.realpath(htmlFile)));
+  expect(await app.openedUrl()).toBe(pathToFileURL(await fs.realpath(htmlFile)).href);
   expect(await exists(cssFile)).toBe(false);
 });
 

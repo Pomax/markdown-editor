@@ -40,12 +40,14 @@ export class TableOfContents extends TableOfContentsData {
 
   /**
    * Shows or hides the table of contents, puts it on its side of the
-   * editor and gives it its width, as the app's settings say.
+   * editor, gives it its width, and lists the headings with or without the
+   * document's title, as the app's settings say.
    */
   update() {
     this.setVisible(this.settings.tocVisible !== false);
     this.setPosition(this.settings.tocPosition === `right` ? `right` : `left`);
     if (this.settings.tocWidth) this.setWidth(Number(this.settings.tocWidth));
+    this.refreshChangedHeadings();
   }
 
   /**
@@ -171,10 +173,27 @@ export class TableOfContents extends TableOfContentsData {
    * Reads the editor's syntax tree and returns an ordered array of h1–h4
    * headings with their node IDs and plain-text content. In the source
    * view these are the headings last read from the markdown in the
-   * textarea, each with an id made of its number in the list.
+   * textarea, each with an id made of its number in the list. The
+   * document's title, its first level 1 heading, is left out when the
+   * app's settings say not to show it.
    * @returns {TocHeading[]}
    */
   extractHeadings() {
+    const headings = this.documentHeadings();
+    if (this.settings.tocTitle === false) {
+      const title = headings.findIndex(({ level }) => level === 1);
+      if (title !== -1) headings.splice(title, 1);
+    }
+    return headings;
+  }
+
+  /**
+   * Every h1–h4 heading of the document, in order: those of the syntax
+   * tree, or in the source view those last read from the markdown in the
+   * textarea.
+   * @returns {TocHeading[]}
+   */
+  documentHeadings() {
     if (this.editor.viewMode === `source`) {
       return this.sourceHeadings.map(({ level, text }, index) => ({
         id: `${SOURCE_HEADING_ID}${index}`,

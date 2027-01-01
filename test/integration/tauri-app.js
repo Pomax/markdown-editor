@@ -332,16 +332,6 @@ export class TauriApp {
     return this.#send(`sendMenuAction`, { action, args });
   }
 
-  /** Starts recording items revealed in the OS file browser. */
-  recordRevealedItems() {
-    return this.#send(`recordRevealedItems`);
-  }
-
-  /** @returns {Promise<string|undefined>} The last revealed item path. */
-  revealedItem() {
-    return this.#send(`revealedItem`);
-  }
-
   /** Starts recording URLs that would open in the system browser. */
   recordOpenedUrls() {
     return this.#send(`recordOpenedUrls`);

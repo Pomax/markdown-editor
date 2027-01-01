@@ -133,7 +133,7 @@ function expectedMenuTemplate({ recentFiles, openFiles }) {
       SEPARATOR,
       item(`Save`, `CmdOrCtrl+S`),
       item(`Save As...`, `CmdOrCtrl+Shift+S`),
-      submenu(`Export`, [item(`HTML`)]),
+      item(`Save HTML`),
       SEPARATOR,
       item(`Close`, `CmdOrCtrl+W`),
       SEPARATOR,
@@ -533,13 +533,13 @@ test(`Clear Recent empties the recent files list`, async () => {
   expect(recent).toEqual([{ label: `No Recent Files`, enabled: false }]);
 });
 
-test(`Export writes the HTML next to the document`, async ({}, testInfo) => {
+test(`Save HTML writes the HTML next to the document`, async ({}, testInfo) => {
   const target = testInfo.outputPath(`exported`);
   await app.setFileDialogResult(target);
   await app.menu.click([`File`, `Save As...`]);
   await expect.poll(() => fs.existsSync(`${target}.md`)).toBe(true);
 
-  await app.menu.click([`File`, `Export`, `HTML`]);
+  await app.menu.click([`File`, `Save HTML`]);
   await expect.poll(() => fs.existsSync(`${target}.html`)).toBe(true);
 });
 

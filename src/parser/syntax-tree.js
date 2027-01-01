@@ -903,40 +903,61 @@ export class SyntaxTree {
    * The headings a table of contents written in the document lists, in
    * document order, as {@link SyntaxTree#headings} gives them: those of a
    * level up to the depth given, without the ones written with a
-   * `{:.no_toc}` line under them.
+   * `{:.no_toc}` line under them, and with the document's title, its first
+   * level 1 heading, only when asked for.
    * @param {number} depth - The deepest heading level listed, 1 to 6.
+   * @param {boolean} withTitle - Whether the document's title is listed.
    * @returns {{ node: SyntaxNode, level: number, id: string }[]}
    */
-  tocHeadings(depth) {
-    return this.headings().filter(({ node, level }) => level <= depth && !node.attributes.noToc);
+  tocHeadings(depth, withTitle) {
+    const headings = this.headings();
+    const title = withTitle ? undefined : headings.find(({ level }) => level === 1);
+    return headings.filter(
+      (heading) => heading !== title && heading.level <= depth && !heading.node.attributes.noToc,
+    );
   }
 
   /**
-   * The HTML of the list a table of contents written in the document
-   * shows: a link to each heading {@link SyntaxTree#tocHeadings} gives, with
-   * the headings under a heading in a list inside its item.  Empty when
-   * there is no heading to list.
+   * The HTML of the numbered list a table of contents written in the
+   * document shows: a link to each heading {@link SyntaxTree#tocHeadings}
+   * gives, with the headings under a heading in a list inside its item.
+   * Empty when there is no heading to list.  The list is under a level 2
+   * heading with the text given, when one is given: that heading is part
+   * of the table of contents only, and no heading of the document.
    * @param {number} depth - The deepest heading level listed, 1 to 6.
+   * @param {boolean} withTitle - Whether the document's title is listed.
+   * @param {string} [heading] - The text of the heading over the list.
    * @returns {string}
    */
-  tocHTML(depth) {
+  tocHTML(depth, withTitle, heading) {
+    const list = this.tocListHTML(depth, withTitle);
+    return list && heading ? `<h2>${SyntaxNode.escapeHTML(heading)}</h2>${list}` : list;
+  }
+
+  /**
+   * The HTML of the numbered list of {@link SyntaxTree#tocHTML}.
+   * @param {number} depth - The deepest heading level listed, 1 to 6.
+   * @param {boolean} withTitle - Whether the document's title is listed.
+   * @returns {string}
+   */
+  tocListHTML(depth, withTitle) {
     let html = ``;
     /** @type {number[]} the level of each list that is open */
     const open = [];
-    for (const { node, level, id } of this.tocHeadings(depth)) {
+    for (const { node, level, id } of this.tocHeadings(depth, withTitle)) {
       while (open.length > 0 && open[open.length - 1] > level) {
-        html += `</li></ul>`;
+        html += `</li></ol>`;
         open.pop();
       }
       if (open[open.length - 1] === level) {
         html += `</li>`;
       } else {
-        html += `<ul>`;
+        html += `<ol>`;
         open.push(level);
       }
       html += `<li><a href="#${id}">${SyntaxNode.inlineToHTML(node.children, false)}</a>`;
     }
-    return html + `</li></ul>`.repeat(open.length);
+    return html + `</li></ol>`.repeat(open.length);
   }
 
   /**

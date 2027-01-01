@@ -89,6 +89,15 @@ body.with-section-numbering .writing-view {
     content: "§" counter(h2) "." counter(h3) "." counter(h4) "." counter(h5) "." counter(h6);
     counter-increment: h6;
   }
+
+  .md-toc nav h2 {
+    counter-reset: none;
+  }
+
+  .md-toc nav h2:before {
+    content: none;
+    counter-increment: none;
+  }
 }
 
 .md-content {

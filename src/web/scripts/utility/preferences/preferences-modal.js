@@ -104,6 +104,34 @@ const DEFAULT_TOC_NUMBERING = true;
 const DEFAULT_INLINE_TOC = true;
 
 /**
+ * Default setting for whether the table of contents starts with the
+ * document's title.
+ * @type {boolean}
+ */
+const DEFAULT_TOC_TITLE = true;
+
+/**
+ * Default setting for whether a table of contents written in a document
+ * starts with the document's title.
+ * @type {boolean}
+ */
+const DEFAULT_INLINE_TOC_TITLE = false;
+
+/**
+ * Default setting for whether a table of contents written in a document
+ * has a heading over its list.
+ * @type {boolean}
+ */
+const DEFAULT_INLINE_TOC_HEADING = true;
+
+/**
+ * Default setting for the text of the heading over the list of a table of
+ * contents written in a document.
+ * @type {string}
+ */
+const DEFAULT_INLINE_TOC_HEADING_TEXT = `Table of contents`;
+
+/**
  * Default setting for the deepest heading level a table of contents
  * written in a document lists.
  * @type {number}
@@ -353,6 +381,12 @@ export class PreferencesModal extends PreferencesModalData {
                         </div>
                         <div class="preferences-row">
                             <label class="preferences-checkbox">
+                                <input type="checkbox" id="toc-title" checked>
+                                <span>Show document title</span>
+                            </label>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
                                 <input type="checkbox" id="toc-numbering">
                                 <span>Show section numbering</span>
                             </label>
@@ -369,6 +403,21 @@ export class PreferencesModal extends PreferencesModalData {
                                 <input type="checkbox" id="inline-toc">
                                 <span>Enable inline table of contents</span>
                             </label>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="inline-toc-title">
+                                <span>Show document title</span>
+                            </label>
+                        </div>
+                        <div class="preferences-row">
+                            <label class="preferences-checkbox">
+                                <input type="checkbox" id="inline-toc-heading" checked>
+                                <span>Use table of contents heading</span>
+                            </label>
+                        </div>
+                        <div class="preferences-row" id="inline-toc-heading-row">
+                            <input type="text" id="inline-toc-heading-text" name="inlineTocHeadingText">
                         </div>
                         <div class="toc-position-row">
                             <label for="inline-toc-depth-select">Inline ToC depth</label>
@@ -442,6 +491,8 @@ export class PreferencesModal extends PreferencesModalData {
 
     // Wire up page-width toggle
     this.setupPageWidth(dialog);
+
+    this.setupInlineTocHeading(dialog);
 
     // Wire up sidebar navigation links
     this.setupNavLinks(dialog);
@@ -554,6 +605,17 @@ export class PreferencesModal extends PreferencesModalData {
         customRow.classList.toggle(`hidden`, fixedCb.checked);
       }
     });
+  }
+
+  /**
+   * Shows the field for the text of the inline table of contents heading
+   * while its checkbox is ticked, and hides it while it is not.
+   * @param {HTMLDialogElement} dialog
+   */
+  setupInlineTocHeading(dialog) {
+    const used = this.getInput(dialog, `inline-toc-heading`);
+    const row = dialog.querySelector(`#inline-toc-heading-row`);
+    used.addEventListener(`change`, () => row?.classList.toggle(`hidden`, !used.checked));
   }
 
   /**
@@ -795,6 +857,20 @@ export class PreferencesModal extends PreferencesModalData {
       DEFAULT_INLINE_TOC,
     );
     this.getInput(this.dialog, `inline-toc-depth-select`).value = String(this.loadInlineTocDepth());
+    this.getInput(this.dialog, `toc-title`).checked = this.loadFlag(`tocTitle`, DEFAULT_TOC_TITLE);
+    this.getInput(this.dialog, `inline-toc-title`).checked = this.loadFlag(
+      `inlineTocTitle`,
+      DEFAULT_INLINE_TOC_TITLE,
+    );
+    const inlineTocHeading = this.loadFlag(`inlineTocHeading`, DEFAULT_INLINE_TOC_HEADING);
+    this.getInput(this.dialog, `inline-toc-heading`).checked = inlineTocHeading;
+    this.getInput(this.dialog, `inline-toc-heading-text`).value =
+      typeof this.settings.inlineTocHeadingText === `string`
+        ? this.settings.inlineTocHeadingText
+        : DEFAULT_INLINE_TOC_HEADING_TEXT;
+    this.dialog
+      .querySelector(`#inline-toc-heading-row`)
+      ?.classList.toggle(`hidden`, !inlineTocHeading);
 
     // Load toolbar settings
     const toolbarVisibleCb = /** @type {HTMLInputElement} */ (
@@ -1077,6 +1153,10 @@ export class PreferencesModal extends PreferencesModalData {
     const tocNumbering = this.getInput(this.dialog, `toc-numbering`).checked;
     const inlineToc = this.getInput(this.dialog, `inline-toc`).checked;
     const inlineTocDepth = Number(this.getInput(this.dialog, `inline-toc-depth-select`).value);
+    const tocTitle = this.getInput(this.dialog, `toc-title`).checked;
+    const inlineTocTitle = this.getInput(this.dialog, `inline-toc-title`).checked;
+    const inlineTocHeading = this.getInput(this.dialog, `inline-toc-heading`).checked;
+    const inlineTocHeadingText = this.getInput(this.dialog, `inline-toc-heading-text`).value;
     const sectionNumbering = this.getInput(this.dialog, `section-numbering`).checked;
     const allowScripts = this.getInput(this.dialog, `allow-scripts`).checked;
 
@@ -1089,8 +1169,12 @@ export class PreferencesModal extends PreferencesModalData {
       tocVisible,
       tocPosition,
       tocNumbering,
+      tocTitle,
       inlineToc,
       inlineTocDepth,
+      inlineTocTitle,
+      inlineTocHeading,
+      inlineTocHeadingText,
       toolbarVisible,
       toolbarPosition: toolbarPositionValue,
       toolbarDocked,
