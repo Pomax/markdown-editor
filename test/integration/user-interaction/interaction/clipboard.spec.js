@@ -16,7 +16,8 @@
  * not on disk pastes a line of text instead.
  *
  * Also: pasting lists in the source view, copying a typed character
- * reference from the writing view, cutting and pasting in the Edit Style
+ * reference from the writing view, cutting the caret's line when nothing
+ * is selected, cutting and pasting in the Edit Style
  * panel, Copy File Path of the tab context menu, and pasting and cutting
  * on the page in Firefox.
  */
@@ -505,6 +506,76 @@ test.describe(`Copy in the writing view`, () => {
   });
 });
 
+test.describe(`Cut with no selection`, () => {
+  test(`in the source view, cuts the line the caret is on with its line break`, async () => {
+    await loadContent(page, `first\n\nsecond\n\nthird`);
+    await setSourceView(page);
+    const textarea = page.locator(`.editor textarea`);
+    await textarea.click();
+    await textarea.evaluate((el) =>
+      /** @type {HTMLTextAreaElement} */ (el).setSelectionRange(9, 9),
+    );
+
+    await page.keyboard.press(`${MOD}+x`);
+    await expect(textarea).toHaveValue(`first\n\n\nthird\n`);
+    await expect.poll(() => app.clipboard.readText()).toBe(`second\n`);
+    expect(
+      await textarea.evaluate((el) => /** @type {HTMLTextAreaElement} */ (el).selectionStart),
+    ).toBe(7);
+  });
+
+  test(`in the source view, cuts the last line with the line break before it`, async () => {
+    await loadContent(page, `first\n\nsecond`);
+    await setSourceView(page);
+    const textarea = page.locator(`.editor textarea`);
+    await textarea.click();
+    await expect(textarea).toHaveValue(`first\n\nsecond\n`);
+    await textarea.evaluate((el) =>
+      /** @type {HTMLTextAreaElement} */ (el).setSelectionRange(15, 15),
+    );
+
+    await page.keyboard.press(`${MOD}+x`);
+    await expect(textarea).toHaveValue(`first\n\nsecond`);
+    await expect.poll(() => app.clipboard.readText()).toBe(`\n`);
+  });
+
+  for (const [name, line] of [
+    [`paragraph`, `second`],
+    [`heading`, `## second`],
+    [`list item`, `- second`],
+  ]) {
+    test(`in the writing view, cuts a ${name} as its markdown line`, async () => {
+      await loadContent(page, `first\n\n${line}\n\nthird`);
+      await setWritingView(page);
+      await clickInEditor(
+        page,
+        page.locator(`.editor [data-node-id]`, { hasText: `second` }).first(),
+      );
+
+      await page.keyboard.press(`${MOD}+x`);
+      await expect.poll(getMarkdown).toBe(`first\n\nthird\n`);
+      await expect.poll(() => app.clipboard.readText()).toBe(`${line}\n`);
+    });
+  }
+
+  test(`in a code block in the writing view, cuts only the caret's code line`, async () => {
+    await loadContent(page, `\`\`\`\none\ntwo\nthree\n\`\`\``);
+    await setWritingView(page);
+    await clickInEditor(page, page.locator(`.editor [data-node-id]`, { hasText: `two` }).first());
+    await page.keyboard.press(HOME);
+    const around = await treeCursorTextAround(page, 20, 20);
+    expect(around?.type).toBe(`code-block`);
+    const cutLine = (around?.before ?? ``).split(`\n`).length - 1;
+    const lines = [`one`, `two`, `three`];
+
+    await page.keyboard.press(`${MOD}+x`);
+    await expect
+      .poll(getMarkdown)
+      .toBe(`\`\`\`\n${lines.filter((_, index) => index !== cutLine).join(`\n`)}\n\`\`\`\n`);
+    await expect.poll(() => app.clipboard.readText()).toBe(`${lines[cutLine]}\n`);
+  });
+});
+
 test.describe(`Cut and paste in the Edit Style panel`, () => {
   test.afterEach(async () => {
     await page.evaluate(() => window.pageToBackendBridge.closeStyleEditor());
@@ -677,5 +748,20 @@ test.describe(`On the page in Firefox`, () => {
 
     content = await editorText(page);
     expect(content).toBe(`hello world`);
+  });
+
+  test(`cut with no selection removes the caret's line and puts it on clipboard`, async ({
+    page,
+  }) => {
+    await page.goto(baseURL);
+    await page.waitForSelector(`.editor [data-node-id]`);
+
+    const editor = page.locator(`.editor`);
+    await clickInEditor(page, editor);
+
+    await typeText(page, `hello world`);
+    await page.keyboard.press(`${MOD}+x`);
+    await expect.poll(() => editorText(page)).toBe(``);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`hello world\n`);
   });
 });

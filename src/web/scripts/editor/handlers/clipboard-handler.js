@@ -25,7 +25,7 @@ import {
   SyntaxNode,
   separatorBetween,
 } from '../../../../parser/syntax-node.js';
-import { applyTextareaEdit } from '../formatters/source-formatter.js';
+import { applyTextareaEdit, getLineRange } from '../formatters/source-formatter.js';
 import { ClipboardHandlerData } from '../types.js';
 
 const { pageToBackendBridge } = window;
@@ -310,14 +310,21 @@ export class ClipboardHandler extends ClipboardHandlerData {
   /**
    * Handles the `cut` event by writing the selected markdown to the
    * clipboard.  The actual DOM/tree mutation is handled by
-   * `handleBeforeInput` for the `deleteByCut` input type.
+   * `handleBeforeInput` for the `deleteByCut` input type.  With nothing
+   * selected, the line the caret is on is cut instead.
    * @param {ClipboardEvent} event
    */
   handleCut(event) {
-    if (this.editor.viewMode === `source`) return;
+    if (this.editor.viewMode === `source`) {
+      this.cutSourceLine(event);
+      return;
+    }
 
     this.editor.syncCursorFromDOM();
-    if (!this.editor.treeRange) return; // nothing selected — let browser handle
+    if (!this.editor.treeRange) {
+      this.cutWritingLine(event);
+      return;
+    }
 
     event.preventDefault();
     const markdown = this.getSelectedMarkdown();
@@ -332,6 +339,67 @@ export class ClipboardHandler extends ClipboardHandlerData {
     if (rangeResult) {
       this.editor.recordAndRender(rangeResult.before, rangeResult.hints);
     }
+  }
+
+  /**
+   * Cuts the line the caret is on in the source view, when nothing is
+   * selected: the line and its line break are removed, and the clipboard
+   * gets the line followed by a line break.  The last line takes the line
+   * break before it with it.
+   * @param {ClipboardEvent} event
+   */
+  cutSourceLine(event) {
+    const textarea = this.editor.sourceRendererV2.textarea;
+    if (!textarea) return;
+    const { value, selectionStart, selectionEnd } = textarea;
+    if (selectionStart !== selectionEnd || value === ``) return;
+
+    event.preventDefault();
+    const { lineStart, lineEnd } = getLineRange(value, selectionStart);
+    event.clipboardData?.setData(`text/plain`, `${value.substring(lineStart, lineEnd)}\n`);
+    const removeStart = lineEnd < value.length ? lineStart : Math.max(0, lineStart - 1);
+    const removeEnd = Math.min(value.length, lineEnd + 1);
+    applyTextareaEdit(textarea, removeStart, removeEnd, ``, removeStart, removeStart);
+  }
+
+  /**
+   * Cuts the line the caret is on in the writing view, when nothing is
+   * selected.  A block of one line is removed, and the clipboard gets its
+   * markdown followed by a line break.  In a block of several lines, such
+   * as a code block, only the caret's line is removed, and the clipboard
+   * gets that line followed by a line break.  Nothing is cut in a table.
+   * @param {ClipboardEvent} event
+   */
+  cutWritingLine(event) {
+    const tree = this.editor.syntaxTree;
+    const node = this.editor.getCurrentBlockNode();
+    const cursor = tree?.treeCursor;
+    if (!tree || !node || !cursor || node.isContainer() || node.type === `table`) return;
+
+    event.preventDefault();
+    const { content } = node;
+    const { lineStart, lineEnd } = getLineRange(content, cursor.offset);
+    const isWholeBlock = lineStart === 0 && lineEnd === content.length;
+    const line = isWholeBlock
+      ? SyntaxNode.quoteMarkdown(
+          this.asShown(node, node.toMarkdown()),
+          enclosingQuotes(node).length,
+        )
+      : content.substring(lineStart, lineEnd);
+
+    this.editor.treeRange = {
+      startNodeId: node.id,
+      startOffset: lineEnd < content.length ? lineStart : Math.max(0, lineStart - 1),
+      endNodeId: node.id,
+      endOffset: Math.min(content.length, lineEnd + 1),
+    };
+    const rangeResult = this.editor.rangeOperations.deleteSelectedRange();
+    if (!rangeResult) return;
+    this.editor.editOperations.cleanupEmptyNodeAfterDelete(rangeResult);
+    if (tree.toMarkdown() === rangeResult.before) return;
+
+    event.clipboardData?.setData(`text/plain`, `${line}\n`);
+    this.editor.recordAndRender(rangeResult.before, rangeResult.hints);
   }
 
   /**

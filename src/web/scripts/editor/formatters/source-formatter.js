@@ -79,7 +79,7 @@ const BLOCK_AFTER_FIRST_LINE = /\n\s*(?:\n|[-+*] |\d+\. |#{1,6} |[>|]|```)/;
  * @param {number} pos - Character offset
  * @returns {{ lineStart: number, lineEnd: number }}
  */
-function getLineRange(text, pos) {
+export function getLineRange(text, pos) {
   let lineStart = text.lastIndexOf(`\n`, pos - 1) + 1;
   let lineEnd = text.indexOf(`\n`, pos);
   if (lineEnd === -1) lineEnd = text.length;
