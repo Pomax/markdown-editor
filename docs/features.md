@@ -129,7 +129,7 @@ There are things markdown can't do, but that regular HTML _can_ do, and you may 
 
 ### Yes, HTML entities work
 
-Things like `&amp;` or `&rarr;` work just fine. They'll behave like real text in writing mode, and show as html entity codes in source view. Although it's not 1992 anymore, Unicode has been firmly established and everything supports it: just type `&` or `→`, they work just fine!
+Unicode exists, you should use it... is what I would say if keyboards actually made typing things easy. Instead, HTML entities exist and they're a heck of a lot easier to type, so things like `&amp;` or `&rarr;` work just fine. However! HTML entities are a means to an end, and that end is normal, written text. So: once you've typed an HTML entity, it immediately gets replaced with actual text. Same for loading markdown with HTML entities in it: those entities are gone before the document even renders, replaced with actual text.
 
 ### Yes, `<details>` is supported.
 
@@ -161,7 +161,7 @@ A document can load scripts with some retrictions:
 1. No inline scripts allowed: write proper JS. The editor _will_ throw inline scripts away before the document gets rendered. Saving _will_ strip them out of your document. *You have been warned*.
 1. Scripts are hoisted, so it doesn't matter where you declared them, they will end up in the `<head>` and saving your document will put all of them under your document title.
 
-Scripts cane be globally allowed to disallowed, but because we both care, you get more control. By default all scripts will use whatever setting the global Script permission is set to (either allow-all or disallow all) but you get to assign permissions per script source, per document, using the"allow scripts" dialog.
+Scripts can be globally allowed or disallowed, but you care about fine control, so you *get* fine control: by default all scripts will use whatever setting the global Script permission is set to (either allow-all or disallow all) but you get to assign permissions per script source, per document, using the"allow scripts" dialog.
 
 This lets you assign five possible levels:
 
@@ -178,10 +178,6 @@ Note that disallowing a script that's already running will force the document to
 ### What about custom elements?
 
 [I kinda use those a lot](https://pomax.github.io/bezierinfo), so as long as you're using the correct syntax to load the JS necessary to set up your custom element, it should work fine. Just be aware that document render passes may "reset" your custom elements.
-
-### You don't want HTML entities
-
-Unicode exists, you should use it... is what I would say if keyboards actually made typing things easy. Instead, HTML entities exist and they're a heck of a lot easier to type, but once you finish typing them, they immediately get converted to their actual text form. Because you're writing text. That's the point.
 
 ## "I thought this was part of Markdown?"
 

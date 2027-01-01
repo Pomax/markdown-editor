@@ -856,6 +856,24 @@ const startApp =
 const LAUNCH_ALLOWANCE = 50_000;
 
 /**
+ * The settings directory of the apps a spec file starts: one for the spec,
+ * and another one for its apps that check for a running instance, which
+ * those apps share with no other app.
+ * @param {string} specFile - The path of the spec file.
+ * @param {boolean} singleInstance - Whether the apps check for a running instance.
+ * @returns {string}
+ */
+export function settingsDirOf(specFile, singleInstance) {
+  const name = path.basename(specFile);
+  return path.join(
+    projectRoot,
+    `test-results`,
+    `settings`,
+    singleInstance ? `${name}.single-instance` : name,
+  );
+}
+
+/**
  * Launches the Tauri test binary, attaches to its page, waits for the app
  * page to be ready, and sets a predictable viewport.
  *
@@ -874,7 +892,8 @@ const LAUNCH_ALLOWANCE = 50_000;
  * the screen is recorded from before the app is started until five seconds
  * after, for `launchRecording`. An app the tests start does not check for
  * a running instance, so apps with the same settings directory run beside
- * each other; with `singleInstance` it does, for the specs that test that.
+ * each other; with `singleInstance` it does, for the specs that test that,
+ * and has a settings directory of its own, as `settingsDirOf` gives it.
  *
  * @param {string[]} [extraArgs]  Additional CLI arguments (e.g. a file path).
  * @param {{ visible?: boolean, keepWindowSize?: boolean, recordLaunch?: boolean, singleInstance?: boolean }} [options]
@@ -885,7 +904,7 @@ export async function launchApp(
   { visible = false, keepWindowSize = visible, recordLaunch = false, singleInstance = false } = {},
 ) {
   const resultsDir = path.join(projectRoot, `test-results`);
-  const settingsDir = path.join(resultsDir, `settings`, path.basename(test.info().file));
+  const settingsDir = settingsDirOf(test.info().file, singleInstance);
   const maxAttempts = 3;
   test.info().setTimeout(test.info().timeout + LAUNCH_ALLOWANCE);
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
