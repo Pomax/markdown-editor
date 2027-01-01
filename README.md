@@ -4,7 +4,7 @@ A GitHub-flavoured markdown editor proof of concept, built using the web stack a
 
 ![](./editor.png)
 
-## Current version: v4.2.0
+## Current version: v4.3.0
 
 See the [release log](./RELEASE_LOG.md) for what's new in this version.
 
@@ -18,9 +18,9 @@ So this does what I need, which makes it better than any other markdown editor o
 
 This editor is released as a single executable. The current download links are:
 
-- For Windows: [Markdown-Editor.exe](https://github.com/Pomax/markdown-editor/releases/download/v4.2.0/Markdown-Editor.exe)
-- For MacOS: [Markdown-Editor.dmg](https://github.com/Pomax/markdown-editor/releases/download/v4.2.0/Markdown-Editor.dmg) (in traditional Apple nonsense, you'll need to hit up settings -> privacy and security -> open anyway if MacOS lies and pretends the .dmg is damaged. Apple is just _really fucking bad_ at operating systems)
-- For (Debian/Ubuntu) Linux: [Markdown-Editor.deb](https://github.com/Pomax/markdown-editor/releases/download/v4.2.0/Markdown-Editor.deb)
+- For Windows: [Markdown-Editor.exe](https://github.com/Pomax/markdown-editor/releases/download/v4.3.0/Markdown-Editor.exe)
+- For MacOS: [Markdown-Editor.dmg](https://github.com/Pomax/markdown-editor/releases/download/v4.3.0/Markdown-Editor.dmg) (in traditional Apple nonsense, you'll need to hit up settings -> privacy and security -> open anyway if MacOS lies and pretends the .dmg is damaged. Apple is just _really fucking bad_ at operating systems)
+- For (Debian/Ubuntu) Linux: [Markdown-Editor.deb](https://github.com/Pomax/markdown-editor/releases/download/v4.3.0/Markdown-Editor.deb)
 
 Previous versions can be found over on the [Releases](https://github.com/Pomax/markdown-editor/releases/latest) page.
 
