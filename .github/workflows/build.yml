@@ -109,10 +109,36 @@ jobs:
         with:
           name: build-linux
           path: artifacts
+      - name: Write download sizes into README.md
+        id: readme
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          TAGGED="$(git rev-parse "${GITHUB_SHA}^{commit}")"
+
+          git fetch --depth=1 origin main
+          git checkout -B main FETCH_HEAD
+          node scripts/readme-sizes.js artifacts
+
+          if ! git diff --quiet README.md; then
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "README.md download sizes for v${VERSION}" README.md
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" main
+          fi
+
+          # Tag the README.md commit when README.md is all that differs from the tagged commit
+          if [ "$(git diff --name-only "$TAGGED" HEAD)" = "README.md" ]; then
+            echo "target=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "target=$TAGGED" >> "$GITHUB_OUTPUT"
+          fi
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
+          TARGET: ${{ steps.readme.outputs.target }}
         run: |
           TAG="v${VERSION}"
 
@@ -121,6 +147,7 @@ jobs:
 
           # Create new release with all artifacts
           gh release create "$TAG" artifacts/* \
+            --target "$TARGET" \
             --title "Markdown Editor $TAG" \
             --notes "Standalone executables for Windows, macOS, and Linux." \
             --latest
