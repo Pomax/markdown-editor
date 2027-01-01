@@ -71,6 +71,20 @@ interface TocHeading {
 }
 
 /**
+ * A heading as the source view's markdown writes it.
+ */
+interface SourceHeading {
+    /** Heading level, 1 to 6. */
+    level: number;
+    /** The heading's content, with each link in it replaced by its text. */
+    text: string;
+    /** The offset into the markdown of the line the heading is written on. */
+    offset: number;
+    /** The offset into the markdown of the heading's text on that line. */
+    textOffset: number;
+}
+
+/**
  * Data passed between view-mode switch phases (leave → transition → enter).
  */
 interface ViewSwitchData {
