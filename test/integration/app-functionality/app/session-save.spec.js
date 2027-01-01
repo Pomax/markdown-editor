@@ -4,9 +4,10 @@
  * Verifies that when the app flushes its open-files list (as it does on
  * close), the persisted data includes the correct cursor position and
  * the currently active ToC heading, and that reopening the app restores
- * both correctly. Also verifies that a restore never shows the files after
- * the active one, which load behind it, and that each restored file's tab
- * is there as the file is added.
+ * both correctly. Also verifies that a restore gives every file its tab at
+ * once, in the saved order, loads a file named at startup first and then
+ * the file that was used last, shows no other file, and loads a file whose
+ * tab is clicked ahead of the files still waiting.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -20,6 +21,8 @@ import {
   closeApp,
   drawnTabs,
   launchApp,
+  tabLabels,
+  waitForShownDocument,
 } from '../../test-utils.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -284,11 +287,12 @@ test(`reopening the app restores cursor position and ToC heading`, async ({}, te
   ({ app, page } = app2);
 });
 
-test(`restoring shows no file after the active one, and gives each file its tab as it is added`, async ({}, testInfo) => {
+test(`restoring gives every file its tab at once, loads the file that was active first and shows no other`, async ({}, testInfo) => {
   testInfo.setTimeout(30_000);
   const names = [`lorem`, `details`, `nested`, `list-items`];
   const files = names.map((name) => path.join(FIXTURES_DIR, `${name}.md`));
   const shownBefore = app.activeWindows.length;
+  const loadedBefore = app.loadedWindows.length;
   const tabsBefore = (await drawnTabs(app)).length;
 
   await app.restoreOpenFiles(files.map((filePath, index) => ({ filePath, active: index === 1 })));
@@ -304,17 +308,29 @@ test(`restoring shows no file after the active one, and gives each file its tab 
       { intervals: [5], timeout: 20_000 },
     )
     .toBe(tabsBefore + files.length);
-  expect([...tabCounts].length).toBeGreaterThan(2);
+  tabCounts.delete(tabsBefore);
+  expect([...tabCounts]).toEqual([tabsBefore + files.length]);
+  expect((await tabLabels(app)).slice(-files.length)).toEqual(names.map((name) => `${name}.md`));
+
+  await expect
+    .poll(() => app.loadedWindows.length - loadedBefore, { timeout: 20_000 })
+    .toBe(files.length);
+  const windows = (await app.documentsState()).slice(-files.length).map((file) => file.window);
+  expect(app.loadedWindows.slice(loadedBefore)).toEqual([
+    windows[1],
+    windows[0],
+    windows[2],
+    windows[3],
+  ]);
 
   // The last file's page has its content while its window has not been shown.
-  const windows = (await app.documentsState()).slice(-files.length).map((file) => file.window);
   const firstLine = (await readFile(files[3], `utf-8`)).trim().split(`\n`)[0];
   await expect
     .poll(() => app.evaluate(`window.editorAPI?.getContent() ?? ""`, windows[3]).catch(() => ``), {
       timeout: 20_000,
     })
     .toContain(firstLine);
-  expect(app.activeWindows.slice(shownBefore)).toEqual([windows[0], windows[1]]);
+  expect(app.activeWindows.slice(shownBefore)).toEqual([windows[1]]);
   expect(await activeTabLabel(app)).toBe(`details.md`);
 
   await clickTab(app, `list-items.md`);
@@ -325,4 +341,61 @@ test(`restoring shows no file after the active one, and gives each file its tab 
 
   await clickTab(app, `details.md`);
   expect(await activeTabLabel(app)).toBe(`details.md`);
+});
+
+test(`a file named at startup loads first and is shown, with its tab after the session's tabs`, async ({}, testInfo) => {
+  testInfo.setTimeout(30_000);
+  await closeApp(app);
+  ({ app, page } = await launchApp());
+  const session = [`lorem`, `details`, `nested`].map((name) =>
+    path.join(FIXTURES_DIR, `${name}.md`),
+  );
+  const lastUsed = [3, 7, 5];
+  const named = path.join(FIXTURES_DIR, `list-items.md`);
+
+  await app.restoreOpenFiles(
+    session.map((filePath, index) => ({ filePath, lastUsed: lastUsed[index] })),
+    [named],
+  );
+  await expect.poll(() => app.loadedWindows.length, { timeout: 20_000 }).toBe(4);
+  expect(await tabLabels(app)).toEqual([`lorem.md`, `details.md`, `nested.md`, `list-items.md`]);
+  await waitForShownDocument(app);
+
+  const state = await app.documentsState();
+  const windows = state.map((document) => document.window);
+  expect(app.loadedWindows).toEqual([windows[3], windows[1], windows[0], windows[2]]);
+  expect(state.map((document) => document.active)).toEqual([false, false, false, true]);
+  expect(state.map((document) => document.visible)).toEqual([false, false, false, true]);
+  expect([...new Set(app.activeWindows)]).toEqual([windows[3]]);
+});
+
+test(`clicking the tab of a file that has not loaded yet loads it ahead of the files still waiting`, async ({}, testInfo) => {
+  testInfo.setTimeout(60_000);
+  await closeApp(app);
+  ({ app, page } = await launchApp());
+  const names = [
+    `bold-button`,
+    `details`,
+    `inline-html`,
+    `inputs`,
+    `list-items`,
+    `lorem`,
+    `many-sections`,
+    `nested`,
+    `toolbar-active`,
+    `images`,
+  ];
+  const files = names.map((name) => path.join(FIXTURES_DIR, `${name}.md`));
+
+  await app.restoreOpenFiles(files.map((filePath, index) => ({ filePath, active: index === 0 })));
+  await expect
+    .poll(async () => (await drawnTabs(app)).length, { intervals: [5], timeout: 20_000 })
+    .toBe(names.length);
+  await clickTab(app, `images.md`);
+  const clicked = (await app.documentsState()).at(-1)?.window;
+  expect(app.activeWindow).toBe(clicked);
+
+  await expect.poll(() => app.loadedWindows.length, { timeout: 30_000 }).toBe(names.length);
+  expect(app.loadedWindows.indexOf(/** @type {string} */ (clicked))).toBeLessThan(names.length - 1);
+  expect(await tabLabels(app)).toEqual(names.map((name) => `${name}.md`));
 });
