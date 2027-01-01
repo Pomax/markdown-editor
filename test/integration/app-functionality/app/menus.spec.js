@@ -113,8 +113,8 @@ function expectedMenuTemplate({ recentFiles, openFiles }) {
       ? [{ label: NO_RECENT_FILES, enabled: false }]
       : [...recentFiles.map((file) => item(file)), SEPARATOR, item(`Clear Recent`)];
   const view = [
-    item(`Writing View`, `CmdOrCtrl+1`),
-    item(`Source View`, `CmdOrCtrl+2`),
+    item(`Writing View`),
+    item(`Source View`),
     SEPARATOR,
     item(`Hide ToC numbering`),
     item(`Hide section numbering`),

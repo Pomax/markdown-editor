@@ -91,13 +91,13 @@ export class KeyboardHandler extends KeyboardHandlerData {
       { key: `ArrowUp`, ctrl: true, shift: true, action: `format:superscript` },
 
       // Heading shortcuts
-      { key: `1`, ctrl: true, alt: true, action: `changeType:heading1` },
-      { key: `2`, ctrl: true, alt: true, action: `changeType:heading2` },
-      { key: `3`, ctrl: true, alt: true, action: `changeType:heading3` },
-      { key: `4`, ctrl: true, alt: true, action: `changeType:heading4` },
-      { key: `5`, ctrl: true, alt: true, action: `changeType:heading5` },
-      { key: `6`, ctrl: true, alt: true, action: `changeType:heading6` },
-      { key: `0`, ctrl: true, alt: true, action: `changeType:paragraph` },
+      { key: `1`, ctrl: true, action: `changeType:heading1` },
+      { key: `2`, ctrl: true, action: `changeType:heading2` },
+      { key: `3`, ctrl: true, action: `changeType:heading3` },
+      { key: `4`, ctrl: true, action: `changeType:heading4` },
+      { key: `5`, ctrl: true, action: `changeType:heading5` },
+      { key: `6`, ctrl: true, action: `changeType:heading6` },
+      { key: `0`, ctrl: true, action: `changeType:paragraph` },
 
       // Block shortcuts
       { key: `q`, ctrl: true, shift: true, action: `changeType:blockquote` },

@@ -235,8 +235,8 @@ pub fn build_edit_menu(redo_with_shift_z: bool) -> Value {
 /// an entry for each open file.
 pub fn build_view_menu(open_files: &[OpenFile], numbering: Numbering) -> Value {
     let mut items = vec![
-        item("Writing View", "CmdOrCtrl+1", "view:writing"),
-        item("Source View", "CmdOrCtrl+2", "view:source"),
+        item_plain("Writing View", "view:writing"),
+        item_plain("Source View", "view:source"),
         separator(),
         item_plain(
             &numbering_label(numbering.toc, "ToC numbering"),
@@ -1923,8 +1923,8 @@ mod tests {
         let menu = build_view_menu(&open, Numbering::default());
         let submenu = menu["submenu"].as_array().unwrap();
         assert_eq!(submenu[0]["label"], "Writing View");
-        assert_eq!(submenu[0]["accelerator"], "CmdOrCtrl+1");
-        assert_eq!(submenu[1]["accelerator"], "CmdOrCtrl+2");
+        assert!(submenu[0].get("accelerator").is_none());
+        assert!(submenu[1].get("accelerator").is_none());
         assert_eq!(submenu[5]["type"], "separator");
         assert_eq!(submenu[6]["label"], "a.md");
         assert_eq!(submenu[6]["type"], "checkbox");
@@ -2391,7 +2391,7 @@ mod tests {
             .filter(|info| info.registered)
             .filter_map(|info| info.accelerator.as_deref())
             .collect();
-        assert_eq!(registered.len(), 11);
+        assert_eq!(registered.len(), 9);
         for shortcut in registered {
             assert!(named.iter().any(|name| name == shortcut), "{shortcut}");
         }

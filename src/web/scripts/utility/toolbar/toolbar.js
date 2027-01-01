@@ -61,7 +61,7 @@ export class Toolbar extends ToolbarData {
         label: `Heading 1`,
         icon: `H1`,
         action: `changeType:heading1`,
-        shortcut: `Mod+Alt+1`,
+        shortcut: `Mod+1`,
         applicableTo: [
           `paragraph`,
           `heading1`,
@@ -78,7 +78,7 @@ export class Toolbar extends ToolbarData {
         label: `Heading 2`,
         icon: `H2`,
         action: `changeType:heading2`,
-        shortcut: `Mod+Alt+2`,
+        shortcut: `Mod+2`,
         applicableTo: [
           `paragraph`,
           `heading1`,
@@ -95,7 +95,7 @@ export class Toolbar extends ToolbarData {
         label: `Heading 3`,
         icon: `H3`,
         action: `changeType:heading3`,
-        shortcut: `Mod+Alt+3`,
+        shortcut: `Mod+3`,
         applicableTo: [
           `paragraph`,
           `heading1`,
@@ -112,7 +112,7 @@ export class Toolbar extends ToolbarData {
         label: `Heading 4`,
         icon: `H4`,
         action: `changeType:heading4`,
-        shortcut: `Mod+Alt+4`,
+        shortcut: `Mod+4`,
         applicableTo: [
           `paragraph`,
           `heading1`,
@@ -129,7 +129,7 @@ export class Toolbar extends ToolbarData {
         label: `Paragraph`,
         icon: `¶`,
         action: `changeType:paragraph`,
-        shortcut: `Mod+Alt+0`,
+        shortcut: `Mod+0`,
         applicableTo: [
           `heading1`,
           `heading2`,

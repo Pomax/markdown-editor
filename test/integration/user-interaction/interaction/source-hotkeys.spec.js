@@ -122,28 +122,28 @@ test.describe(`Source hotkey formatting`, () => {
     expect(value).toBe(`bold **this** word\n`);
   });
 
-  test(`Ctrl+Alt+1 changes line to heading 1`, async () => {
+  test(`Ctrl+1 changes line to heading 1`, async () => {
     await loadContent(page, `plain paragraph`);
     await setSourceView(page);
 
     const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(3, 3));
-    await page.keyboard.press(`${MOD}+Alt+1`);
+    await page.keyboard.press(`${MOD}+1`);
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
     expect(value).toBe(`# plain paragraph\n`);
   });
 
-  test(`Ctrl+Alt+0 changes heading back to paragraph`, async () => {
+  test(`Ctrl+0 changes heading back to paragraph`, async () => {
     await loadContent(page, `## a heading`);
     await setSourceView(page);
 
     const textarea = page.locator(`.editor.source-view-v2 textarea`);
     await textarea.focus();
     await textarea.evaluate((/** @type {HTMLTextAreaElement} */ el) => el.setSelectionRange(5, 5));
-    await page.keyboard.press(`${MOD}+Alt+0`);
+    await page.keyboard.press(`${MOD}+0`);
     await page.waitForTimeout(200);
 
     const value = await getTextareaValue();
@@ -718,7 +718,6 @@ test.describe(`Shortcuts are exact, by the character and whatever its case`, () 
   /** @type {Held} */
   const CTRL = { [isMac ? `metaKey` : `ctrlKey`]: true };
   const CTRL_SHIFT = { ...CTRL, shiftKey: true };
-  const CTRL_ALT = { ...CTRL, altKey: true };
 
   /** @type {[string, Held, string][]} */
   const SHORTCUTS = [
@@ -729,13 +728,13 @@ test.describe(`Shortcuts are exact, by the character and whatever its case`, () 
     [`-`, CTRL, `format:strikethrough`],
     [`ArrowDown`, CTRL_SHIFT, `format:subscript`],
     [`ArrowUp`, CTRL_SHIFT, `format:superscript`],
-    [`1`, CTRL_ALT, `changeType:heading1`],
-    [`2`, CTRL_ALT, `changeType:heading2`],
-    [`3`, CTRL_ALT, `changeType:heading3`],
-    [`4`, CTRL_ALT, `changeType:heading4`],
-    [`5`, CTRL_ALT, `changeType:heading5`],
-    [`6`, CTRL_ALT, `changeType:heading6`],
-    [`0`, CTRL_ALT, `changeType:paragraph`],
+    [`1`, CTRL, `changeType:heading1`],
+    [`2`, CTRL, `changeType:heading2`],
+    [`3`, CTRL, `changeType:heading3`],
+    [`4`, CTRL, `changeType:heading4`],
+    [`5`, CTRL, `changeType:heading5`],
+    [`6`, CTRL, `changeType:heading6`],
+    [`0`, CTRL, `changeType:paragraph`],
     [`q`, CTRL_SHIFT, `changeType:blockquote`],
     [`c`, CTRL_SHIFT, `changeType:code-block`],
     [`m`, CTRL_SHIFT, `changeType:math-block`],
@@ -782,7 +781,7 @@ test.describe(`Shortcuts are exact, by the character and whatever its case`, () 
       { key: `^`, code: `Backquote`, keyCode: 192, ...CTRL },
       { key: `#`, code: `Slash`, keyCode: 191, ...CTRL },
       { key: `?`, code: `Minus`, keyCode: 189, ...CTRL },
-      { key: `&`, code: `Digit1`, keyCode: 49, ...CTRL_ALT },
+      { key: `&`, code: `Digit1`, keyCode: 49, ...CTRL },
     ];
     expect(actionsOf(presses)).toEqual(presses.map(() => undefined));
   });

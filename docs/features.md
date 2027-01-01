@@ -1,5 +1,7 @@
 # Feature list
 
+A probably non-exhaustive list of Markdown Editor features.
+
 - ToC
 {:toc} 
 
@@ -7,11 +9,11 @@
 
 This editor (well, "proof of concept of an editor") was written to do what I (Pomax) need from an editor and really not much more. That means it's...
 
-### Cross platform.
+### It's cross platform.
 
 This editor has precompiled releases for Windows (.exe), MacOS (.dmg), and Debian-based Linux (.deb), and can be manually compiled from source on pretty much any other flavour of Linux. It's a markdown editor, being specific to a single OS would be really weird.
 
-### Small
+### It's small
 
 Remember when text editors were a few hundred KB, maybe a single digit number of MB for the really fancy ones? I miss those days.
 
@@ -28,7 +30,7 @@ And look, no one who ever wanted to "just edit a markdown document" went "Sure t
 
 *(And yes, of course, if you're on Linux you may need to install the GTK Webview component which means the "total footprint" is more than a few MB, but that's at least a normal, shared library. Heck, more likely than not you already have it installed because other applications rely on it, too)*
 
-### Standalone.
+### It's standalone.
 
 If you don't want to install hundreds of megabytes just to open a bloody text file, you _definitely_ don't want to have to install that editor _as admin/superuser_, and then trust that its auto-update task—which it also installed with admin/superuser rights—won't get abused at some point.
 
