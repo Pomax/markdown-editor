@@ -393,7 +393,17 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            crate::restore_open_files(app, &entries);
+            let named: Vec<String> = params
+                .get("named")
+                .and_then(Value::as_array)
+                .map(|named| {
+                    named
+                        .iter()
+                        .filter_map(|path| path.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            crate::restore_open_files(app, &entries, &named);
             json!(true)
         }
         "settings.get" => {
@@ -678,6 +688,12 @@ fn respond_error(id: &Value, error: &str) {
 /// to.
 pub fn announce_active(window: &str) {
     write_reply(json!({ "event": "active", "window": window }));
+}
+
+/// Writes one tagged line to stdout that names the window of a document of
+/// a restored session whose file has just loaded.
+pub fn announce_loaded(window: &str) {
+    write_reply(json!({ "event": "loaded", "window": window }));
 }
 
 /// Writes a reply to stdout as one tagged line.

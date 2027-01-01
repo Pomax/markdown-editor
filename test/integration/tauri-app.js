@@ -172,8 +172,15 @@ export class TauriApp {
   activeWindows = [];
 
   /**
+   * The label of the window of each document of a restored session whose
+   * file the app has loaded, in the order its `loaded` lines named them.
+   * @type {string[]}
+   */
+  loadedWindows = [];
+
+  /**
    * Resolves the pending call named by a tagged reply line, and keeps the
-   * window an `active` line names; ignores any other output.
+   * window an `active` or a `loaded` line names; ignores any other output.
    * @param {string} line
    */
   #handleLine(line) {
@@ -188,6 +195,10 @@ export class TauriApp {
     if (message.event === `active`) {
       this.activeWindow = message.window;
       this.activeWindows.push(message.window);
+      return;
+    }
+    if (message.event === `loaded`) {
+      this.loadedWindows.push(message.window);
       return;
     }
     const pending = this.#pending.get(message.id);
@@ -356,11 +367,13 @@ export class TauriApp {
   }
 
   /**
-   * Restores a set of open files.
+   * Restores a set of open files, with the files named when the app was
+   * started.
    * @param {unknown[]} entries
+   * @param {string[]} [named]
    */
-  restoreOpenFiles(entries) {
-    return this.#send(`restoreOpenFiles`, { entries });
+  restoreOpenFiles(entries, named = []) {
+    return this.#send(`restoreOpenFiles`, { entries, named });
   }
 
   /**

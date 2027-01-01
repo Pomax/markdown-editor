@@ -253,8 +253,8 @@ struct PendingFiles {
 
 /// The file named on the command line, and on macOS the files the system
 /// asks the app to open before the main window's page has loaded. The page
-/// load opens them, after the saved session is restored, each in a tab of
-/// its own.
+/// load opens them, each in a tab of its own: a page load that restores the
+/// saved session hands them to the restore, which loads them first.
 static PENDING_FILES: std::sync::Mutex<PendingFiles> = std::sync::Mutex::new(PendingFiles {
     paths: Vec::new(),
     loaded: false,
@@ -648,9 +648,9 @@ static DOCUMENT_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// case it is waiting for that page. When the first document's page has
 /// loaded for the first time, and when a page that restores the session
 /// has, the app does what it does once its page is there: it exits after
-/// writing the time under `STARTUP_TIMING`, or else shows the main window,
-/// restores the saved session and opens the files waiting for the page,
-/// which join the session's tabs, as the operations run in this order.
+/// writing the time under `STARTUP_TIMING`, or else shows the main window
+/// and restores the saved session with the files waiting for the page, or
+/// opens those files when it restores no session.
 pub(crate) fn document_page_load(
     window: &tauri::WebviewWindow,
     event: tauri::webview::PageLoadEvent,
@@ -695,10 +695,11 @@ pub(crate) fn document_page_load(
             };
             menu_builder::send_numbering(app);
             if restore {
-                restore_saved_open_files(app);
-            }
-            for file_path in &pending {
-                open_cli_file(app, file_path);
+                restore_saved_open_files(app, &pending);
+            } else {
+                for file_path in &pending {
+                    open_cli_file(app, file_path);
+                }
             }
             documents::prepare_spare(app);
         }
@@ -803,8 +804,9 @@ fn open_cli_file(app: &tauri::AppHandle, file_path: &str) {
     }
 }
 
-/// Restores the open files saved in the settings that still exist on disk.
-fn restore_saved_open_files(app: &tauri::AppHandle) {
+/// Restores the open files saved in the settings that still exist on disk,
+/// with the files named when the app was started.
+fn restore_saved_open_files(app: &tauri::AppHandle, named: &[String]) {
     use tauri::Manager;
     let saved = app
         .state::<ipc_handler::Settings>()
@@ -822,56 +824,41 @@ fn restore_saved_open_files(app: &tauri::AppHandle) {
             .collect(),
         _ => Vec::new(),
     };
-    restore_open_files(app, &entries);
+    restore_open_files(app, &entries, named);
 }
 
-/// Has the restore operation restore open files from a previous session.
-pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value]) {
-    documents::run(app, documents::Operation::Restore(entries.to_vec()));
+/// Has the restore operation restore open files from a previous session,
+/// with the files named when the app was started.
+pub fn restore_open_files(app: &tauri::AppHandle, entries: &[Value], named: &[String]) {
+    documents::run(
+        app,
+        documents::Operation::Restore(entries.to_vec(), named.to_vec()),
+    );
 }
 
-/// Restores open files from a previous session, on the operations thread:
-/// the files that can still be read are opened, in order, each with its
-/// cursor and table of contents positions, the first in the untitled
-/// document there is and the rest in documents of their own. The files up
-/// to the one that was active, or the first when none was, are each shown
-/// as they open, which leaves that one the document shown. The files after
-/// it open behind it: each gets its tab and loads in a window that is not
-/// shown.
-pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value]) {
-    let loaded: Vec<(&Value, String, String)> = entries
+/// Restores open files from a previous session, with the files named when
+/// the app was started, on the operations thread: the files that can still
+/// be read are read and recorded as recent, and `documents::restore` gives
+/// each its tab and loads them.
+pub fn restore_entries(app: &tauri::AppHandle, entries: &[Value], named: &[String]) {
+    let mut contents = std::collections::HashMap::new();
+    let mut read = |file_path: &str| {
+        let result = load_recent_file(app, file_path)?;
+        let path = result["filePath"].as_str()?.to_string();
+        contents.insert(path.clone(), result["content"].as_str()?.to_string());
+        Some(path)
+    };
+    let entries: Vec<Value> = entries
         .iter()
         .filter_map(|entry| {
-            let result = load_recent_file(app, entry["filePath"].as_str()?)?;
-            let path = result["filePath"].as_str()?.to_string();
-            let content = result["content"].as_str()?.to_string();
-            Some((entry, path, content))
+            let path = read(entry["filePath"].as_str()?)?;
+            let mut entry = entry.clone();
+            entry["filePath"] = json!(path);
+            Some(entry)
         })
         .collect();
-    if loaded.is_empty() {
-        return;
-    }
-    let active = loaded
-        .iter()
-        .position(|(entry, ..)| entry["active"] == true)
-        .unwrap_or(0);
-    for (index, (entry, path, content)) in loaded.iter().enumerate() {
-        let open = if index <= active {
-            documents::open
-        } else {
-            documents::open_behind
-        };
-        open(
-            app,
-            path,
-            content,
-            &entry["cursorPath"],
-            &entry["tocHeadingPath"],
-        );
-    }
-    if let Some(tab_id) = documents::tab_with_file(app, &loaded[active].1) {
-        documents::switch(app, &tab_id);
-    }
+    let named: Vec<String> = named.iter().filter_map(|path| read(path)).collect();
+    documents::restore(app, &entries, &named, &contents);
 }
 
 /// The narrowest page the window allows before the page has loaded. Once
