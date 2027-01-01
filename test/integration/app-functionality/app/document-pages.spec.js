@@ -13,11 +13,13 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   SHOWN_DOCUMENT,
+  clickInBar,
   clickInEditor,
   clickTab,
   closeApp,
   documentPages,
   documentWindowCount,
+  drawnTabs,
   launchApp,
   loadContent,
   newDocument,
@@ -106,6 +108,19 @@ test(`switching tabs shows that document's window and hides the one that was vis
     await clickTab(app, 1);
     await expect.poll(async () => (await documents(app))[1].active).toBe(true);
     await expectOneWindowEachAndOnlyTheActiveVisible(app);
+  } finally {
+    await closeApp(app);
+  }
+});
+
+test(`a clicked tab is the active tab in the tab bar once its document is the active one`, async () => {
+  const { app } = await launchApp();
+  try {
+    await newDocument(app);
+    const [first] = await drawnTabs(app);
+    await clickInBar(app, `tabs`, first.labelRect);
+    await expect.poll(async () => (await documents(app))[0].active, { intervals: [1] }).toBe(true);
+    expect((await drawnTabs(app)).find((tab) => tab.active)?.id).toBe(first.id);
   } finally {
     await closeApp(app);
   }
