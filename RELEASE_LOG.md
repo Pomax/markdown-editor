@@ -2,6 +2,10 @@
 
 ## v4.x
 
+### v4.4.0
+
+- **hotkey swaps**: heading hotkeys are now simply ctrl/cmd + 1...4, as the writing modes don't need dedicated hotkeys, we already have ctrl/cmd + `/` for toggling.
+
 ### v4.3.0
 
 - **load improvements**: the app now loads the thing you want to see first, with everything else loading in the background. 
