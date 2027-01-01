@@ -245,25 +245,30 @@ test(`the window keeps at least a ${MIN_PAGE_WIDTH} wide page and ${MIN_WINDOW_H
   }
 });
 
-test(`on macOS the page gets the height it asks for, also when it asks with the viewport it had in a larger window`, async () => {
-  test.skip(process.platform !== `darwin`, `macOS only`);
-  const { app, page } = await launchMeasured();
-  try {
-    const asked = await page.evaluate(() => {
-      const height = window.innerHeight + 100;
-      /** @type {any} */ (window).pageToBackendBridge.setWindowMinimum(
-        window.innerWidth,
-        height,
-        window.innerWidth + 500,
-        window.innerHeight + 500,
-      );
-      return height;
-    });
-    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(asked);
-  } finally {
-    await closeApp(app);
-  }
-});
+for (const [size, difference] of /** @type {[string, number][]} */ ([
+  [`larger`, 500],
+  [`smaller`, -200],
+])) {
+  test(`the page gets the height it asks for, also when it asks with the viewport it had in a ${size} window`, async () => {
+    test.skip(process.platform === `linux`, `on Linux the page's size is the viewport it gives`);
+    const { app, page } = await launchMeasured();
+    try {
+      const asked = await page.evaluate((by) => {
+        const height = window.innerHeight + 100;
+        /** @type {any} */ (window).pageToBackendBridge.setWindowMinimum(
+          window.innerWidth,
+          height,
+          window.innerWidth + by,
+          window.innerHeight + by,
+        );
+        return height;
+      }, difference);
+      await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(asked);
+    } finally {
+      await closeApp(app);
+    }
+  });
+}
 
 test(`a move and a resize are saved as ratios of the work area`, async () => {
   const { app } = await launchMeasured();

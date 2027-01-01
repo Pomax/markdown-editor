@@ -1026,7 +1026,8 @@ fn client_size(inner: tauri::PhysicalSize<u32>, scale: f64) -> tauri::PhysicalSi
 /// `viewport_width` by `viewport_height` CSS pixels, and no narrower than
 /// the top row's buttons need, and grows a window that is smaller than
 /// that, unless it is maximized. On macOS the page's size is the inner
-/// size the window gives, which is its webview's as it is now, where the
+/// size the window gives, which is its webview's as it is now, and on
+/// Windows it is the document area the bars' host last laid out, where the
 /// viewport is the page's as it was when the page asked.
 pub fn set_page_minimum(
     window: &tauri::WebviewWindow,
@@ -1042,6 +1043,8 @@ pub fn set_page_minimum(
     let inner = client_size(given, scale);
     let page = if cfg!(target_os = "macos") {
         given
+    } else if let Some((page_width, page_height)) = app_bars::page_size() {
+        PhysicalSize::new(page_width, page_height)
     } else {
         PhysicalSize::new(
             (viewport_width * scale).round() as u32,
