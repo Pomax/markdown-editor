@@ -464,7 +464,7 @@ for (const view of VIEWS) {
         [`Alt+F`, `New`],
         [`Alt+E`, `Undo`],
         [`Alt+V`, `Writing View`],
-        [`Alt+H`, `Reload`],
+        [`Alt+H`, `Debug`],
       ]) {
         press(key);
         await expect.poll(() => menu().items?.[0] ?? null).toBe(first);

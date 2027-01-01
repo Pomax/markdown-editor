@@ -1,5 +1,5 @@
 /**
- * @fileoverview Integration tests for Help > Reload and for the notice that
+ * @fileoverview Integration tests for File > Reload and for the notice that
  * says to use it. Reload reloads the active document's page and loads the
  * document's file into it as it is on disk, and leaves the other open
  * documents as they are. A change made outside the app to an open
@@ -61,7 +61,7 @@ function hasReloadMarker() {
 }
 
 /**
- * Has the shown document's page ask for Help > Reload, and waits for the
+ * Has the shown document's page ask for File > Reload, and waits for the
  * page to have been reloaded.
  */
 async function reload() {
@@ -72,7 +72,7 @@ async function reload() {
 
 /**
  * The text of the notice that a document's file was changed outside the
- * app, with the keys of Help > Reload as the platform writes shortcuts.
+ * app, with the keys of File > Reload as the platform writes shortcuts.
  */
 const CHANGED_NOTICE = `This file was changed, press ${process.platform === `darwin` ? `Shift-Command-R` : `Ctrl+Shift+R`} to reload it`;
 

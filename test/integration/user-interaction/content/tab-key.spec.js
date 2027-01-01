@@ -185,6 +185,29 @@ test.describe(`Shift+Tab`, () => {
       .toBe(`- one\n- two\n  - three\n- four\n`);
   });
 
+  test(`in the empty list item that Enter made turns it into a paragraph`, async () => {
+    await loadContent(page, `- one`);
+    await clickWritingViewBetween(page, `on`, `e`);
+    await page.keyboard.press(`End`);
+    await page.keyboard.press(`Enter`);
+    await page.keyboard.press(`Shift+Tab`);
+    await page.keyboard.type(`two`);
+
+    await expect
+      .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
+      .toBe(`- one\n\ntwo\n`);
+  });
+
+  test(`in an unindented list item that is not the last turns it into a paragraph between two lists`, async () => {
+    await loadContent(page, `- one\n- two\n- three`);
+    await clickWritingViewBetween(page, `tw`, `o`);
+    await page.keyboard.press(`Shift+Tab`);
+
+    await expect
+      .poll(() => page.evaluate(() => window.editorAPI?.getContent()))
+      .toBe(`- one\n\ntwo\n\n- three\n`);
+  });
+
   test(`in an unindented list item in a quote takes it out of the quote`, async () => {
     await loadContent(page, `> - item\n\nafter`);
     await clickWritingViewBetween(page, `it`, `em`);

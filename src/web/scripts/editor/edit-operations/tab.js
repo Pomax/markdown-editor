@@ -64,7 +64,9 @@ function indent(ops, node) {
  * Applies Shift+Tab to a block by its type: a heading becomes one level
  * larger up to h1, and a list item is undented with its sub-items.  A
  * block in a quote that this leaves unchanged is taken out of the quote,
- * with its sub-items when it is a list item.
+ * with its sub-items when it is a list item.  A list item with no indent
+ * and no quote around it becomes a paragraph, which splits its list when
+ * it is not the last item.
  * @param {EditOperations} ops
  * @param {SyntaxNode} node
  * @returns {boolean} Whether the document changed.
@@ -85,6 +87,11 @@ function undent(ops, node) {
     for (const block of withSubItems(ops, node)) {
       ops.editor.liftOutOfQuote(block);
     }
+    return true;
+  }
+  if (node.type === `list-item`) {
+    node.type = `paragraph`;
+    node.attributes = {};
     return true;
   }
   return false;

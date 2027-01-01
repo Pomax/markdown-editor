@@ -548,7 +548,7 @@ fn show_main_window(app: &AppHandle) {
 /// How long the reload operation waits for the reloaded page to load.
 const RELOAD_LIMIT: Duration = Duration::from_secs(10);
 
-/// Reloads the active document after Help > Reload, and no other document:
+/// Reloads the active document after File > Reload, and no other document:
 /// its page reports where the document is at, is reloaded bypassing the
 /// cache, and then loads the document's file as it is on disk, in the
 /// document's view, with the cursor and the table of contents where they

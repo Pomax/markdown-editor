@@ -33,7 +33,7 @@ const NOTICES = `#notices:not(.editor *)`;
 
 /**
  * The text of the notice that the document's file was changed outside the
- * app, with the keys of Help > Reload written as the platform writes
+ * app, with the keys of File > Reload written as the platform writes
  * shortcuts: Shift-Command-R on macOS, and Ctrl+Shift+R elsewhere.
  */
 const CHANGED_NOTICE_TEXT = `This file was changed, press ${isMac ? `Shift-Command-R` : `Ctrl+Shift+R`} to reload it`;

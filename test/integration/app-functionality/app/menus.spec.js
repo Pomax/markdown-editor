@@ -129,6 +129,7 @@ function expectedMenuTemplate({ recentFiles, openFiles }) {
     submenu(`File`, [
       item(`New`, `CmdOrCtrl+N`),
       item(`Load...`, `CmdOrCtrl+O`),
+      item(`Reload`, `CmdOrCtrl+Shift+R`),
       submenu(`Open Recent`, recent),
       SEPARATOR,
       item(`Save`, `CmdOrCtrl+S`),
@@ -153,13 +154,7 @@ function expectedMenuTemplate({ recentFiles, openFiles }) {
     ]),
     submenu(`View`, view),
     submenu(`Utilities`, [item(`Gather Images`), item(`Restructure Headings`), item(`Word Count`)]),
-    submenu(`Help`, [
-      item(`Reload`, `CmdOrCtrl+Shift+R`),
-      SEPARATOR,
-      item(`Debug`, `F12`),
-      SEPARATOR,
-      item(`About`),
-    ]),
+    submenu(`Help`, [item(`Debug`, `F12`), SEPARATOR, item(`About`)]),
   ];
 }
 
@@ -547,7 +542,7 @@ test(`Reload reloads the page`, async () => {
   await page.evaluate(() => {
     /** @type {any} */ (window).__beforeReload = true;
   });
-  await app.menu.click([`Help`, `Reload`]);
+  await app.menu.click([`File`, `Reload`]);
   await expect.poll(() => hasReloadMarker()).toBe(false);
   await page.waitForFunction(() => !!window.editorAPI);
 });

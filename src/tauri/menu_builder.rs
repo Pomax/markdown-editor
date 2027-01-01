@@ -184,6 +184,7 @@ pub fn build_file_menu(recent_files: &[String]) -> Value {
         "submenu": [
             item("New", "CmdOrCtrl+N", "file:new"),
             item("Load...", "CmdOrCtrl+O", "file:load"),
+            item("Reload", "CmdOrCtrl+Shift+R", "app:reload"),
             submenu("Open Recent", build_recent_submenu(recent_files)),
             separator(),
             item("Save", "CmdOrCtrl+S", "file:save"),
@@ -286,8 +287,6 @@ pub fn build_help_menu() -> Value {
     json!({
         "label": "&Help",
         "submenu": [
-            item("Reload", "CmdOrCtrl+Shift+R", "app:reload"),
-            separator(),
             item("Debug", "F12", "app:debug"),
             separator(),
             item_plain("About", "help:about"),
@@ -1189,7 +1188,7 @@ fn handle_exit(app: &AppHandle) {
     }
 }
 
-/// Help > Reload: has the reload operation reload the active document's
+/// File > Reload: has the reload operation reload the active document's
 /// page, bypassing the cache, and load the document's file into it as it is
 /// on disk.
 pub fn handle_reload(app: &AppHandle) {
@@ -1810,6 +1809,7 @@ mod tests {
             vec![
                 "New",
                 "Load...",
+                "Reload",
                 "Open Recent",
                 "<separator>",
                 "Save",
@@ -1825,13 +1825,15 @@ mod tests {
         assert_eq!(submenu[0]["accelerator"], "CmdOrCtrl+N");
         assert_eq!(submenu[0]["action"], "file:new");
         assert_eq!(submenu[1]["accelerator"], "CmdOrCtrl+O");
+        assert_eq!(submenu[2]["accelerator"], "CmdOrCtrl+Shift+R");
+        assert_eq!(submenu[2]["action"], "app:reload");
         assert_eq!(
-            submenu[2]["submenu"],
+            submenu[3]["submenu"],
             json!([{ "label": "No Recent Files", "enabled": false }])
         );
-        assert_eq!(submenu[6]["action"], "file:exportHtml");
-        assert!(submenu[6].get("submenu").is_none());
-        assert_eq!(submenu[10]["label"], "Exit");
+        assert_eq!(submenu[7]["action"], "file:exportHtml");
+        assert!(submenu[7].get("submenu").is_none());
+        assert_eq!(submenu[11]["label"], "Exit");
     }
 
     #[test]
@@ -1839,7 +1841,7 @@ mod tests {
         let recents = vec!["C:\\a.md".to_string(), "C:\\b.md".to_string()];
         let menu = build_file_menu(&recents);
         let submenu = menu["submenu"].as_array().unwrap();
-        let recent = submenu[2]["submenu"].as_array().unwrap();
+        let recent = submenu[3]["submenu"].as_array().unwrap();
         assert_eq!(recent[0]["label"], "C:\\a.md");
         assert_eq!(recent[0]["action"], "file:loadRecent");
         assert_eq!(recent[0]["actionArg"], "C:\\a.md");
@@ -2011,15 +2013,10 @@ mod tests {
     #[test]
     fn menu_builder_help_menu_items() {
         let menu = build_help_menu();
-        assert_eq!(
-            labels(&menu),
-            vec!["Reload", "<separator>", "Debug", "<separator>", "About"]
-        );
+        assert_eq!(labels(&menu), vec!["Debug", "<separator>", "About"]);
         let submenu = menu["submenu"].as_array().unwrap();
-        assert_eq!(submenu[0]["accelerator"], "CmdOrCtrl+Shift+R");
-        assert_eq!(submenu[0]["action"], "app:reload");
-        assert_eq!(submenu[2]["accelerator"], "F12");
-        assert_eq!(submenu[4]["action"], "help:about");
+        assert_eq!(submenu[0]["accelerator"], "F12");
+        assert_eq!(submenu[2]["action"], "help:about");
     }
 
     #[test]
