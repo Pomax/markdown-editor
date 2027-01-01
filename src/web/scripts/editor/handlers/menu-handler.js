@@ -142,7 +142,7 @@ export class MenuHandler extends MenuHandlerData {
   }
 
   /**
-   * Handles the Export > HTML action: writes the document as HTML next to
+   * Handles the Save HTML action: writes the document as HTML next to
    * the current markdown file.
    */
   async handleExportHtml() {

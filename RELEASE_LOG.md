@@ -2,6 +2,12 @@
 
 ## v4.x
 
+### v4.3.0
+
+- **load improvements**: the app now loads the thing you want to see first, with everything else loading in the background. 
+- **ToC improvements** You get more settings to customize your ToC experience.
+- **Save HTML**: a barely relevant change but exporting HTML is now just a save option next to "Save" and "Save as..." rather than being the only option inside a submenu. It will also just open the file in your browser so you can immediately verify the result.
+
 ### v4.2.0
 
 - **Inline ToC**: added support for in-document ToC syntax, supporting the various ways common tools do this. `[TOC]`, `[[_TOC_]]`, `* TOC` with `{:toc}` on the next line, and `({{ .TableOfContents }})` all work. 

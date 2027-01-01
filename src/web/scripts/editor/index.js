@@ -148,8 +148,16 @@ export class Editor extends EditorData {
    * are not set keep their defaults.
    */
   readSettings() {
-    const { ensureLocalPaths, detailsClosed, redoWithShiftZ, inlineToc, inlineTocDepth } =
-      this.settings;
+    const {
+      ensureLocalPaths,
+      detailsClosed,
+      redoWithShiftZ,
+      inlineToc,
+      inlineTocDepth,
+      inlineTocTitle,
+      inlineTocHeading,
+      inlineTocHeadingText,
+    } = this.settings;
     if (ensureLocalPaths !== undefined) this.ensureLocalPaths = !!ensureLocalPaths;
     if (detailsClosed !== undefined) this.detailsClosed = !!detailsClosed;
     if (redoWithShiftZ !== undefined) this.redoWithShiftZ = !!redoWithShiftZ;
@@ -157,6 +165,10 @@ export class Editor extends EditorData {
     this.inlineToc = showsInlineToc;
     parser.inlineToc = showsInlineToc;
     if ([1, 2, 3, 4, 5, 6].includes(inlineTocDepth)) this.inlineTocDepth = inlineTocDepth;
+    this.inlineTocTitle = !!inlineTocTitle;
+    if (inlineTocHeading === false) this.inlineTocHeading = ``;
+    else if (typeof inlineTocHeadingText === `string`) this.inlineTocHeading = inlineTocHeadingText;
+    else this.inlineTocHeading = `Table of contents`;
   }
 
   /**

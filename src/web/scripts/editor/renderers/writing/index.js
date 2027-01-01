@@ -934,7 +934,11 @@ export class WritingRenderer extends WritingRendererData {
       return element;
     }
 
-    const html = this.editor.syntaxTree.tocHTML(this.editor.inlineTocDepth);
+    const html = this.editor.syntaxTree.tocHTML(
+      this.editor.inlineTocDepth,
+      this.editor.inlineTocTitle,
+      this.editor.inlineTocHeading,
+    );
     const list = document.createElement(`nav`);
     list.contentEditable = `false`;
     list.innerHTML = html;
@@ -952,7 +956,11 @@ export class WritingRenderer extends WritingRendererData {
   refreshTocs(container, tree) {
     const tocs = container.querySelectorAll(`.md-toc:not([data-has-focus])`);
     if (tocs.length === 0) return;
-    const html = tree.tocHTML(this.editor.inlineTocDepth);
+    const html = tree.tocHTML(
+      this.editor.inlineTocDepth,
+      this.editor.inlineTocTitle,
+      this.editor.inlineTocHeading,
+    );
     for (const toc of tocs) {
       const id = /** @type {HTMLElement} */ (toc).dataset.nodeId ?? ``;
       const list = toc.firstElementChild;

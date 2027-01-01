@@ -10,7 +10,7 @@ See the [release log](./RELEASE_LOG.md) for what's new in this version.
 
 ### So... what makes this better than others?
 
-See the full [feature list](./docs/features.md) for all the details, but as a tl;dr: I needed a standalone, GitHub flavoured markdown editor that can open individual files, has both wysiwyg and plain source modes with seamless toggling between those, has *full* "arbitrary html in markdown" support, *including stylesheets and scripts*, with the ability to load 50,000+ word documents in a way that edits are (near) immediate. Which rules out literally every markdown editor out there. Think of your favourite markdown editor: it falls short on at least one (but more likely, several) of those things.
+See the full [feature list](./docs/features.md) for all the details, but as a tl;dr: I needed a small, standalone, GitHub flavoured markdown editor that can open individual files, has both wysiwyg and plain source modes with seamless toggling between those, has *full* "arbitrary html in markdown" support, *including stylesheets and scripts*, with the ability to load 50,000+ word documents in a way that edits are (near) immediate. Which rules out literally every markdown editor out there. Think of your favourite markdown editor: it falls short on at least one (but more likely, several) of those things.
 
 So this does what I need, which makes it better than any other markdown editor out there to me.
 

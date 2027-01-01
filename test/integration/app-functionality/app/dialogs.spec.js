@@ -39,6 +39,7 @@ import {
   openDocument,
   projectRoot,
   setWritingView,
+  settingsDirOf,
   tabLabels,
   windowsBesideDocuments,
 } from '../../test-utils.js';
@@ -524,15 +525,11 @@ test(`closing with no unsaved changes closes the window without asking`, async (
 const SINGLE_INSTANCE = { tag: `@single-instance` };
 
 /**
- * launchApp's settings folder for this spec, which makes its apps that
- * check for a running instance one instance.
+ * launchApp's settings folder for this spec's apps that check for a
+ * running instance, which makes them one instance, and which no other app
+ * uses.
  */
-const SETTINGS_DIR = path.join(
-  projectRoot,
-  `test-results`,
-  `settings`,
-  path.basename(import.meta.filename),
-);
+const SETTINGS_DIR = settingsDirOf(import.meta.filename, true);
 
 /**
  * Starts the app a second time with a file, with the check for a running

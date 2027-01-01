@@ -65,17 +65,30 @@ describe(`tocHTML`, () => {
   it(`should nest the headings under a heading in a list inside its item`, async () => {
     const tree = await parser.parse(`# One\n\n## Two\n\n### Three\n\n## Four\n\n# Five`);
     assert.strictEqual(
-      tree.tocHTML(6),
-      `<ul><li><a href="#one">One</a><ul><li><a href="#two">Two</a><ul><li><a href="#three">Three</a></li></ul></li><li><a href="#four">Four</a></li></ul></li><li><a href="#five">Five</a></li></ul>`,
+      tree.tocHTML(6, true),
+      `<ol><li><a href="#one">One</a><ol><li><a href="#two">Two</a><ol><li><a href="#three">Three</a></li></ol></li><li><a href="#four">Four</a></li></ol></li><li><a href="#five">Five</a></li></ol>`,
+    );
+  });
+
+  it(`should leave out the document's title, its first level 1 heading, unless asked for it`, async () => {
+    const tree = await parser.parse(`## Zero\n\n# One\n\n## Two\n\n# Five`);
+    assert.strictEqual(
+      tree.tocHTML(6, false),
+      `<ol><li><a href="#zero">Zero</a></li><li><a href="#two">Two</a></li></ol><ol><li><a href="#five">Five</a></li></ol>`,
+    );
+    assert.strictEqual(
+      tree.tocHTML(6, true),
+      `<ol><li><a href="#zero">Zero</a></li></ol><ol><li><a href="#one">One</a><ol><li><a href="#two">Two</a></li></ol></li><li><a href="#five">Five</a></li></ol>`,
     );
   });
 
   it(`should list no heading deeper than the depth`, async () => {
     const tree = await parser.parse(`# One\n\n## Two\n\n### Three\n\n#### Four`);
-    assert.strictEqual(tree.tocHTML(1), `<ul><li><a href="#one">One</a></li></ul>`);
+    assert.strictEqual(tree.tocHTML(1, true), `<ol><li><a href="#one">One</a></li></ol>`);
+    assert.strictEqual(tree.tocHTML(1, false), ``);
     assert.strictEqual(
-      tree.tocHTML(2),
-      `<ul><li><a href="#one">One</a><ul><li><a href="#two">Two</a></li></ul></li></ul>`,
+      tree.tocHTML(2, true),
+      `<ol><li><a href="#one">One</a><ol><li><a href="#two">Two</a></li></ol></li></ol>`,
     );
   });
 
@@ -84,34 +97,48 @@ describe(`tocHTML`, () => {
     const ids = [...tree.toHTML(serializers()).matchAll(/<h2 id="([^"]+)">/g)].map((m) => m[1]);
     assert.deepStrictEqual(ids, [`same`, `same-2`, `same-3`]);
     assert.strictEqual(
-      tree.tocHTML(3),
-      `<ul>${ids.map((id) => `<li><a href="#${id}">Same</a></li>`).join(``)}</ul>`,
+      tree.tocHTML(3, false),
+      `<ol>${ids.map((id) => `<li><a href="#${id}">Same</a></li>`).join(``)}</ol>`,
     );
   });
 
   it(`should leave out a heading with a {:.no_toc} line under it, and keep the ids of the others`, async () => {
     const tree = await parser.parse(`## Same\n{:.no_toc}\n\n## Same`);
-    assert.strictEqual(tree.tocHTML(3), `<ul><li><a href="#same-2">Same</a></li></ul>`);
+    assert.strictEqual(tree.tocHTML(3, false), `<ol><li><a href="#same-2">Same</a></li></ol>`);
   });
 
   it(`should write a heading's formatting, and only the text of a link in it`, async () => {
     const tree = await parser.parse(`## A **bold** [link](http://example.com) & more`);
     assert.strictEqual(
-      tree.tocHTML(3),
-      `<ul><li><a href="#a-bold-link-more">A <strong>bold</strong> link &amp; more</a></li></ul>`,
+      tree.tocHTML(3, false),
+      `<ol><li><a href="#a-bold-link-more">A <strong>bold</strong> link &amp; more</a></li></ol>`,
     );
   });
 
   it(`should start a list of its own for a heading shallower than the first`, async () => {
     const tree = await parser.parse(`### Deep\n\n## Shallow`);
     assert.strictEqual(
-      tree.tocHTML(3),
-      `<ul><li><a href="#deep">Deep</a></li></ul><ul><li><a href="#shallow">Shallow</a></li></ul>`,
+      tree.tocHTML(3, false),
+      `<ol><li><a href="#deep">Deep</a></li></ol><ol><li><a href="#shallow">Shallow</a></li></ol>`,
     );
   });
 
   it(`should be empty for a document with no heading to list`, async () => {
-    assert.strictEqual((await parser.parse(`[TOC]\n\ntext`)).tocHTML(3), ``);
+    assert.strictEqual((await parser.parse(`[TOC]\n\ntext`)).tocHTML(3, false), ``);
+    assert.strictEqual((await parser.parse(`[TOC]\n\ntext`)).tocHTML(3, false, `Contents`), ``);
+  });
+
+  it(`should start with a level 2 heading that has the text given, and lists no such heading`, async () => {
+    const tree = await parser.parse(`## One`);
+    assert.strictEqual(
+      tree.tocHTML(3, false, `A <b> & C`),
+      `<h2>A &lt;b&gt; &amp; C</h2><ol><li><a href="#one">One</a></li></ol>`,
+    );
+    assert.strictEqual(tree.tocHTML(3, false, ``), `<ol><li><a href="#one">One</a></li></ol>`);
+    assert.deepStrictEqual(
+      tree.headings().map(({ node }) => node.content),
+      [`One`],
+    );
   });
 });
 

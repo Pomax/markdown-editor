@@ -18,10 +18,6 @@ const TAG: &str = "__HOOK__";
 /// opened so a test can read them back.
 static OPENED_URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Items that would have been revealed in the OS file browser, recorded
-/// instead of opened.
-static REVEALED_ITEMS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
 /// File dialogs shown so far, recorded with the options they were given.
 static FILE_DIALOGS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
@@ -213,13 +209,6 @@ fn labels_param(params: &Value) -> Vec<String> {
 pub fn record_opened_url(url: &str) {
     if let Ok(mut urls) = OPENED_URLS.lock() {
         urls.push(url.to_string());
-    }
-}
-
-/// Records a path that would have been revealed in the OS file browser.
-pub fn record_revealed_item(path: &str) {
-    if let Ok(mut items) = REVEALED_ITEMS.lock() {
-        items.push(path.to_string());
     }
 }
 
@@ -448,20 +437,6 @@ fn dispatch(app: &AppHandle, method: &str, params: &Value) -> Value {
         }
         "openedUrl" => match OPENED_URLS.lock() {
             Ok(urls) => urls.last().cloned().map(Value::from).unwrap_or(Value::Null),
-            Err(_) => Value::Null,
-        },
-        "recordRevealedItems" => {
-            if let Ok(mut items) = REVEALED_ITEMS.lock() {
-                items.clear();
-            }
-            json!(true)
-        }
-        "revealedItem" => match REVEALED_ITEMS.lock() {
-            Ok(items) => items
-                .last()
-                .cloned()
-                .map(Value::from)
-                .unwrap_or(Value::Null),
             Err(_) => Value::Null,
         },
         "setFileDialogResult" => {

@@ -260,7 +260,8 @@ export async function buildHtmlDocument(editor, filePath) {
       charts.push({ id, css: css.replaceAll(drawnId, id) });
       return `<pre>${svg.outerHTML.replaceAll(drawnId, id)}</pre>`;
     },
-    toc: () => `<nav>${tree.tocHTML(editor.inlineTocDepth)}</nav>`,
+    toc: () =>
+      `<nav>${tree.tocHTML(editor.inlineTocDepth, editor.inlineTocTitle, editor.inlineTocHeading)}</nav>`,
   });
 
   const documentStyle = editor.documentStyle();

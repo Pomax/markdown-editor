@@ -97,6 +97,18 @@ export class EditorData {
    * @type {number}
    */
   inlineTocDepth = 3;
+  /**
+   * Whether a table of contents written in the document starts with the
+   * document's title.
+   * @type {boolean}
+   */
+  inlineTocTitle = false;
+  /**
+   * The text of the heading over the list of a table of contents written
+   * in the document, or an empty string for no heading.
+   * @type {string}
+   */
+  inlineTocHeading = `Table of contents`;
   /** @type {boolean} */
   isRendering = false;
   /** @type {boolean} */
