@@ -20,7 +20,7 @@ This editor is released as a single executable. The current download links are:
 
 - For Windows: [Markdown-Editor.exe](https://github.com/Pomax/markdown-editor/releases/download/v4.4.0/Markdown-Editor.exe) (2.8MB)
 - For MacOS: [Markdown-Editor.dmg](https://github.com/Pomax/markdown-editor/releases/download/v4.4.0/Markdown-Editor.dmg) (3.3MB) (in traditional Apple nonsense, you'll need to hit up settings -> privacy and security -> open anyway if MacOS lies and pretends the .dmg is damaged. Apple is just _really fucking bad_ at operating systems)
-- For (Debian/Ubuntu) Linux: [Markdown-Editor.deb](https://github.com/Pomax/markdown-editor/releases/download/v4.4.0/Markdown-Editor.deb) (3.7MB)
+- For (Debian/Ubuntu) Linux: [Markdown-Editor.deb](https://github.com/Pomax/markdown-editor/releases/download/v4.4.0/Markdown-Editor.deb) (3.1MB)
 
 Previous versions can be found over on the [Releases](https://github.com/Pomax/markdown-editor/releases/latest) page.
 
