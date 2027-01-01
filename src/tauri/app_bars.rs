@@ -1843,6 +1843,16 @@ pub fn show_document(window: &tauri::WebviewWindow) {
     host::show_document(window);
 }
 
+/// The size of the page of the visible document, in physical pixels, as the
+/// host last laid the window out, on Windows, where the host keeps it. Call
+/// it on the main thread.
+pub fn page_size() -> Option<(u32, u32)> {
+    #[cfg(windows)]
+    return host::page_size();
+    #[cfg(not(windows))]
+    None
+}
+
 /// How many times the main window's bars, webview and document windows
 /// have been laid out.
 static LAYOUTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -2733,6 +2743,14 @@ mod host {
                 }
             }
         });
+    }
+
+    /// The size of the area the document windows have, in the main window's
+    /// client pixels, as the last layout gave it.
+    pub fn page_size() -> Option<(u32, u32)> {
+        DOCUMENT_AREA
+            .with(Cell::get)
+            .map(|(_, _, width, height)| (width.max(0) as u32, height.max(0) as u32))
     }
 
     /// Puts the top row at the top of the main window, the tab bar at its

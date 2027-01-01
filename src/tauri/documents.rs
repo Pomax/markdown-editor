@@ -9,7 +9,9 @@
 //! menu actions `document:open`, `document:hiding` and `document:shown`,
 //! waiting a limited time for the page to answer, with the `document_answer`
 //! command. A document that is added gets its tab in the tab bar at once,
-//! before its window is created. After every operation the tab bar, the
+//! before its window is created, and a document that is switched to is the
+//! active tab there at once, before its window is shown. After every
+//! operation the tab bar, the
 //! file list in the View menu and the `openFiles` setting are made from the
 //! documents.
 //!
@@ -856,9 +858,11 @@ pub fn page_windows(app: &AppHandle) -> Vec<tauri::WebviewWindow> {
     windows
 }
 
-/// Switches to a document.
+/// Switches to a document: its tab is the active one in the tab bar at
+/// once, before its window is shown.
 pub fn switch(app: &AppHandle, tab_id: &str) {
     if with(app, |documents| documents.activate(tab_id)) {
+        fill_tab_bar(app);
         show(app, tab_id);
     }
 }

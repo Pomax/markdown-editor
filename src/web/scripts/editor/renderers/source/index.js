@@ -8,7 +8,8 @@
 /// <reference path="../../../../../types.d.ts" />
 
 import { parser } from '../../../../../parser/dfa-parser.js';
-import { SyntaxNode } from '../../../../../parser/syntax-node.js';
+import { noteRejectedScript, takeRejectedScripts } from '../../../../../parser/script-source.js';
+import { INLINE_CONTENT_TYPES, SyntaxNode } from '../../../../../parser/syntax-node.js';
 import { absoluteOffsetToCursor } from '../../managers/cursor-persistence.js';
 import { SourceRendererV2Data } from '../../types.js';
 
@@ -98,6 +99,7 @@ export class SourceRendererV2 extends SourceRendererV2Data {
       });
       this.lastValue = textarea.value;
       fitTextarea(textarea);
+      this.announceChange();
     });
     textarea.addEventListener(`scroll`, () => syncScroll(textarea, pre));
 
@@ -157,6 +159,96 @@ export class SourceRendererV2 extends SourceRendererV2Data {
     this.lastValue = markdown;
     this.mirrorDirty = true;
     fitTextarea(this.textarea);
+    this.announceChange();
+  }
+
+  /**
+   * Tells the page that the markdown in the textarea changed, by typing or
+   * by an undo or redo: an `editor:sourceChanged` event from the editor's
+   * container.
+   */
+  announceChange() {
+    this.editor.container.dispatchEvent(new CustomEvent(`editor:sourceChanged`, { bubbles: true }));
+  }
+
+  /**
+   * The headings of the markdown in the textarea, as it is now, in order
+   * and at any depth, as the parser finds them: a line in a code block that
+   * looks like a heading is none. The markdown is parsed once for each
+   * text it has, and the parse leaves the list of rejected script elements
+   * as it found it.
+   * @returns {Promise<SourceHeading[]>}
+   */
+  async headings() {
+    const markdown = this.getContent();
+    if (this.headingsOf?.markdown === markdown) return this.headingsOf.headings;
+
+    const rejectedBefore = takeRejectedScripts();
+    const tree = await parser.parse(markdown);
+    takeRejectedScripts();
+    for (const reason of rejectedBefore) noteRejectedScript(reason);
+
+    const lines = markdown.split(`\n`);
+    const lineStarts = [0];
+    for (const line of lines) lineStarts.push(lineStarts[lineStarts.length - 1] + line.length + 1);
+
+    /**
+     * How far into a line a heading's hashes are written, after the `>` of
+     * the quotes the heading is in, or -1 when the line does not write a
+     * heading of that level with that content.
+     * @param {string | undefined} line
+     * @param {number} level
+     * @param {string} content
+     * @returns {number}
+     */
+    const hashesIn = (line, level, content) => {
+      if (line === undefined) return -1;
+      let at = 0;
+      while (line[at] === ` ` || line[at] === `\t` || line[at] === `>`) at++;
+      const hashes = `#`.repeat(level);
+      const written = line.slice(at);
+      if (!written.startsWith(`${hashes} `)) return -1;
+      return written.slice(level).trim() === content.trim() ? at : -1;
+    };
+
+    /** @type {SourceHeading[]} */
+    const headings = [];
+    /** @param {SyntaxNode[]} nodes */
+    const visit = (nodes) => {
+      for (const node of nodes) {
+        if (/^heading[1-6]$/.test(node.type)) {
+          const level = Number(node.type.slice(-1));
+          // The parser's line for a block inside an HTML block can be a
+          // line or two off, so the heading's own line is the nearest one
+          // to it that writes the heading.
+          let lineIndex = node.startLine;
+          for (let away = 0; away < lines.length; away++) {
+            const near = [node.startLine + away, node.startLine - away].find(
+              (index) => hashesIn(lines[index], level, node.content) !== -1,
+            );
+            if (near !== undefined) {
+              lineIndex = near;
+              break;
+            }
+          }
+          const offset = lineStarts[lineIndex] ?? 0;
+          let text = offset + Math.max(0, hashesIn(lines[lineIndex], level, node.content)) + level;
+          while (markdown[text] === ` `) text++;
+          headings.push({
+            level,
+            text: SyntaxNode.withoutLinks(node.content),
+            offset,
+            textOffset: text,
+          });
+        } else if (!INLINE_CONTENT_TYPES.has(node.type)) {
+          visit(node.children);
+        }
+      }
+    };
+    visit(tree.children);
+
+    this.headingsOf = { markdown, headings };
+    return headings;
   }
 
   /**

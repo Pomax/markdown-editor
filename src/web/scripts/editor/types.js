@@ -122,6 +122,11 @@ export class SourceRendererV2Data {
   mirrorDirty = false;
   /** @type {string} */
   originalMarkdown = ``;
+  /**
+   * The headings last found in the textarea's markdown, and that markdown.
+   * @type {{ markdown: string, headings: SourceHeading[] } | undefined}
+   */
+  headingsOf;
 }
 
 export class EventHandlerData {
@@ -317,6 +322,35 @@ export class TableOfContentsData {
   lockedHeadingId;
   /** @type {boolean} */
   programmaticScroll = false;
+  /**
+   * The view the outline was last built for.
+   * @type {ViewMode | undefined}
+   */
+  listedView;
+  /**
+   * The h1–h4 headings last read from the markdown in the source view.
+   * @type {SourceHeading[]}
+   */
+  sourceHeadings = [];
+  /**
+   * How far below the top of the page the line of each heading in
+   * `sourceHeadings` is, in pixels, or undefined until measured.
+   * @type {number[] | undefined}
+   */
+  sourceTops;
+  /**
+   * The width the page had when `sourceTops` was measured.
+   * @type {number | undefined}
+   */
+  sourceTopsWidth;
+  /**
+   * Reads the source view's headings again once its markdown has not
+   * changed for a moment.
+   * @type {EventListener | undefined}
+   */
+  sourceChangeHandler;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  sourceTimer;
 }
 
 export class BaseModalData {

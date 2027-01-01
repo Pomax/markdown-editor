@@ -11,6 +11,18 @@ import { TableOfContentsData } from '../../editor/types.js';
 const { pageToBackendBridge } = window;
 
 /**
+ * How long after the markdown in the source view last changed its headings
+ * are read again, in ms.
+ */
+const SOURCE_CHANGE_PAUSE = 300;
+
+/**
+ * What the id of a heading listed in the source view starts with; its
+ * number in the list follows.
+ */
+const SOURCE_HEADING_ID = `source-heading-`;
+
+/**
  * Table of Contents sidebar component.
  */
 export class TableOfContents extends TableOfContentsData {
@@ -73,7 +85,15 @@ export class TableOfContents extends TableOfContentsData {
       scrollContainer.addEventListener(`scroll`, this.scrollHandler, { passive: true });
     }
 
-    this.refresh();
+    // The source view's markdown changes without the page changing, so its
+    // headings are read again once it has not changed for a moment.
+    this.sourceChangeHandler = () => {
+      clearTimeout(this.sourceTimer);
+      this.sourceTimer = setTimeout(() => this.refreshChangedHeadings(), SOURCE_CHANGE_PAUSE);
+    };
+    this.observed.addEventListener(`editor:sourceChanged`, this.sourceChangeHandler);
+
+    this.refreshChangedHeadings();
   }
 
   /**
@@ -90,10 +110,30 @@ export class TableOfContents extends TableOfContentsData {
    * Re-renders the TOC when the document's h1–h4 headings are not the
    * ones its outline was built from: one was added or removed, or changed
    * its level or its text. Any other change to the document leaves the
-   * TOC as it is.
+   * TOC as it is. In the source view the headings are those of the
+   * markdown in the textarea, which are read first.
    */
   refreshChangedHeadings() {
+    if (this.editor.viewMode === `source`) {
+      this.readSourceHeadings();
+      return;
+    }
     if (JSON.stringify(this.extractHeadings()) === this.headings) this.nodesChanged = true;
+    else this.refresh();
+  }
+
+  /**
+   * Reads the h1–h4 headings of the markdown in the source view's
+   * textarea, and re-renders the TOC when they are not the ones its outline
+   * was built from. The lines they are on may have moved either way, so the
+   * active heading is marked again.
+   */
+  async readSourceHeadings() {
+    const found = await this.editor.sourceRendererV2.headings();
+    if (this.editor.viewMode !== `source`) return;
+    this.sourceHeadings = found.filter(({ level }) => level <= 4);
+    this.sourceTops = undefined;
+    if (JSON.stringify(this.extractHeadings()) === this.headings) this.updateActiveHeading();
     else this.refresh();
   }
 
@@ -106,6 +146,12 @@ export class TableOfContents extends TableOfContentsData {
 
     const headings = this.extractHeadings();
     this.headings = JSON.stringify(headings);
+
+    // A heading marked for a click in the other view is none of these.
+    if (this.listedView !== this.editor.viewMode) {
+      this.listedView = this.editor.viewMode;
+      this.lockedHeadingId = undefined;
+    }
 
     if (headings.length === 0) {
       nav.innerHTML = `<p class="toc-empty">No headings</p>`;
@@ -123,10 +169,20 @@ export class TableOfContents extends TableOfContentsData {
 
   /**
    * Reads the editor's syntax tree and returns an ordered array of h1–h4
-   * headings with their node IDs and plain-text content.
+   * headings with their node IDs and plain-text content. In the source
+   * view these are the headings last read from the markdown in the
+   * textarea, each with an id made of its number in the list.
    * @returns {TocHeading[]}
    */
   extractHeadings() {
+    if (this.editor.viewMode === `source`) {
+      return this.sourceHeadings.map(({ level, text }, index) => ({
+        id: `${SOURCE_HEADING_ID}${index}`,
+        level,
+        text: text || `(empty)`,
+      }));
+    }
+
     const tree = this.editor.syntaxTree;
     if (!tree) return [];
 
@@ -220,6 +276,11 @@ export class TableOfContents extends TableOfContentsData {
     const scrollContainer = page?.parentElement;
     if (!page || !scrollContainer) return;
 
+    if (this.editor.viewMode === `source`) {
+      this.setActiveLink(this.activeSourceHeading(page, scrollContainer));
+      return;
+    }
+
     if (this.nodesChanged) {
       this.buildNodeToHeadingMap(this.extractHeadings());
       this.nodesChanged = false;
@@ -261,6 +322,42 @@ export class TableOfContents extends TableOfContentsData {
     }
 
     this.setActiveLink(bestId);
+  }
+
+  /**
+   * The id of the heading listed in the source view whose section takes up
+   * the most of the view: a section runs from the line its heading is
+   * written on to the line of the next heading listed, and the last one to
+   * the end of the page. An empty string when no section is in view. Where
+   * the heading lines are is measured once for each text and page width.
+   * @param {HTMLElement} page
+   * @param {HTMLElement} scrollContainer
+   * @returns {string}
+   */
+  activeSourceHeading(page, scrollContainer) {
+    const renderer = this.editor.sourceRendererV2;
+    const pageRect = page.getBoundingClientRect();
+    if (!this.sourceTops || this.sourceTopsWidth !== pageRect.width) {
+      this.sourceTops = this.sourceHeadings.map(
+        ({ offset }) => (renderer.getCaretRect(offset)?.top ?? pageRect.top) - pageRect.top,
+      );
+      this.sourceTopsWidth = pageRect.width;
+    }
+
+    const tops = this.sourceTops;
+    const view = scrollContainer.getBoundingClientRect();
+    let best = ``;
+    let bestPixels = 0;
+    tops.forEach((top, index) => {
+      const start = pageRect.top + top;
+      const end = index + 1 < tops.length ? pageRect.top + tops[index + 1] : pageRect.bottom;
+      const visible = Math.min(end, view.bottom) - Math.max(start, view.top);
+      if (visible > bestPixels) {
+        best = `${SOURCE_HEADING_ID}${index}`;
+        bestPixels = visible;
+      }
+    });
+    return best;
   }
 
   /**
@@ -397,6 +494,11 @@ export class TableOfContents extends TableOfContentsData {
    * @param {string} nodeId
    */
   scrollToHeading(nodeId) {
+    if (this.editor.viewMode === `source`) {
+      this.scrollToSourceHeading(nodeId);
+      return;
+    }
+
     // Move the editor cursor to the target heading.  Only re-render
     // the previously-focused node and the new target — there is no
     // reason to rebuild the entire DOM.
@@ -414,21 +516,52 @@ export class TableOfContents extends TableOfContentsData {
     this.lockedHeadingId = nodeId;
     this.setActiveLink(nodeId);
 
-    // Defer the scroll to the next animation frame so it runs
-    // *after* any browser-initiated scroll-into-view triggered by
-    // the selection change above.  This guarantees our scroll
-    // position wins.
+    this.scrollToTopOfView(() =>
+      this.editor.container.querySelector(`[data-node-id="${nodeId}"]`)?.getBoundingClientRect(),
+    );
+  }
+
+  /**
+   * Scrolls the source view so that the line a heading listed there is
+   * written on is at the top of the scrollable container, and puts the
+   * textarea's caret at the start of that heading's text. The markdown in
+   * the textarea stays as it is.
+   * @param {string} headingId - The id the heading is listed with
+   */
+  scrollToSourceHeading(headingId) {
+    const heading = this.sourceHeadings[Number(headingId.slice(SOURCE_HEADING_ID.length))];
+    const renderer = this.editor.sourceRendererV2;
+    const textarea = renderer.textarea;
+    if (!heading || !textarea) return;
+
+    textarea.focus({ preventScroll: true });
+    textarea.setSelectionRange(heading.textOffset, heading.textOffset);
+
+    this.lockedHeadingId = headingId;
+    this.setActiveLink(headingId);
+
+    this.scrollToTopOfView(() => renderer.getCaretRect(heading.offset));
+  }
+
+  /**
+   * Scrolls the document so that a box is at the top of the scrollable
+   * container. The scroll is deferred to the next animation frame so it
+   * runs *after* any browser-initiated scroll-into-view triggered by a
+   * selection change before it, which guarantees our scroll position wins.
+   * Does not scroll when there is no box by then.
+   * @param {() => DOMRect | undefined} boxOf - Gives the box, in that frame
+   */
+  scrollToTopOfView(boxOf) {
     this.programmaticScroll = true;
     requestAnimationFrame(() => {
-      const target = this.editor.container.querySelector(`[data-node-id="${nodeId}"]`);
-      if (!target) return;
+      const box = boxOf();
+      if (!box) return;
 
       const scrollContainer = this.editor.container.parentElement;
       if (scrollContainer) {
         const containerRect = scrollContainer.getBoundingClientRect();
-        const headingRect = target.getBoundingClientRect();
         scrollContainer.scrollTo({
-          top: scrollContainer.scrollTop + (headingRect.top - containerRect.top),
+          top: scrollContainer.scrollTop + (box.top - containerRect.top),
           behavior: `instant`,
         });
       }
@@ -578,6 +711,11 @@ export class TableOfContents extends TableOfContentsData {
         scrollContainer.removeEventListener(`scroll`, this.scrollHandler);
       }
       this.scrollHandler = undefined;
+    }
+    clearTimeout(this.sourceTimer);
+    if (this.sourceChangeHandler) {
+      this.observed?.removeEventListener(`editor:sourceChanged`, this.sourceChangeHandler);
+      this.sourceChangeHandler = undefined;
     }
   }
 }
