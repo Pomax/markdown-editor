@@ -33,7 +33,7 @@ import { startServer, stopServer } from './test-http-server.js';
 import { WebviewPage } from './webview-page.js';
 import { MacInput, MacInspector, passErrors } from './mac-webview.js';
 import { TauriApp } from './tauri-app.js';
-import { WebKitInspector } from './webkit-inspector.js';
+import { WebKitInspector, passAppErrors } from './webkit-inspector.js';
 import {
   DesktopInput,
   endLaunchRecording,
@@ -589,8 +589,9 @@ async function startOnLinux({
       ...(singleInstance ? { TESTING_SINGLE_INSTANCE: `1` } : {}),
       ...launchTraceEnvironment(appStarted),
     },
-    stdio: [`pipe`, `pipe`, `inherit`],
+    stdio: [`pipe`, `pipe`, `pipe`],
   });
+  passAppErrors(child.stderr, (text) => process.stderr.write(text));
   started.add(child);
   cleanup.push(() => child.kill());
   if (visible) cleanup.push(() => removeAppSocket(child.pid ?? 0));
